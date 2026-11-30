@@ -3334,6 +3334,299 @@
       .v7-voice-left .btn, .v7-voice-right .btn { flex: 1 1 auto; justify-content: center; }
     }
 
+    /* V8.0 Business Command Suite: Excel Cleaner, Cashflow Udhaar, Compare & Goal Pace */
+    .v8-excel-cleaner-bar {
+      margin-top: 12px;
+      padding: 11px 14px;
+      border-radius: var(--radius-md);
+      background: var(--bg-subtle);
+      border: 1px dashed var(--accent-sky-border);
+    }
+    .v8-excel-receipt {
+      margin-top: 10px;
+      padding: 10px 12px;
+      border-radius: 10px;
+      background: var(--bg-elevated);
+      border: 1px solid var(--accent-emerald-border);
+      font-size: 12.2px;
+      line-height: 1.5;
+    }
+    .v8-aging-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(175px, 1fr));
+      gap: 10px;
+    }
+    .v8-aging-tile {
+      background: var(--bg-elevated);
+      border: 1px solid var(--border-subtle);
+      border-left: 3px solid var(--accent-emerald);
+      border-radius: 10px;
+      padding: 11px 13px;
+    }
+    .v8-aging-tile.warn { border-left-color: var(--accent-amber); }
+    .v8-aging-tile.danger { border-left-color: var(--accent-crimson); }
+    .v8-wa-btn-row {
+      display: flex;
+      gap: 5px;
+      flex-wrap: wrap;
+      justify-content: flex-end;
+    }
+    .v8-wa-pill {
+      font-size: 11px;
+      font-weight: 700;
+      padding: 3px 8px;
+      border-radius: 999px;
+      border: 1px solid var(--border-strong);
+      background: var(--bg-subtle);
+      color: var(--text-primary);
+      cursor: pointer;
+      white-space: nowrap;
+      transition: all 140ms ease;
+    }
+    .v8-wa-pill:hover {
+      border-color: var(--accent-emerald);
+      color: var(--accent-emerald);
+      background: var(--accent-emerald-bg);
+    }
+    .v8-subtab-bar {
+      display: flex;
+      gap: 8px;
+      flex-wrap: wrap;
+      margin-bottom: 16px;
+      padding: 5px;
+      background: var(--bg-surface);
+      border: 1px solid var(--border-subtle);
+      border-radius: 12px;
+    }
+    .v8-subtab-btn {
+      flex: 1 1 160px;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 7px;
+      padding: 9px 14px;
+      border-radius: 8px;
+      border: 1px solid transparent;
+      background: transparent;
+      color: var(--text-secondary);
+      font-size: 13px;
+      font-weight: 700;
+      cursor: pointer;
+      transition: all 140ms ease;
+    }
+    .v8-subtab-btn.active {
+      background: var(--accent-sky-bg);
+      color: var(--accent-sky);
+      border-color: var(--accent-sky-border);
+    }
+    .v8-cmp-controls {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(175px, 1fr));
+      gap: 10px;
+      align-items: end;
+    }
+    .v8-ctrl-field {
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+      min-width: 0;
+    }
+    .v8-ctrl-field label {
+      font-size: 11.5px;
+      font-weight: 700;
+      color: var(--text-muted);
+      text-transform: uppercase;
+      letter-spacing: 0.03em;
+    }
+    .v8-ctrl-field input,
+    .v8-ctrl-field select {
+      background: var(--bg-subtle);
+      color: var(--text-primary);
+      border: 1px solid var(--border-strong);
+      border-radius: var(--radius-sm);
+      padding: 8px 10px;
+      font-size: 13px;
+      width: 100%;
+    }
+    .v8-ctrl-field input:focus,
+    .v8-ctrl-field select:focus {
+      outline: none;
+      border-color: var(--accent-sky);
+      box-shadow: 0 0 0 2px var(--accent-sky-bg);
+    }
+    .v8-goal-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+      gap: 12px;
+    }
+    .v8-goal-card {
+      background: var(--bg-elevated);
+      border: 1px solid var(--border-subtle);
+      border-radius: 12px;
+      padding: 14px 15px;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+    /* V10.0 Universal Business Strategist & Multivariate Causal Brain */
+    .v10-strategist-card {
+      background: var(--bg-surface);
+      border: 1px solid var(--border-strong);
+      border-radius: var(--radius-lg);
+      padding: 18px 20px;
+      margin-bottom: 18px;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+    .v10-head-row {
+      display: flex;
+      align-items: flex-start;
+      justify-content: space-between;
+      gap: 12px;
+      flex-wrap: wrap;
+    }
+    .v10-physics-pill {
+      display: inline-flex;
+      align-items: center;
+      padding: 3px 10px;
+      border-radius: 999px;
+      font-size: 11px;
+      font-weight: 800;
+      letter-spacing: 0.03em;
+      background: var(--accent-sky-bg);
+      color: var(--accent-sky);
+      border: 1px solid var(--border-strong);
+    }
+    .v10-t10-pill {
+      background: var(--bg-elevated);
+      border: 1px solid var(--border-subtle);
+      border-radius: 10px;
+      padding: 8px 12px;
+      font-size: 12px;
+      color: var(--text-primary);
+    }
+    .v10-diagnosis {
+      font-size: 13.5px;
+      line-height: 1.55;
+      color: var(--text-secondary);
+      margin: 0;
+    }
+    .v10-confounder-box {
+      background: var(--bg-elevated);
+      border-left: 3px solid var(--accent-amber);
+      border-radius: 8px;
+      padding: 10px 12px;
+      font-size: 12.5px;
+      line-height: 1.5;
+      color: var(--text-primary);
+    }
+    .v10-chain-box {
+      background: var(--bg-elevated);
+      border: 1px solid var(--border-subtle);
+      border-radius: 10px;
+      padding: 12px 14px;
+      display: flex;
+      flex-direction: column;
+      gap: 5px;
+    }
+    .v10-chain-step {
+      font-size: 12.5px;
+      line-height: 1.48;
+      color: var(--text-secondary);
+    }
+    .v10-roadmap-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+      gap: 12px;
+    }
+    .v10-phase-card {
+      background: var(--bg-elevated);
+      border: 1px solid var(--border-subtle);
+      border-radius: 12px;
+      padding: 14px;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+    .v10-phase-tag {
+      font-size: 10.5px;
+      font-weight: 800;
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+      color: var(--accent-emerald);
+    }
+    .v10-phase-card h4 {
+      margin: 0;
+      font-size: 14px;
+      font-weight: 800;
+      color: var(--text-primary);
+    }
+    .v10-phase-owner {
+      font-size: 11.5px;
+      color: var(--text-muted);
+      font-weight: 600;
+    }
+    .v10-phase-action {
+      margin: 2px 0 0 0;
+      font-size: 12.5px;
+      line-height: 1.5;
+      color: var(--text-primary);
+    }
+    .v10-phase-impact {
+      font-size: 12px;
+      font-weight: 700;
+      color: var(--accent-sky);
+    }
+    .v10-phase-meta {
+      font-size: 11.5px;
+      line-height: 1.45;
+      color: var(--text-secondary);
+    }
+    .v10-unit-roi-bar {
+      background: var(--bg-elevated);
+      border: 1px dashed var(--border-strong);
+      border-radius: 10px;
+      padding: 10px 14px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      flex-wrap: wrap;
+    }
+    .v10-unit-roi-bar input {
+      background: var(--bg-subtle);
+      color: var(--text-primary);
+      border: 1px solid var(--border-strong);
+      border-radius: var(--radius-sm);
+      padding: 7px 10px;
+      font-size: 13px;
+      width: 210px;
+    }
+    .v10-missing-row {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      flex-wrap: wrap;
+      font-size: 12px;
+      color: var(--text-secondary);
+    }
+    .v8-progress-track {
+      width: 100%;
+      height: 8px;
+      border-radius: 999px;
+      background: var(--bg-subtle);
+      overflow: hidden;
+    }
+    .v8-progress-fill {
+      height: 100%;
+      border-radius: 999px;
+      background: var(--accent-emerald);
+      transition: width 320ms ease;
+    }
+    .v8-progress-fill.watch { background: var(--accent-amber); }
+    .v8-progress-fill.action_needed { background: var(--accent-crimson); }
+
     .qa-response-card {
       margin-top: 18px;
       background: var(--bg-subtle);

@@ -1,0 +1,286 @@
+[
+  {
+    "case": "05_us_superstore_profitability",
+    "sec": 26.2,
+    "target": "Profit",
+    "money_class": "REAL_PROFIT_LEDGER",
+    "battle_score": 98,
+    "cqs_total": 35,
+    "killed_count": 1,
+    "killed_log": [
+      {
+        "kind": "loss",
+        "title": "Plug #1 Operational Bleed in `Discount > 0.2`",
+        "score": 45,
+        "reason": "FAIL (0/20): Overlaps rows already counted in a higher-priority lever — double-counting rejected!"
+      }
+    ],
+    "interventions_log": [
+      "CQ3 Reframed Non-Substitutable Product Migration: cannot force unrelated buyers into `Sub-Category` -> reframed to Ad-Spend & Cross-Sell Mix Shift.",
+      "KILLED (45/100): 'Plug #1 Operational Bleed in `Discount > 0.2`' -> FAIL (0/20): Overlaps rows already counted in a higher-priority lever — double-counting rejected!"
+    ],
+    "primary_driver": {
+      "feature_type": "numeric_cliff",
+      "dimension": "Discount",
+      "segment": "> 0.2",
+      "threshold_op": ">",
+      "threshold_value": 0.2,
+      "direction": "HIGH_VALUE_RISK",
+      "unadjusted_rate_pct": 96.77,
+      "rest_rate_pct": 6.08,
+      "unadjusted_lift": 15.92,
+      "unadjusted_odds_ratio": 462.68,
+      "adjusted_odds_ratio": 83.89,
+      "adjusted_or_per_plus_1sd": 83.89,
+      "excess_events_est": 1263.3,
+      "sample_volume": 1393,
+      "causal_status": "INDEPENDENT_NUMERIC_CLIFF",
+      "explanation_en": "Continuous driver `Discount > 0.2` triggers a sharp cliff: 96.8% vs 6.1% below threshold (15.92× lift; controlled Adjusted OR 83.89× per 1 SD, 1,263 excess events)."
+    },
+    "verdict_hi": "सुनो, आपके टॉप-लाइन सेल्स के आंकड़े आपको धोखा दे रहे हैं क्योंकि भारी डिस्काउंट और घाटे वाले प्रोडक्ट्स चुपचाप आपका कैश खत्म कर रहे हैं। हमारे पास टेक्नोलॉजी जैसे हाई-मार्जिन सेगमेंट में छिपा हुआ मुनाफा है जिस पर विज्ञापन का बजट कम मिल रहा है। सोमवार सुबह आपका सबसे पहला काम यह होना चाहिए कि भारी डिस्काउंट पर तुरंत रोक लगाएं ताकि आप घाटे वाले ऑर्डर देना बंद कर सकें।",
+    "loss_levers": [
+      {
+        "title": "Enforce Hard 20% Discount Ceiling (Stop Direct Cash Bleed)",
+        "score": 100,
+        "status": "GOLD_BATTLE_TESTED",
+        "net_gain": "+$158,296 net profit swing",
+        "breakeven": "Even if 100% of `Discount > 20%` buyers walked away, total company profit STILL jumps by +$135,376 (current profit $286,397 -> $421,773)!"
+      },
+      {
+        "title": "Reprice Residual Net-Negative Segments (Supplies) — Incremental After Discount Cap",
+        "score": 99,
+        "status": "GOLD_BATTLE_TESTED",
+        "net_gain": "+$4,005 incremental net profit (non-overlapping!)",
+        "breakeven": "Minimum +6.5% net realized price or supplier COGS cut brings residual `Supplies` orders to $0 break-even."
+      }
+    ],
+    "profit_engines": [
+      {
+        "title": "Capture Unused Pricing Power (Trim Unnecessary Small Discounts)",
+        "score": 98,
+        "status": "GOLD_BATTLE_TESTED",
+        "upside": "+$50,513 pure bottom-line profit (by trimming 25% of unnecessary giveaways)"
+      },
+      {
+        "title": "Scale Material High-Margin Profit Engines (Technology)",
+        "score": 96,
+        "status": "GOLD_BATTLE_TESTED",
+        "upside": "+$60,752 net profit from +25% volume expansion in top 3 scalable stars"
+      },
+      {
+        "title": "Shift Marketing & Cross-Sell Mix Toward High-Win `Sub-Category = Paper`",
+        "score": 95,
+        "status": "GOLD_BATTLE_TESTED",
+        "upside": "Growing `Sub-Category = Paper` blueprint by 15% (1,294 orders benchmarked) prevents ~281 adverse orders (~$72,294 retained value)"
+      }
+    ],
+    "guard": "100.0% VERIFIED TRUTH",
+    "violations": []
+  },
+  {
+    "case": "03_bank_customer_churn",
+    "sec": 19.4,
+    "target": "Exited",
+    "money_class": "CUSTOMER_PERSONAL_INCOME",
+    "battle_score": 93,
+    "cqs_total": 15,
+    "killed_count": 0,
+    "killed_log": [],
+    "interventions_log": [],
+    "primary_driver": {
+      "feature_type": "numeric_cliff",
+      "dimension": "Age",
+      "segment": "> 41",
+      "threshold_op": ">",
+      "threshold_value": 41.0,
+      "direction": "HIGH_VALUE_RISK",
+      "unadjusted_rate_pct": 39.88,
+      "rest_rate_pct": 11.13,
+      "unadjusted_lift": 3.58,
+      "unadjusted_odds_ratio": 5.3,
+      "adjusted_odds_ratio": 2.1,
+      "adjusted_or_per_plus_1sd": 2.1,
+      "excess_events_est": 924.3,
+      "sample_volume": 3215,
+      "causal_status": "INDEPENDENT_NUMERIC_CLIFF",
+      "explanation_en": "Continuous driver `Age > 41` triggers a sharp cliff: 39.9% vs 11.1% below threshold (3.58× lift; controlled Adjusted OR 2.10× per 1 SD, 924 excess events)."
+    },
+    "verdict_hi": "सुनो, आपके रिटेल लोन बिज़नेस में `Age > 41` वाले खातों में भारी नुकसान हो रहा है, जहाँ फेलियर रेट लगभग 40% है जबकि बाकी बिज़नेस में सिर्फ 11% है। याद रखें, EstimatedSalary ग्राहक की अपनी सैलरी है, कंपनी का शुद्ध लाभ नहीं, इसलिए हम अपने फायदे को नकली पैसों के बजाय बचाए गए असली खातों की संख्या में मापते हैं। असली सोना `NumOfProducts = 2` वाले मॉडल को बाकी ग्राहकों में फैलाने में छिपा है, जो सिर्फ 7.6% फेलियर रेट पर चलता है। सोमवार सुबह आपका पहला कदम यह होना चाहिए कि बिना किसी भेदभाव के सिर्फ Top-10% हाई-रिस्क ग्राहकों को टारगेटेड ह्यूमन केयर और सर्विस बफर दें।",
+    "loss_levers": [
+      {
+        "title": "Plug #1 Operational Bleed in `Age > 41`",
+        "score": 90,
+        "status": "GOLD_BATTLE_TESTED",
+        "net_gain": "370 accounts retained (CFO Guard: `EstimatedSalary` is customer salary, NOT company profit — multiply 370 × your actual annual profit per account)",
+        "breakeven": "Break-even rule: keep retention offer cost below 1 year of your ACTUAL net revenue/NIM per account (do NOT budget off customer `EstimatedSalary`!)."
+      }
+    ],
+    "profit_engines": [
+      {
+        "title": "Monetize & Clone Your Proven Winner `NumOfProducts = 2`",
+        "score": 96,
+        "status": "GOLD_BATTLE_TESTED",
+        "upside": "Migrating 15% of non-winning volume (812 accounts) into `NumOfProducts = 2` prevents ~192 adverse accounts"
+      }
+    ],
+    "guard": "100.0% VERIFIED TRUTH",
+    "violations": []
+  },
+  {
+    "case": "04_telco_customer_churn",
+    "sec": 23.9,
+    "target": "Churn",
+    "money_class": "GROSS_REVENUE_OR_EXPOSURE",
+    "battle_score": 95,
+    "cqs_total": 20,
+    "killed_count": 0,
+    "killed_log": [],
+    "interventions_log": [],
+    "primary_driver": {
+      "feature_type": "categorical",
+      "dimension": "Contract",
+      "segment": "Month-to-month",
+      "unadjusted_rate_pct": 42.71,
+      "rest_rate_pct": 6.76,
+      "unadjusted_lift": 6.32,
+      "unadjusted_odds_ratio": 10.28,
+      "adjusted_odds_ratio": 2.11,
+      "excess_events_est": 1393.2,
+      "sample_volume": 3875,
+      "cramers_v": 0.4101,
+      "causal_status": "INDEPENDENT_DRIVER",
+      "explanation_en": "'Month-to-month' (Contract) remains a strong independent driver (Adjusted Odds Ratio: 2.11× even after controlling for OnlineSecurity, TechSupport, InternetService, PaymentMethod, OnlineBackup, Devic)."
+    },
+    "verdict_hi": "सुनिए, आपका सबसे बड़ा नुकसान महीने-दर-महीने (Month-to-month) वाले कॉन्ट्रैक्ट्स में हो रहा है जहाँ आधे ग्राहक भाग रहे हैं और आपका पैसा डूब रहा है। असली सोना आपके दो साल (Two year) वाले कॉन्ट्रैक्ट्स में छुपा है जहाँ फेलियर रेट सिर्फ 2.8% है। सोमवार की सुबह आपका एक ही काम है: बेवजह के बैकअप और बकवास पर पैसा फूंकना बंद करें, उस हाई-रिस्क मंथली क्यू पर तुरंत लगाम कसें, और अपनी मार्केटिंग को सुरक्षित दो-साल वाले ग्राहकों की तरफ शिफ्ट करें।",
+    "loss_levers": [
+      {
+        "title": "Plug #1 Operational Bleed in `Contract = Month-to-month`",
+        "score": 94,
+        "status": "GOLD_BATTLE_TESTED",
+        "net_gain": "+$8,134 est. net margin gain (25% margin basis minus 20% intervention cost; ~$40,672 gross exposure protected)",
+        "breakeven": "Gross exposure/unit is $73.02, so at conservative 25% net margin your REAL break-even intervention cap is $18.25 per saved subscriber!"
+      }
+    ],
+    "profit_engines": [
+      {
+        "title": "Shift Acquisition & Mix Toward Proven Winner `Contract = Two year`",
+        "score": 95,
+        "status": "GOLD_BATTLE_TESTED",
+        "upside": "+424 healthy subscribers added at 2.8% risk (25% mix expansion)"
+      },
+      {
+        "title": "Monetize & Clone Your Proven Winner `Contract = Two year`",
+        "score": 95,
+        "status": "GOLD_BATTLE_TESTED",
+        "upside": "Migrating 15% of non-winning volume (802 subscribers) into `Contract = Two year` prevents ~250 adverse subscribers (~$4,127 est. net margin on $16,507 gross exposure)"
+      }
+    ],
+    "guard": "100.0% VERIFIED TRUTH",
+    "violations": []
+  },
+  {
+    "case": "07_ecommerce_shipping_logistics",
+    "sec": 21.6,
+    "target": "Reached.on.Time_Y.N",
+    "money_class": "GROSS_REVENUE_OR_EXPOSURE",
+    "battle_score": 90,
+    "cqs_total": 15,
+    "killed_count": 0,
+    "killed_log": [],
+    "interventions_log": [
+      "CQ3 Reframed Uncontrollable Migration: cannot 'migrate' into historical/physical trait `Prior_purchases` -> converted to Lookalike Acquisition & Loyalty Milestone."
+    ],
+    "primary_driver": {
+      "feature_type": "numeric_cliff",
+      "dimension": "Weight_in_gms",
+      "segment": "<= 4149",
+      "threshold_op": "<=",
+      "threshold_value": 4149.0,
+      "direction": "LOW_VALUE_RISK",
+      "unadjusted_rate_pct": 76.68,
+      "rest_rate_pct": 42.65,
+      "unadjusted_lift": 1.8,
+      "unadjusted_odds_ratio": 4.42,
+      "adjusted_odds_ratio": 1.64,
+      "adjusted_or_per_plus_1sd": 0.61,
+      "excess_events_est": 1871.7,
+      "sample_volume": 5501,
+      "causal_status": "INDEPENDENT_NUMERIC_CLIFF",
+      "explanation_en": "Continuous driver `Weight_in_gms <= 4149` triggers a sharp cliff: 76.7% vs 42.6% below threshold (1.80× lift; controlled Adjusted OR 1.64× per 1 SD, 1,872 excess events)."
+    },
+    "verdict_hi": "सुनिए: 4,149 ग्राम से कम वजन वाले शिपमेंट्स में आपका ऑपरेशनल नुकसान बहुत ज्यादा हो रहा है जहाँ फेलियर रेट 76.7% तक पहुँच जाता है। दूसरी तरफ, आपके 5 बार खरीद चुके पुराने ग्राहक 49.9% की शानदार सफलता दर दिखाते हैं जिनका मॉडल आप आसानी से कॉपी कर सकते हैं। सोमवार सुबह आपका पहला काम यही होना चाहिए कि उस रिस्की वजन वाले क्यू पर प्रोएक्टिव SLA बफ़र केयर लगाई जाए और अपने लॉयल्टी ब्लूप्रिंट को बढ़ाया जाए—बिना किसी फालतू छेड़छाड़ के।",
+    "loss_levers": [
+      {
+        "title": "Plug #1 Operational Bleed in `Weight_in_gms <= 4149`",
+        "score": 89,
+        "status": "GOLD_BATTLE_TESTED",
+        "net_gain": "+$31,335 est. net margin gain (25% margin basis minus 20% intervention cost; ~$156,673 gross exposure protected)",
+        "breakeven": "Gross exposure/unit is $209.18, so at conservative 25% net margin your REAL break-even intervention cap is $52.29 per saved shipment!"
+      }
+    ],
+    "profit_engines": [
+      {
+        "title": "Build Loyalty & Lookalike Profile Around Proven Cohort (`Prior_purchases = 5`)",
+        "score": 90,
+        "status": "GOLD_BATTLE_TESTED",
+        "upside": "Growing `Prior_purchases = 5` blueprint by 15% (1,457 shipments benchmarked) prevents ~162 adverse shipments (~$8,423 est. net margin on $33,694 gross exposure)"
+      }
+    ],
+    "guard": "100.0% VERIFIED TRUTH",
+    "violations": []
+  },
+  {
+    "case": "02_ibm_hr_employee_attrition",
+    "sec": 22.7,
+    "target": "Attrition",
+    "money_class": "PAYROLL_EXPOSURE",
+    "battle_score": 93,
+    "cqs_total": 20,
+    "killed_count": 0,
+    "killed_log": [],
+    "interventions_log": [
+      "CQ3 Reframed Non-Substitutable Product Migration: cannot force unrelated buyers into `JobLevel` -> reframed to Ad-Spend & Cross-Sell Mix Shift."
+    ],
+    "primary_driver": {
+      "feature_type": "categorical",
+      "dimension": "StockOptionLevel",
+      "segment": "0",
+      "unadjusted_rate_pct": 24.41,
+      "rest_rate_pct": 9.89,
+      "unadjusted_lift": 2.47,
+      "unadjusted_odds_ratio": 2.94,
+      "adjusted_odds_ratio": 1.77,
+      "excess_events_est": 91.6,
+      "sample_volume": 631,
+      "cramers_v": 0.203,
+      "causal_status": "INDEPENDENT_DRIVER",
+      "explanation_en": "'0' (StockOptionLevel) remains a strong independent driver (Adjusted Odds Ratio: 1.77× even after controlling for OverTime, JobRole, JobLevel, MaritalStatus, JobInvolvement, NumCompaniesWorked, )."
+    },
+    "verdict_hi": "इस समय आपका सबसे बड़ा नुकसान `StockOptionLevel = 0` में हो रहा है, जहाँ फेलियर रेट बाकी बिज़नेस के 9.9% के मुकाबले सीधे 24.4% पर पहुँच जाता है। दूसरी तरफ, Research Director और `JobLevel = 2` जैसे बेहतरीन सेगमेंट में बिना छुपे हुए मुनाफे का खजाना पड़ा है जहाँ रिस्क बहुत कम है। पूरे बिज़नेस पर एक जैसी नीतियाँ लागू करने में पैसे बर्बाद करना बंद करें, और सोमवार सुबह सिर्फ़ अपने हाई-रिस्क क्यू पर सटीक एक्शन लें।",
+    "loss_levers": [
+      {
+        "title": "Plug #1 Operational Bleed in `StockOptionLevel = 0`",
+        "score": 94,
+        "status": "GOLD_BATTLE_TESTED",
+        "net_gain": "+$138,058 net after ~20% intervention/friction allowance",
+        "breakeven": "As long as intervention cost per saved employee stays below $4,664, every saved case adds net value."
+      }
+    ],
+    "profit_engines": [
+      {
+        "title": "Shift Acquisition & Mix Toward Proven Winner `JobRole = Research Director`",
+        "score": 93,
+        "status": "GOLD_BATTLE_TESTED",
+        "upside": "+20 healthy employees added at 2.5% risk (25% mix expansion)"
+      },
+      {
+        "title": "Shift Marketing & Cross-Sell Mix Toward High-Win `JobLevel = 2`",
+        "score": 93,
+        "status": "GOLD_BATTLE_TESTED",
+        "upside": "Growing `JobLevel = 2` blueprint by 15% (140 employees benchmarked) prevents ~14 adverse employees (~$99,033 retained value)"
+      }
+    ],
+    "guard": "100.0% VERIFIED TRUTH",
+    "violations": []
+  }
+]

@@ -1,0 +1,24 @@
+{
+  "upload_status": 200,
+  "run_id": "run_1796057888_d498d83afa8df33e",
+  "guard": null,
+  "violations": null,
+  "v10_mode": "NEURO_SYMBOLIC_GEMINI_GROUNDED",
+  "mastermind_conf": 100,
+  "v13_battle_score": 98,
+  "v13_killed": 1,
+  "loss_levers_count": 2,
+  "profit_engines_count": 3,
+  "ask_results": [
+    {
+      "q": "Which sub-category loses the most money and what discount cap fixes it?",
+      "status": 200,
+      "answer_preview": "### 🔍 Direct Business Breakdown (Audited Data)\nHere is the exact comparison from your records:\n\n- **#1 Tables** — Total Profit: **-$17,725.48** | Total Sales: **$206,965.53** | Min Discount: **0.00%** | Max Discount: **50.00%**\n- **#2 Bookc"
+    },
+    {
+      "q": "Sabse zyada loss kis category me ho raha hai?",
+      "status": 200,
+      "answer_preview": "### 🔍 आपके बिज़नेस डेटा से सीधा हिसाब (Pramanit Data)\nआपके असली रिकॉर्ड्स के अनुसार मुख्य नतीजे:\n\n- **#1 Furniture** — Total Profit: **$18,451.27**\n- **#2 Office Supplies** — Total Profit: **$122,490.80**\n- **#3 Technology** — Total Profit:"
+    }
+  ]
+}

@@ -1,0 +1,299 @@
+[
+  {
+    "battle_id": "battle_01_amazon_india_ecommerce",
+    "title": "Amazon India Real E-Commerce (128,975 Messy Orders, INR ₹)",
+    "elapsed_sec": 91.5,
+    "rows": 128975,
+    "target_col": "Status",
+    "cost_col": "Amount",
+    "baseline_rate_pct": 15.74,
+    "mastermind_conf": 83,
+    "v13_battle_score": 92,
+    "gym_score_out_of_120": 113,
+    "gym_pct": 94.2,
+    "cracks_found_count": 1,
+    "cracks": [
+      {
+        "id": "A09_MATERIAL_PROFIT_ENGINE",
+        "score": 3,
+        "passed": false,
+        "finding": "Profit engines found=0: []"
+      }
+    ],
+    "all_12_attacks": [
+      {
+        "id": "A01_TARGET_AND_LEAKAGE",
+        "score": 10,
+        "passed": true,
+        "finding": "Target='Status', Leaked post-event drivers in top list=[]"
+      },
+      {
+        "id": "A02_CURRENCY_LOCALIZATION",
+        "score": 10,
+        "passed": true,
+        "finding": "Expected '₹', got '₹', stray '$' in P&L=False"
+      },
+      {
+        "id": "A03_DIRTY_SCHEMA_AND_IDS",
+        "score": 10,
+        "passed": true,
+        "finding": "Dirty/ID columns leaked into causal model=[]"
+      },
+      {
+        "id": "A04_MONEY_SEMANTICS_CFO",
+        "score": 10,
+        "passed": true,
+        "finding": "money_class='GROSS_REVENUE_OR_EXPOSURE' (Gross Revenue / Exposure Ledger (`Amount` — gross top-line/principal, NOT 100% net profit))"
+      },
+      {
+        "id": "A05_ZERO_DOUBLE_COUNTING",
+        "score": 10,
+        "passed": true,
+        "finding": "Loss levers=['LOSS_PRIMARY_COHORT_CONVERGENCE'], killed_dups=0"
+      },
+      {
+        "id": "A06_DOMAIN_VOCAB_PURITY",
+        "score": 10,
+        "passed": true,
+        "finding": "Wrong-domain jargon hits=[]"
+      },
+      {
+        "id": "A07_CONTROLLABILITY_CHECK",
+        "score": 10,
+        "passed": true,
+        "finding": "Uncontrollable migrations=[], critic_reframes=0"
+      },
+      {
+        "id": "A08_SURGICAL_CLIFF_FOCUS",
+        "score": 10,
+        "passed": true,
+        "finding": "Wide (>60%) cliffs=[]"
+      },
+      {
+        "id": "A09_MATERIAL_PROFIT_ENGINE",
+        "score": 3,
+        "passed": false,
+        "finding": "Profit engines found=0: []"
+      },
+      {
+        "id": "A10_OUT_OF_TIME_STABILITY",
+        "score": 10,
+        "passed": true,
+        "finding": "STABLE OUT-OF-TIME (chronological (Date)): `Size=XS` holds in BOTH Half 1 (18.8% vs 15.9%, 1.18×) AND Half 2 (17.5% vs 15.1%, 1.16×)!"
+      },
+      {
+        "id": "A11_CAUSAL_DISCRIMINATION",
+        "score": 10,
+        "passed": true,
+        "finding": "ROC-AUC=0.8302, Top-10% lift=6.25x, precision=98.39%"
+      },
+      {
+        "id": "A12_24CHECK_ZERO_HALLUCINATION",
+        "score": 10,
+        "passed": true,
+        "finding": "Guard=100.0% VERIFIED TRUTH, violations=[]"
+      }
+    ],
+    "verdict_hi": "सुनिए, आपका सबसे बड़ा नुकसान इस समय Size = XS वाले ऑर्डर्स में हो रहा है जहाँ फेलियर रेट 18.1% है और पैसा बर्बाद हो रहा है। Merchant fulfilment को सुधारने में अपनी ऊर्जा बिल्कुल बर्बाद न करें — डेटा साबित करता है कि वह सिर्फ एक दिखावा है। सोमवार सुबह, बिना पूरे बिज़नेस को छेड़े, सिर्फ़ Top-10% हाई-रिस्क XS ऑर्डर्स पर तुरंत रोक लगाएँ ताकि आपका मुनाफा सुरक्षित रहे।"
+  },
+  {
+    "battle_id": "battle_02_uk_online_retail_541k",
+    "title": "UK Real Online Giftware Retailer (541,909 Messy Invoice Lines)",
+    "elapsed_sec": 138.4,
+    "rows": 541909,
+    "target_col": "Quantity",
+    "cost_col": "line_gross_value",
+    "baseline_rate_pct": 1.96,
+    "mastermind_conf": 41,
+    "v13_battle_score": 94,
+    "gym_score_out_of_120": 107,
+    "gym_pct": 89.2,
+    "cracks_found_count": 2,
+    "cracks": [
+      {
+        "id": "A09_MATERIAL_PROFIT_ENGINE",
+        "score": 3,
+        "passed": false,
+        "finding": "Profit engines found=0: []"
+      },
+      {
+        "id": "A11_CAUSAL_DISCRIMINATION",
+        "score": 4,
+        "passed": false,
+        "finding": "ROC-AUC=0.5667, Top-10% lift=1.96x, precision=3.85%"
+      }
+    ],
+    "all_12_attacks": [
+      {
+        "id": "A01_TARGET_AND_LEAKAGE",
+        "score": 10,
+        "passed": true,
+        "finding": "Target='Quantity', Leaked post-event drivers in top list=[]"
+      },
+      {
+        "id": "A02_CURRENCY_LOCALIZATION",
+        "score": 10,
+        "passed": true,
+        "finding": "Auto-resolved currency='$', is_financial=True"
+      },
+      {
+        "id": "A03_DIRTY_SCHEMA_AND_IDS",
+        "score": 10,
+        "passed": true,
+        "finding": "Dirty/ID columns leaked into causal model=[]"
+      },
+      {
+        "id": "A04_MONEY_SEMANTICS_CFO",
+        "score": 10,
+        "passed": true,
+        "finding": "money_class='GROSS_REVENUE_OR_EXPOSURE' (Gross Revenue / Exposure Ledger (`line_gross_value` — gross top-line/principal, NOT 100% net profit))"
+      },
+      {
+        "id": "A05_ZERO_DOUBLE_COUNTING",
+        "score": 10,
+        "passed": true,
+        "finding": "Loss levers=['LOSS_PRIMARY_COHORT_CONVERGENCE'], killed_dups=0"
+      },
+      {
+        "id": "A06_DOMAIN_VOCAB_PURITY",
+        "score": 10,
+        "passed": true,
+        "finding": "Wrong-domain jargon hits=[]"
+      },
+      {
+        "id": "A07_CONTROLLABILITY_CHECK",
+        "score": 10,
+        "passed": true,
+        "finding": "Uncontrollable migrations=[], critic_reframes=0"
+      },
+      {
+        "id": "A08_SURGICAL_CLIFF_FOCUS",
+        "score": 10,
+        "passed": true,
+        "finding": "Wide (>60%) cliffs=[]"
+      },
+      {
+        "id": "A09_MATERIAL_PROFIT_ENGINE",
+        "score": 3,
+        "passed": false,
+        "finding": "Profit engines found=0: []"
+      },
+      {
+        "id": "A10_OUT_OF_TIME_STABILITY",
+        "score": 10,
+        "passed": true,
+        "finding": "STABLE OUT-OF-TIME (chronological (InvoiceDate)): `UnitPrice_tier=Tier 4 (Elevated)` holds in BOTH Half 1 (2.8% vs 1.9%, 1.50×) AND Half 2 (2.5% vs 1.6%, 1.53×)!"
+      },
+      {
+        "id": "A11_CAUSAL_DISCRIMINATION",
+        "score": 4,
+        "passed": false,
+        "finding": "ROC-AUC=0.5667, Top-10% lift=1.96x, precision=3.85%"
+      },
+      {
+        "id": "A12_24CHECK_ZERO_HALLUCINATION",
+        "score": 10,
+        "passed": true,
+        "finding": "Guard=100.0% VERIFIED TRUTH, violations=[]"
+      }
+    ],
+    "verdict_hi": "सुनिए, आपका सबसे बड़ा नुकसान सीधे `UnitPrice_tier = Tier 4 (Elevated)` में हो रहा है, जहाँ फेलियर रेट बाकी बिज़नेस के 1.8% के मुकाबले 2.7% चल रहा है। पूरे बिज़नेस पर एक साथ नया नियम या छूट लागू करने की गलती मत कीजिए, क्योंकि आपके 98.0% ग्राहक बिल्कुल सही चल रहे हैं। सोमवार सुबह आपका एकमात्र काम यह होना चाहिए कि सिर्फ़ Top-10% हाई-रिस्क क्यू वाले इस Tier 4 सेगमेंट पर तुरंत रोक लगाएँ और अपने ग्रॉस एक्सपोजर को बचाएँ।"
+  },
+  {
+    "battle_id": "battle_03_ibm_hr_workforce",
+    "title": "IBM HR Real Workforce Retention (1,470 Employees)",
+    "elapsed_sec": 23.0,
+    "rows": 1470,
+    "target_col": "Attrition",
+    "cost_col": "MonthlyIncome",
+    "baseline_rate_pct": 16.12,
+    "mastermind_conf": 90,
+    "v13_battle_score": 93,
+    "gym_score_out_of_120": 112,
+    "gym_pct": 93.3,
+    "cracks_found_count": 1,
+    "cracks": [
+      {
+        "id": "A06_DOMAIN_VOCAB_PURITY",
+        "score": 2,
+        "passed": false,
+        "finding": "Wrong-domain jargon hits=['cross-sell']"
+      }
+    ],
+    "all_12_attacks": [
+      {
+        "id": "A01_TARGET_AND_LEAKAGE",
+        "score": 10,
+        "passed": true,
+        "finding": "Target='Attrition', Leaked post-event drivers in top list=[]"
+      },
+      {
+        "id": "A02_CURRENCY_LOCALIZATION",
+        "score": 10,
+        "passed": true,
+        "finding": "Expected '$', got '$'"
+      },
+      {
+        "id": "A03_DIRTY_SCHEMA_AND_IDS",
+        "score": 10,
+        "passed": true,
+        "finding": "Dirty/ID columns leaked into causal model=[]"
+      },
+      {
+        "id": "A04_MONEY_SEMANTICS_CFO",
+        "score": 10,
+        "passed": true,
+        "finding": "money_class='PAYROLL_EXPOSURE' (Monthly Payroll Retention Exposure (`MonthlyIncome` — replacement cost ~6× monthly pay, NOT sales profit))"
+      },
+      {
+        "id": "A05_ZERO_DOUBLE_COUNTING",
+        "score": 10,
+        "passed": true,
+        "finding": "Loss levers=['LOSS_PRIMARY_COHORT_CONVERGENCE'], killed_dups=0"
+      },
+      {
+        "id": "A06_DOMAIN_VOCAB_PURITY",
+        "score": 2,
+        "passed": false,
+        "finding": "Wrong-domain jargon hits=['cross-sell']"
+      },
+      {
+        "id": "A07_CONTROLLABILITY_CHECK",
+        "score": 10,
+        "passed": true,
+        "finding": "Uncontrollable migrations=[], critic_reframes=1"
+      },
+      {
+        "id": "A08_SURGICAL_CLIFF_FOCUS",
+        "score": 10,
+        "passed": true,
+        "finding": "Wide (>60%) cliffs=[]"
+      },
+      {
+        "id": "A09_MATERIAL_PROFIT_ENGINE",
+        "score": 10,
+        "passed": true,
+        "finding": "Profit engines found=2: ['Shift Acquisition & Mix Toward Proven Winner `JobRole = Research Director`', 'Build Internal Career-Pathing & Mobility Blueprint Around `JobLevel = 2`']"
+      },
+      {
+        "id": "A10_OUT_OF_TIME_STABILITY",
+        "score": 10,
+        "passed": true,
+        "finding": "STABLE OUT-OF-TIME (row_order): `StockOptionLevel=0` holds in BOTH Half 1 (25.4% vs 8.8%, 2.88×) AND Half 2 (23.4% vs 10.9%, 2.14×)!"
+      },
+      {
+        "id": "A11_CAUSAL_DISCRIMINATION",
+        "score": 10,
+        "passed": true,
+        "finding": "ROC-AUC=0.8542, Top-10% lift=4.26x, precision=68.71%"
+      },
+      {
+        "id": "A12_24CHECK_ZERO_HALLUCINATION",
+        "score": 10,
+        "passed": true,
+        "finding": "Guard=100.0% VERIFIED TRUTH, violations=[]"
+      }
+    ],
+    "verdict_hi": "सुनिए, अभी आपका बिज़नेस `StockOptionLevel = 0` की वजह से अंदर ही अंदर खून बह रहा है जहाँ कर्मचारी बाकी कंपनी के मुकाबले दोगुने रेट पर छोड़ रहे हैं। दूसरी طرف, आपके पास `JobRole = Research Director` और `JobLevel = 2` जैसे बेहतरीन और सुरक्षित सेगमेंट हैं जिन्हें आप ठीक से आगे नहीं बढ़ा रहे हैं। सोमवार सुबह पूरी कंपनी पर पैसा बहाना बंद करें और सिर्फ़ उन हाई-रिस्क एंट्री पोजीशन पर टारगेटेड रिटेंशन एक्शन शुरू करें।"
+  }
+]

@@ -172,14 +172,35 @@ def build_voice_brief_script(
     bn_hi = (own_hi.get("bottleneck") or {}).get("title") or "कोई एक बड़ी समस्या नहीं"
     bn_story_hi = (own_hi.get("bottleneck") or {}).get("story") or ""
 
-    rec_en = (own_en.get("recovery") or {}).get("title") or (f"Recover up to {fmt_drag}" if is_fin else f"Prevent up to {total_events:,} adverse cases")
-    rec_hi = (own_hi.get("recovery") or {}).get("title") or (f"{fmt_drag} तक की बचत संभव" if is_fin else f"{total_events:,} केस बचाए जा सकते हैं")
+    # Clean human-readable dataset display name (never read internal job hashes aloud!)
+    _clean_run_title = str(run_title or "Business Report").strip()
+    if re.match(r"^job[\s_]+\d+", _clean_run_title, re.IGNORECASE) or _clean_run_title.lower() in ("raw_data", "dataset", "upload"):
+        _clean_run_title = (cat.get("category_name_en") or cat.get("display_name_en") or "Your Dataset") + " Portfolio"
 
     pathways_en = own_en.get("pathways") or pulse.get("pathways") or []
     pathways_hi = own_hi.get("pathways") or []
-    plan_a_en = (pathways_en[0].get("action") or pathways_en[0].get("title")) if pathways_en else "Start with Today's Priority Call List."
-    plan_a_hi = (pathways_hi[0].get("action") or pathways_hi[0].get("title")) if pathways_hi else "Today's Call List से तुरंत एक्शन शुरू करें।"
+    plan_a_obj_en = pathways_en[0] if pathways_en else {}
+    plan_a_obj_hi = pathways_hi[0] if pathways_hi else {}
+    plan_a_en = (plan_a_obj_en.get("action") or plan_a_obj_en.get("title")) if plan_a_obj_en else "Start with Today's Priority Action List."
+    plan_a_hi = (plan_a_obj_hi.get("action") or plan_a_obj_hi.get("title")) if plan_a_obj_hi else "Today's Action List से तुरंत एक्शन शुरू करें।"
 
+    # Beat 4 Ground-Truth Parity: ALWAYS quote Plan A's actual modeled upside (NEVER 100% total portfolio drag!)
+    _pa_impact_en = str(plan_a_obj_en.get("save_label") or plan_a_obj_en.get("impact") or plan_a_obj_en.get("benefit") or "").strip()
+    _pa_impact_hi = str(plan_a_obj_hi.get("save_label") or plan_a_obj_hi.get("impact") or plan_a_obj_hi.get("benefit") or "").strip()
+    if _pa_impact_en:
+        rec_en = _strip_currency_if_non_financial(_pa_impact_en, is_fin)
+    else:
+        rec_en = (own_en.get("recovery") or {}).get("title") or (
+            f"Targeted Phase-1 risk compression (see Pathway A)" if is_fin else f"Targeted Phase-1 reduction in adverse cases"
+        )
+    if _pa_impact_hi:
+        rec_hi = _strip_currency_if_non_financial(_pa_impact_hi, is_fin)
+    else:
+        rec_hi = (own_hi.get("recovery") or {}).get("title") or (
+            f"पहले चरण में लक्षित बचत संभव (Pathway A देखें)" if is_fin else f"पहले चरण में लक्षित समस्या कमी संभव"
+        )
+
+    run_title = _clean_run_title
     cat_name_en = cat.get("category_name_en") or cat.get("display_name_en") or "General Business"
     cat_name_hi = cat.get("category_name_hi") or cat.get("display_name_hi") or "सामान्य बिज़नेस"
     top_kpis = (cat.get("computed_kpis") or [])[:2]

@@ -1,7 +1,7 @@
 # 10+ साल की असली कंपनी पर Zero-Cheating 'बीच का डेटा' ब्लाइंड ऑडिट रिपोर्ट
 
 > **असली कंपनी:** `Wells Fargo Bank, N.A. (FDIC #03511 / NYSE: WFC)` (ऑडिट डेटा: आधिकारिक US SBA 7(a) + CFPB + SEC EDGAR 10-K)  
-> **ब्लाइंड टेस्ट स्कोर:** **`88.9%`** (`8/9` गेट पास) | **सील्ड फ़्यूचर ROC-AUC:** `0.6412` | **टॉप-20% रिस्क लिफ़्ट:** `3.82x` | **समय:** `48.02s`
+> **ब्लाइंड टेस्ट स्कोर:** **`88.9%`** (`8/9` गेट पास) | **सील्ड फ़्यूचर ROC-AUC:** `0.6412` | **टॉप-20% रिस्क लिफ़्ट:** `3.82x` | **समय:** `47.56s`
 
 ## 1. टेस्ट की बनावट (100% Zero-Cheating नियम)
 - **ऐप को क्या बताया गया?** **कुछ भी नहीं!** DataX-Ray को सिर्फ़ `blind_sample_data.csv` नाम की एक अनाम फ़ाइल (`FY2013–FY2015` के `11,921` परिपक्व लोन) दी गई।
@@ -35,14 +35,14 @@
 ---
 ## 3. DataX-Ray ने 'बीच के डेटा' (`FY2013–FY2015`) पर बिना कुछ जाने क्या पकड़ा?
 - **स्वतंत्र DuckDB सत्य बनाम DataX-Ray:** कुल रिकॉर्ड `11,921` (असली `11,921`) · डिफ़ॉल्ट `1,079` (असली `1,079`) · दर `9.05%` (असली `9.05%`) · खतरे में राशि `$168.74M`
-- **बिना हिंट ऑटो-डिटेक्टेड टारगेट व कॉस्ट:** टारगेट = `LoanStatus` | कॉस्ट = `GrossApproval` | स्पीड: Intent `100.0 ms`, पाइपलाइन `13.89 s`, हिंदी अनुवाद `3.63 s`
+- **बिना हिंट ऑटो-डिटेक्टेड टारगेट व कॉस्ट:** टारगेट = `LoanStatus` | कॉस्ट = `GrossApproval` | स्पीड: Intent `85.1 ms`, पाइपलाइन `14.06 s`, हिंदी अनुवाद `4.39 s`
 - **प्रमुख खोजे गए लीक / समस्याएँ (Blind Middle Window):**
-  - `[CRITICAL]` **V (Fixedorvariableinterestind): 1 in 10 Loan Accounts Fall Into Default (Over 48232000× higher than usual)** — असर: `$33.12M at risk (~437 loan accounts)`
-  - `[CRITICAL]` **New, Less than 1 Year old (Businessage): 1 in 10 Loan Accounts Fall Into Default (Over 46384200× higher than usual)** — असर: `$32.31M at risk (~186 loan accounts)`
-  - `[CRITICAL]` **Approvalfy 2015: 1 in 10 Loan Accounts Fall Into Default (Over 57662000× higher than usual)** — असर: `$20.40M at risk (~94 loan accounts)`
-  - `[CRITICAL]` **N (Collateralind): 1 in 10 Loan Accounts Fall Into Default (Over 24455900× higher than usual)** — असर: `$15.16M at risk (~292 loan accounts)`
-  - `[CRITICAL]` **SBA Express Program (Processingmethod): 1 in 10 Loan Accounts Fall Into Default (Over 14519500× higher than usual)** — असर: `$8.87M at risk (~282 loan accounts)`
+  - `[CRITICAL]` **V (Fixedorvariableinterestind): 1 in 10 Loan Accounts Fall Into Default (Nearly double the usual rate)** — असर: `$33.12M at risk (~437 loan accounts)`
   - `[CRITICAL]` **True Root Cause: 'INDIVIDUAL' Is Safe at 2.0% Without 'V' — 2×2 Combo Spikes to 14.9%** — असर: `14.9% vs 2.0% safe (0 fails)`
+  - `[HIGH]` **New, Less than 1 Year old (Businessage): 1 in 10 Loan Accounts Fall Into Default** — असर: `$32.31M at risk (~186 loan accounts)`
+  - `[HIGH]` **Approvalfy 2015: 1 in 10 Loan Accounts Fall Into Default** — असर: `$20.40M at risk (~94 loan accounts)`
+  - `[HIGH]` **N (Collateralind): 1 in 10 Loan Accounts Fall Into Default** — असर: `$15.16M at risk (~292 loan accounts)`
+  - `[HIGH]` **FL (Projectstate): 1 in 10 Loan Accounts Fall Into Default** — असर: `$10.09M at risk (~43 loan accounts)`
 
 ---
 ## 4. असली इम्तिहान: DataX-Ray की सलाह vs कंपनी के फ़ैसले (`FY2016–FY2021` सीलबंद भविष्य)
@@ -75,21 +75,21 @@
 ## 5. AI बोर्डरूम, Ask AI और हिंदी अनुवाद जाँच
 - **बोर्डरूम डिबेट:** `BOTH_MATTER` — _Both Collateralind (0%) and Processingmethod (0%) drive real risk. Run a combined low-cost 14-day pilot addressing both instead of picking only one side._
 - **मिथक जाँच:** `REFUTED_BY_DATA` — _Your data shows Jobssupported is statistically flat (random noise, not a true root cause). Save your money — focus instead on your real #1 driver (Initialinterestrate)._
-- **बजट व ब्लाइंड-स्पॉट:** पार्स्ड बजट `40000.0` | डेटा से बाहर चेतावनियाँ `1`
+- **बजट व ब्लाइंड-स्पॉट:** पार्स्ड बजट `40000.0` | डेटा से बाहर चेतावनियाँ `2`
 
 ---
 ## 6. सभी 9 इंडिपेंडेंट ब्लाइंड टेस्ट गेट्स (100% पारदर्शी स्कोरकार्ड)
 | टेस्ट गेट | स्थिति | सटीक परिणाम व माप |
 | :--- | :---: | :--- |
-| `1_Blind_ZeroHint_AutoDetect` | ✅ PASS | target=LoanStatus, cost=GrossApproval, sym=$, latency=100.0ms |
-| `2_Blind_DuckDB_GroundTruth` | ✅ PASS | rows=11921/11921 (drift=0), defaults=1079/1079, rate=9.05% vs 9.05%, time=13.89s |
+| `1_Blind_ZeroHint_AutoDetect` | ✅ PASS | target=LoanStatus, cost=GrossApproval, sym=$, latency=85.1ms |
+| `2_Blind_DuckDB_GroundTruth` | ✅ PASS | rows=11921/11921 (drift=0), defaults=1079/1079, rate=9.05% vs 9.05%, time=14.06s |
 | `3_SealedFuture_2016_2021_AUC_Lift` | ❌ FAIL | SealedAUC=0.6412, Top20=18.44% vs Bot20=4.82% (3.82x lift), CalGap=3.07pp, LossTop20=$18.53M vs Bot20=$39.04M |
-| `4_Blind_RootCause_Discovery` | ✅ PASS | LeaksFound=8; #1='V (Fixedorvariableinterestind): 1 in 10 Loan Accounts Fall Into Default (Over 48232000× higher than usual)'; Exposure=$33.12M |
+| `4_Blind_RootCause_Discovery` | ✅ PASS | LeaksFound=8; #1='V (Fixedorvariableinterestind): 1 in 10 Loan Accounts Fall Into Default (Nearly double the usual rate)'; Exposure=$33.12M |
 | `5_BlindSolution_Proven_In_SealedFuture` | ✅ PASS | Fix='Switch BusinessAge from 'Startup, Loan Funds will Open Business' → 'Existing, 5 or more years'' | Pred: 10.26%->6.4% | Sealed 2016-21: Violated=14.17% ($37.91M lost) vs Followed=5.81% ($26.28M lost), p=3.56e-15, Avoidable≈$22.3M |
 | `6_Boardroom_Debate` | ✅ PASS | Verdict=BOTH_MATTER |
 | `7_Boardroom_MythCheck` | ✅ PASS | Verdict=REFUTED_BY_DATA |
-| `8_Boardroom_BudgetBlindSpot` | ✅ PASS | BudgetParsed=40000.0, BlindSpots=1 |
-| `9_AskAI_And_Hindi_Live` | ✅ PASS | AskSQL=deterministic_engine, HindiEngine=gtx_verified (3.63s) |
+| `8_Boardroom_BudgetBlindSpot` | ✅ PASS | BudgetParsed=40000.0, BlindSpots=2 |
+| `9_AskAI_And_Hindi_Live` | ✅ PASS | AskSQL=deterministic_engine, HindiEngine=gtx_verified (4.39s) |
 
 ---
 ## 7. ऑडिट के दौरान क्या-क्या हुआ (पकड़े गए असली बग + साइंटिफ़िक चीटिंग-रोक जाँच)

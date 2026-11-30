@@ -104,7 +104,7 @@ def test_dynamic_currency_in_decision_matrix_pathways():
         for p in pathways
     )
     assert "€" in joined
-    assert "€5,000" in joined or "€ risk averted" in joined
+    assert re.search(r"€[0-9,.]+ risk averted", joined), f"Expected dynamic € risk averted in EU pathways: {joined}"
     assert "$" not in joined, f"Found unexpected stray '$' in EU pathways: {joined}"
 
     # Verify ₹ as well

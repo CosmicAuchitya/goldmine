@@ -1,10 +1,50 @@
-    function handleFileSelection(event) {
-      const files = event.target.files;
-      if (!files || files.length === 0) return;
-      if (files.length > 1) {
-        triggerMultiIntentHandshake(Array.from(files));
+    function _filterValidTabularFiles(rawList) {
+      const allowedExts = ['.csv', '.tsv', '.txt', '.xlsx', '.xls', '.parquet', '.pdf', '.zip'];
+      const valid = [];
+      const skipped = [];
+      for (const f of (rawList || [])) {
+        if (!f || !f.name) continue;
+        const base = String(f.name).trim();
+        const low = base.toLowerCase();
+        const dotIdx = low.lastIndexOf('.');
+        const ext = dotIdx >= 0 ? low.slice(dotIdx) : '';
+        // Skip empty 0-byte directory placeholders, hidden dotfiles, Excel lockfiles (~$), and Spark metadata
+        if (base.startsWith('.') || base.startsWith('~$') || low === '_success' || low === 'thumbs.db' || f.size === 0 || !allowedExts.includes(ext)) {
+          skipped.push(base);
+          continue;
+        }
+        valid.push(f);
+      }
+      return { valid, skipped };
+    }
+
+    function handleFileSelection(eventOrFiles) {
+      const rawFiles = Array.isArray(eventOrFiles)
+        ? eventOrFiles
+        : ((eventOrFiles && eventOrFiles.target && eventOrFiles.target.files) ? Array.from(eventOrFiles.target.files) : []);
+      if (eventOrFiles && eventOrFiles.target && 'value' in eventOrFiles.target) {
+        try { eventOrFiles.target.value = ''; } catch (_e) {}
+      }
+      if (!rawFiles || rawFiles.length === 0) return;
+
+      const { valid, skipped } = _filterValidTabularFiles(rawFiles);
+      if (valid.length === 0) {
+        const isHi = String(appState.briefLanguage || 'en').toLowerCase().startsWith('hi');
+        showToast(
+          isHi
+            ? 'कोई मान्य CSV, Excel, Parquet, PDF या ZIP फ़ाइल नहीं मिली (अगर फ़ोल्डर चुना है तो पक्का करें कि अंदर डेटा फ़ाइलें हैं)।'
+            : 'No readable CSV, Excel, Parquet, PDF, or ZIP files found in selection.',
+          'warn'
+        );
+        return;
+      }
+      if (skipped.length > 0 && valid.length > 1) {
+        showToast(`Found ${valid.length} data files (auto-skipped ${skipped.length} non-data/metadata files).`, 'info');
+      }
+      if (valid.length > 1) {
+        triggerMultiIntentHandshake(valid);
       } else {
-        triggerIntentHandshake(files[0]);
+        triggerIntentHandshake(valid[0]);
       }
     }
 
@@ -162,6 +202,8 @@
       const costOverride = document.getElementById('confirmCostSelect').value || '__NONE__';
       const bizCat = (document.getElementById('confirmCategorySelect') && document.getElementById('confirmCategorySelect').value) || 'auto';
       const bizSub = (document.getElementById('confirmSubCategorySelect') && document.getElementById('confirmSubCategorySelect').value) || '';
+      const bizCtx = (document.getElementById('confirmBusinessContextInput') && document.getElementById('confirmBusinessContextInput').value.trim()) || '';
+      const unitCost = (document.getElementById('confirmUnitCostInput') && document.getElementById('confirmUnitCostInput').value.trim()) || '';
       const chosenLang = document.getElementById('confirmLangSelect').value || 'bilingual';
       if (chosenLang === 'hi') setGlobalLanguage('hi');
       else if (chosenLang === 'en') setGlobalLanguage('en');
@@ -178,6 +220,8 @@
       if (costOverride) fd.append('cost_override', costOverride);
       if (bizCat) fd.append('business_category', bizCat);
       if (bizSub) fd.append('business_sub_category', bizSub);
+      if (bizCtx) fd.append('business_context', bizCtx);
+      if (unitCost) fd.append('unit_failure_cost', unitCost);
 
       try {
         const submitRes = await apiFetch('/api/v1/jobs/submit', { method: 'POST', body: fd });
@@ -236,6 +280,7 @@
       appState.proactiveAnomaly = result.proactive_anomaly || (appState.executivePulse && appState.executivePulse.proactive_anomaly) || null;
       appState.voiceBrief = result.voice_brief || (appState.executivePulse && appState.executivePulse.voice_brief) || null;
       appState.impactVerifier = result.impact_verifier || null;
+      if (typeof resetV8RunPanels === 'function') resetV8RunPanels();
       appState.omniLeakReport = result.omni_leak_report || (appState.executivePulse && appState.executivePulse.omni_leak_report) || null;
       appState.historicalDrift = result.historical_drift || {};
       appState.worklistRows = result.worklist_preview || [];
@@ -419,6 +464,7 @@
         renderStrategicPathways(pulse.pathways || []);
       }
       renderOwnerVisualCockpit(friendly);
+      renderV10UniversalStrategist(pulse, lang);
       renderCategoryIntelligencePanel(pulse.category_intelligence || null, lang);
       renderGrowthInventoryPanel(pulse.growth_inventory || null, lang);
       renderOmniLeakPanel(pulse.omni_leak_report || appState.omniLeakReport || null);
@@ -426,6 +472,207 @@
         loadAndRenderRankedLeaks(appState.activeRunId, appState.rankedLeaks);
         loadAndRender200Questions(appState.activeRunId);
       }
+    }
+
+    function renderV10UniversalStrategist(pulse, lang) {
+      const sec = document.getElementById('v10UniversalStrategistSection');
+      if (!sec) return;
+      const strat = pulse && pulse.universal_strategy;
+      const ceg = pulse && pulse.canonical_evidence_graph;
+      if (!strat && !ceg) {
+        sec.classList.add('hidden');
+        return;
+      }
+      sec.classList.remove('hidden');
+      const isHi = String(lang || appState.briefLanguage || appState.language || 'en').toLowerCase().startsWith('hi');
+      const s = strat || {};
+      const mv = (ceg && ceg.multivariate_causal) || {};
+      const chain = mv.causal_chain || null;
+      const triage = mv.capacity_triage_curve || [];
+      const t10 = triage.find(t => Number(t.top_pct_capacity) === 10) || triage[0] || null;
+
+      const ey = document.getElementById('v10Eyebrow');
+      const mb = document.getElementById('v10ModeBadge');
+      const pb = document.getElementById('v10PhysicsBadge');
+      const it = document.getElementById('v10IndustryTitle');
+      const dt = document.getElementById('v10DiagnosisText');
+      const cb = document.getElementById('v10ConfounderRuleBox');
+      const chb = document.getElementById('v10CausalChainBox');
+      const rg = document.getElementById('v10RoadmapGrid');
+      const t10El = document.getElementById('v10Top10Pill');
+      const roiBar = document.getElementById('v10UnitRoiBar');
+      const mdRow = document.getElementById('v10MissingDataRow');
+
+      if (ey) ey.textContent = isHi ? 'V10 प्रिंसिपल बिज़नेस स्ट्रैटेजिस्ट · मल्टीवेरिएट कॉज़ल ब्रेन' : 'V10 UNIVERSAL BUSINESS STRATEGIST · MULTIVARIATE CAUSAL BRAIN';
+      if (mb) mb.textContent = (s.synthesis_mode === 'NEURO_SYMBOLIC_GEMINI_GROUNDED') ? 'Neuro-Symbolic AI · Verified' : 'Operational Physics · Verified';
+      if (pb) pb.textContent = isHi ? (s.operational_physics_label_hi || s.operational_physics_label_en || 'Operational Physics') : (s.operational_physics_label_en || 'Operational Physics');
+      if (it) it.textContent = s.inferred_industry_and_model || (ceg && ceg.unified_domain && ceg.unified_domain.domain_name) || 'Universal Business Playbook';
+      if (dt) dt.textContent = isHi ? (s.executive_diagnosis_hi || s.executive_diagnosis_en || '') : (s.executive_diagnosis_en || '');
+
+      if (t10El) {
+        if (t10) {
+          t10El.classList.remove('hidden');
+          t10El.innerHTML = isHi
+            ? `🎯 <strong>Top ${t10.top_pct_capacity}% फोकस क्यू</strong>: ~${Number(t10.flagged_records_est || 0).toLocaleString()} · <strong>${Number(t10.precision_pct || 0).toFixed(1)}%</strong> सटीकता (${Number(t10.lift_vs_baseline || 1).toFixed(2)}× लिफ़्ट)`
+            : `🎯 <strong>Top ${t10.top_pct_capacity}% Focus Queue</strong>: ~${Number(t10.flagged_records_est || 0).toLocaleString()} · <strong>${Number(t10.precision_pct || 0).toFixed(1)}%</strong> precision (${Number(t10.lift_vs_baseline || 1).toFixed(2)}× lift)`;
+        } else {
+          t10El.classList.add('hidden');
+        }
+      }
+
+      if (cb) {
+        const confTxt = isHi ? (s.confounder_action_rule_hi || s.confounder_action_rule_en) : s.confounder_action_rule_en;
+        if (confTxt) {
+          cb.classList.remove('hidden');
+          cb.innerHTML = `<strong>${isHi ? '🛡️ क्या नहीं करना है (Confounder Shield):' : '🛡️ What NOT To Do (Confounder Guardrail):'}</strong> ${escapeHtml(confTxt)}`;
+        } else {
+          cb.classList.add('hidden');
+        }
+      }
+
+      if (chb) {
+        const steps = chain ? (isHi ? (chain.steps_hi || chain.steps_en || []) : (chain.steps_en || [])) : [];
+        if (steps.length) {
+          chb.classList.remove('hidden');
+          const aucBadge = mv.model_auc ? ` <span class="topbar-lang-badge">Multivariate ROC-AUC: ${Number(mv.model_auc).toFixed(3)}</span>` : '';
+          chb.innerHTML = `<div style="font-size:12px;font-weight:800;margin-bottom:6px;color:var(--text-primary);">${isHi ? '🔗 असली कारणों की जुड़ी कड़ी (Connected Causal Chain)' : '🔗 Connected Multivariate Causal Chain'}${aucBadge}</div>` +
+            steps.map(st => `<div class="v10-chain-step">${escapeHtml(String(st).replace(/\*\*/g, '').replace(/`/g, ''))}</div>`).join('');
+        } else {
+          chb.classList.add('hidden');
+        }
+      }
+
+      if (rg) {
+        const phases = s.execution_roadmap || [];
+        rg.innerHTML = phases.map(ph => `
+          <article class="v10-phase-card">
+            <div class="v10-phase-tag">${escapeHtml(ph.phase || '')}</div>
+            <h4>${escapeHtml(isHi ? (ph.title_hi || ph.title_en || '') : (ph.title_en || ''))}</h4>
+            <div class="v10-phase-owner">👤 ${escapeHtml(ph.owner_role || 'Operations Lead')}</div>
+            <p class="v10-phase-action">${escapeHtml(isHi ? (ph.concrete_action_hi || ph.concrete_action_en || '') : (ph.concrete_action_en || ''))}</p>
+            <div class="v10-phase-impact">📈 ${escapeHtml(isHi ? (ph.expected_impact_hi || ph.expected_impact_en || '') : (ph.expected_impact_en || ''))}</div>
+            <div class="v10-phase-meta"><strong>${isHi ? 'ट्रेड-ऑफ़:' : 'Trade-Off:'}</strong> ${escapeHtml(isHi ? (ph.second_order_tradeoff_hi || ph.second_order_tradeoff_en || '') : (ph.second_order_tradeoff_en || ''))}</div>
+            <div class="v10-phase-meta"><strong>Guardrail KPI:</strong> <code>${escapeHtml(ph.guardrail_kpi || '')}</code></div>
+          </article>
+        `).join('');
+      }
+
+      // Interactive Live Unit-Cost ROI Estimator for Non-Monetary Operational Datasets
+      if (roiBar) {
+        if (pulse && !pulse.is_financial) {
+          roiBar.classList.remove('hidden');
+          const inp = document.getElementById('v10LiveUnitCostInput');
+          if (inp && !inp.value && s.unit_cost_roi_simulation && s.unit_cost_roi_simulation.user_supplied_unit_cost) {
+            inp.value = String(s.unit_cost_roi_simulation.user_supplied_unit_cost);
+          }
+          recalcV10UnitCostRoi();
+        } else {
+          roiBar.classList.add('hidden');
+        }
+      }
+
+      if (mdRow) {
+        const unlocks = s.missing_data_unlocks || [];
+        if (unlocks.length) {
+          mdRow.classList.remove('hidden');
+          mdRow.innerHTML = `<strong style="color:var(--text-primary);">${isHi ? '🔓 अगली बार 10× गहरी रणनीति के लिए ये कॉलम जोड़ें:' : '🔓 Next-Level Data Unlocks (Add These Columns Next Upload):'}</strong> ` +
+            unlocks.slice(0, 3).map(u => `<span class="cat-pack-pill" title="${escapeHtml(u.why_it_unlocks_10x_value || '')}">+ ${escapeHtml(u.column_needed || '')}</span>`).join('');
+        } else {
+          mdRow.classList.add('hidden');
+        }
+      }
+
+      // V12.0 Human Profit & Loss Mind (Genuine Loss-Cutting & Hidden Profit Creation)
+      const plBox = document.getElementById('v12HumanProfitLossBox');
+      const pl = pulse && pulse.profit_loss_human_mind;
+      if (plBox) {
+        if (pl && ((pl.loss_cutting_levers && pl.loss_cutting_levers.length) || (pl.profit_creation_levers && pl.profit_creation_levers.length))) {
+          plBox.classList.remove('hidden');
+          const plEye = document.getElementById('v12PlEyebrow');
+          const plVerdict = document.getElementById('v12PlVerdict');
+          const plGrid = document.getElementById('v12PlGrid');
+          const plTraps = document.getElementById('v12PlTraps');
+          if (plEye) {
+            const adv = pl.adversarial_critic_audit || {};
+            const scTag = adv.adversarial_rigor_score != null ? ` · BATTLE SCORE ${adv.adversarial_rigor_score}/100` : '';
+            plEye.textContent = isHi
+              ? `V13 ह्यूमन प्रॉफ़िट और लॉस माइंड · काउंटर-टेस्टेड नुकसान रोकथाम व नया मुनाफ़ा${scTag}`
+              : `V13 HUMAN PROFIT & LOSS MIND · COUNTER-EXAMINED LOSS CUTS & PROFIT ENGINES${scTag}`;
+          }
+          if (plVerdict) {
+            plVerdict.textContent = isHi ? (pl.human_mind_verdict_hi || pl.human_mind_verdict_en || '') : (pl.human_mind_verdict_en || '');
+          }
+          if (plGrid) {
+            const fmtChips = (rawTxt) => escapeHtml(rawTxt || '').replace(/`([^`]+)`/g, '<code style="background:rgba(56,189,248,0.12);padding:1px 5px;border-radius:4px;font-size:0.92em;color:var(--accent-sky);">$1</code>');
+            const renderQa = (qaArr) => {
+              if (!qaArr || !qaArr.length) return '';
+              return `<details style="margin-top:8px;font-size:11.5px;color:var(--text-secondary);"><summary style="cursor:pointer;font-weight:700;color:var(--accent-sky);">🛡️ ${isHi ? '5 काउंटर-सवाल और स्कोर देखें' : 'View 5-Question Red-Team Cross-Exam'}</summary><div style="margin-top:5px;display:flex;flex-direction:column;gap:4px;">` +
+                qaArr.map(q => `<div><strong>${escapeHtml(q.q_id || '')} (${escapeHtml(String(q.points))}/${escapeHtml(String(q.max_points))}):</strong> ${fmtChips(q.answer || '')}</div>`).join('') +
+                `</div></details>`;
+            };
+            const lossHtml = (pl.loss_cutting_levers || []).map(lv => `
+              <article class="v10-phase-card" style="border-left: 3px solid var(--accent-crimson);">
+                <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;flex-wrap:wrap;">
+                  <div class="v10-phase-tag" style="color: var(--accent-crimson);">🛑 ${isHi ? 'नुकसान तुरंत रोकें (Loss Cut)' : 'GENUINE LOSS-CUTTING LEVER'}</div>
+                  ${lv.lever_survival_score != null ? `<span class="topbar-lang-badge" style="font-size:10.5px;">⚔️ ${escapeHtml(String(lv.lever_survival_score))}/100</span>` : ''}
+                </div>
+                <h4>${fmtChips(isHi ? (lv.title_hi || lv.title_en || '') : (lv.title_en || ''))}</h4>
+                <p class="v10-phase-action">${fmtChips(isHi ? (lv.monday_morning_action_hi || lv.monday_morning_action_en || '') : (lv.monday_morning_action_en || ''))}</p>
+                <div class="v10-phase-impact">💰 ${fmtChips(isHi ? (lv.realistic_net_gain_fmt_hi || lv.realistic_net_gain_fmt || '') : (lv.realistic_net_gain_fmt || ''))}</div>
+                <div class="v10-phase-meta"><strong>${isHi ? 'असली रिस्क / ब्रेक-ईवन:' : 'Honest Friction & Break-Even:'}</strong> ${fmtChips(isHi ? (lv.breakeven_rule_hi || lv.breakeven_rule || lv.honest_friction_cost || '') : (lv.breakeven_rule || lv.honest_friction_cost || ''))}</div>
+                ${renderQa(lv.per_lever_counter_qa)}
+              </article>
+            `).join('');
+            const profHtml = (pl.profit_creation_levers || []).map(pv => `
+              <article class="v10-phase-card" style="border-left: 3px solid var(--accent-emerald);">
+                <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;flex-wrap:wrap;">
+                  <div class="v10-phase-tag" style="color: var(--accent-emerald);">💎 ${isHi ? 'नया प्रॉफ़िट निकालें (New Profit)' : 'GENUINE NEW PROFIT ENGINE'}</div>
+                  ${pv.lever_survival_score != null ? `<span class="topbar-lang-badge" style="font-size:10.5px;">⚔️ ${escapeHtml(String(pv.lever_survival_score))}/100</span>` : ''}
+                </div>
+                <h4>${fmtChips(isHi ? (pv.title_hi || pv.title_en || '') : (pv.title_en || ''))}</h4>
+                <p class="v10-phase-action">${fmtChips(isHi ? (pv.test_14_days_hi || pv.test_14_days_en || '') : (pv.test_14_days_en || ''))}</p>
+                <div class="v10-phase-impact" style="color: var(--accent-emerald);">🚀 ${fmtChips(isHi ? (pv.realistic_upside_fmt_hi || pv.realistic_upside_fmt || '') : (pv.realistic_upside_fmt || ''))}</div>
+                <div class="v10-phase-meta"><strong>${isHi ? 'क्यों काम करेगा:' : 'Why It Works:'}</strong> ${fmtChips(isHi ? (pv.why_customers_buy_hi || pv.why_customers_buy || '') : (pv.why_customers_buy || ''))}</div>
+                ${renderQa(pv.per_lever_counter_qa)}
+              </article>
+            `).join('');
+            plGrid.innerHTML = lossHtml + profHtml;
+          }
+          if (plTraps) {
+            const traps = pl.traps_to_avoid || [];
+            if (traps.length) {
+              plTraps.classList.remove('hidden');
+              plTraps.innerHTML = `<strong>${isHi ? '⚠️ इन गलतियों से बचें (Profit Traps):' : '⚠️ Classic Profit-Destroying Traps to Avoid:'}</strong> ` +
+                traps.map(t => escapeHtml(isHi ? (t.trap_hi || t.trap_en || '') : (t.trap_en || '')).replace(/`([^`]+)`/g, '<code style="background:rgba(56,189,248,0.12);padding:1px 5px;border-radius:4px;font-size:0.92em;color:var(--accent-sky);">$1</code>')).join(' · ');
+            } else {
+              plTraps.classList.add('hidden');
+            }
+          }
+        } else {
+          plBox.classList.add('hidden');
+        }
+      }
+    }
+
+    function recalcV10UnitCostRoi() {
+      const out = document.getElementById('v10UnitRoiOutput');
+      const inp = document.getElementById('v10LiveUnitCostInput');
+      if (!out || !inp) return;
+      const pulse = appState.executivePulse || {};
+      const ceg = pulse.canonical_evidence_graph || {};
+      const mv = ceg.multivariate_causal || {};
+      const prim = (mv.causal_chain && mv.causal_chain.primary_independent_driver) || {};
+      const excess = Number(prim.excess_events_est || Math.round(Number(pulse.total_adverse_events || 0) * 0.15));
+      const uc = parseFloat(inp.value);
+      const sym = (pulse.region_profile === 'IN') ? '₹' : '$';
+      if (!isFinite(uc) || uc <= 0) {
+        out.textContent = `No verified currency column in dataset (~${Math.round(excess).toLocaleString()} avoidable excess events). Enter your unit cost per failure to calculate exact CFO ROI live.`;
+        return;
+      }
+      const p1 = Math.round(excess * 0.25) * uc;
+      const p2 = Math.round(excess * 0.60) * uc;
+      const p3 = Math.round(excess * 1.00) * uc;
+      out.innerHTML = `User-Supplied Unit Cost (${sym}${uc.toLocaleString()}/event) → Phase 1 (25%): <strong>${sym}${Math.round(p1).toLocaleString()}</strong> · Phase 2 (60%): <strong>${sym}${Math.round(p2).toLocaleString()}</strong> · Phase 3 (100%): <strong>${sym}${Math.round(p3).toLocaleString()}</strong>`;
     }
 
     function humanizeRunTitle(runId) {
@@ -1257,5 +1504,519 @@
       link.href = canvas.toDataURL('image/png');
       link.click();
       showToast(isHi ? 'शेयर कार्ड PNG डाउनलोड हो गया!' : 'PII-free Share Card PNG downloaded!', 'success');
+    }
+
+    // =========================================================================
+    // V8.0 ZERO-LAG BUSINESS COMMAND SUITE CONTROLLER
+    // (Multi-Sheet Excel Cleaner · Udhaar Cashflow · Side-by-Side Diff · Goals)
+    // =========================================================================
+    const v8State = {
+      activeCalcSubTab: 'sim',
+      cashflowCache: {},
+      compareOptsCache: {},
+      lastCompareCache: {},
+      goalsCache: {},
+      lastCleanedCsv: null,
+      lastCleanedFilename: 'cleaned_merged.csv',
+    };
+
+    function resetV8RunPanels() {
+      const cfSec = document.getElementById('v8CashflowUdhaarSection');
+      if (cfSec) cfSec.classList.add('hidden');
+      const cmpBox = document.getElementById('v8CmpResultBox');
+      if (cmpBox) cmpBox.classList.add('hidden');
+      const gGrid = document.getElementById('v8GoalGaugesGrid');
+      if (gGrid) gGrid.innerHTML = '';
+      if (appState.activeTab === 'actions') {
+        loadV8CashflowUdhaar(false);
+      } else if (appState.activeTab === 'calculator') {
+        refreshActiveV8CalcSubTab();
+      }
+    }
+
+    function localizeV8UiPanels(lang) {
+      const isHi = String(lang || appState.briefLanguage || appState.language || 'en').toLowerCase().startsWith('hi');
+      const setTxt = (id, en, hi) => {
+        const el = document.getElementById(id);
+        if (el) el.textContent = isHi ? hi : en;
+      };
+      setTxt('v8ExcelCleanerTitle', '🔄 Messy Multi-Sheet Excel (.xlsx)? Auto-Merge & Clean Tabs', '🔄 कई शीट वाली Excel (.xlsx)? एक क्लिक में जोड़ें व साफ़ करें');
+      setTxt('v8ExcelCleanerSub', 'Merges Jan/Feb/Mar sheets, removes Tally subtotal rows & duplicates, and fixes shorthand headers.', 'Jan/Feb/Mar शीट ऑटो-जोड़ता है, Tally टोटल व डुप्लीकेट हटाता है और कॉलम नाम ठीक करता है।');
+      setTxt('btnV8ExcelClean', '🧹 Clean & Merge Excel', '🧹 Excel जोड़ें व साफ़ करें');
+      setTxt('lblV8SubSim', 'Savings Simulator', 'बचत कैलकुलेटर');
+      setTxt('lblV8SubCompare', 'Side-by-Side Compare', 'आमने-सामने तुलना');
+      setTxt('lblV8SubGoals', 'Target & Pace Meter', 'लक्ष्य व पेस मीटर');
+      setTxt('v8CmpEyebrow', 'SIDE-BY-SIDE STATISTICAL DIFF', 'आमने-सामने सांख्यिकीय तुलना');
+      setTxt('v8CmpTitle', 'Compare Any Two Months or Business Groups', 'किसी भी दो महीने या ग्रुप की तुलना करें');
+      setTxt('v8CmpLead', 'Compare Month A vs Month B or Branch/Partner A vs B side-by-side with exact statistical proof.', 'महीना A बनाम महीना B या ब्रांच/पार्टनर A बनाम B की सटीक तुलना और p-value प्रमाण देखें।');
+      setTxt('v8CmpModeLbl', 'Compare By', 'तुलना का आधार');
+      setTxt('v8CmpDimLbl', 'Dimension', 'कॉलम / ग्रुप');
+      setTxt('v8CmpValALbl', 'Side A (Baseline)', 'पक्ष A (बेसलाइन)');
+      setTxt('v8CmpValBLbl', 'Side B (Compare Against)', 'पक्ष B (तुलना)');
+      setTxt('btnV8RunCompare', '⚖️ Compare Now', '⚖️ तुलना देखें');
+      setTxt('v8GoalEyebrow', 'CUSTOM TARGET & DAILY PACE METER', 'कस्टम लक्ष्य व रोज़ाना रफ़्तार मीटर');
+      setTxt('v8GoalTitle', 'Set Your Business Goals & Track Live Pace', 'अपना बिज़नेस टारगेट सेट करें और लाइव पेस देखें');
+      setTxt('v8GoalLead', 'Set your target sales, maximum acceptable problem rate, or at-risk cash ceiling — see exact daily run-rate needed.', 'अपना बिक्री टारगेट, अधिकतम समस्या सीमा या रिस्क कैप तय करें — रोज़ाना कितनी रफ़्तार चाहिए तुरंत देखें।');
+      setTxt('v8GoalSalesLbl', '30-Day Sales Target', '30-दिन बिक्री टारगेट');
+      setTxt('v8GoalRateLbl', 'Max Problem Rate (%)', 'अधिकतम समस्या दर (%)');
+      setTxt('v8GoalDragLbl', 'Max At-Risk Cash Cap', 'अधिकतम रिस्क कैप');
+      setTxt('btnV8SaveGoals', '🎯 Save & Update Pace', '🎯 टारगेट सेव करें');
+
+      const rid = appState.activeRunId;
+      if (rid && v8State.cashflowCache[rid]) renderV8CashflowPanel(v8State.cashflowCache[rid], lang);
+      if (rid && v8State.lastCompareCache[rid]) renderV8CompareResult(v8State.lastCompareCache[rid], lang);
+      if (rid && v8State.goalsCache[rid]) renderV8GoalPace(v8State.goalsCache[rid], lang);
+    }
+
+    // --- 1. Messy Multi-Sheet Excel Auto-Merger & Cleaner ---
+    async function runV8ExcelAutoCleaner(fileList) {
+      if (!fileList || !fileList.length) return;
+      const file = fileList[0];
+      const btn = document.getElementById('btnV8ExcelClean');
+      const card = document.getElementById('v8ExcelReceiptCard');
+      const isHi = String(appState.briefLanguage || 'en').toLowerCase().startsWith('hi');
+      if (btn) {
+        btn.disabled = true;
+        btn.textContent = isHi ? '⏳ शीट साफ़ हो रही हैं...' : '⏳ Cleaning sheets...';
+      }
+      try {
+        const fd = new FormData();
+        fd.append('file', file);
+        fd.append('deduplicate_rows', 'true');
+        const res = await apiFetch('/api/v1/v8/clean-excel', { method: 'POST', body: fd });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.detail || `HTTP ${res.status}`);
+        const rec = data.receipt || {};
+        v8State.lastCleanedCsv = data.cleaned_csv_text || '';
+        v8State.lastCleanedFilename = data.cleaned_filename || 'cleaned_merged.csv';
+
+        if (card) {
+          card.classList.remove('hidden');
+          const sumTxt = isHi ? (rec.summary_hi || rec.summary_en) : rec.summary_en;
+          card.innerHTML = `
+            <div style="font-weight:700;color:var(--accent-emerald);margin-bottom:6px;">✅ ${escapeHtml(sumTxt || 'Workbook cleaned!')}</div>
+            <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:8px;">
+              <span class="cat-pack-pill econ">📑 ${rec.sheets_merged || 0}/${rec.sheets_scanned || 0} Sheets Merged</span>
+              <span class="cat-pack-pill stat">🧹 ${rec.subtotal_rows_removed || 0} Subtotals Stripped</span>
+              <span class="cat-pack-pill stat">♻️ ${rec.duplicate_rows_removed || 0} Duplicates Dropped</span>
+              <span class="cat-pack-pill">📊 ${Number(rec.rows_final || 0).toLocaleString()} Clean Rows</span>
+            </div>
+            <div style="display:flex;gap:8px;flex-wrap:wrap;">
+              <button type="button" class="btn btn-primary btn-sm" onclick="analyzeV8CleanedCsvNow()">
+                🚀 ${isHi ? 'साफ़ फ़ाइल अभी एनालाइज़ करें' : 'Analyze Cleaned File Now'}
+              </button>
+              <button type="button" class="btn btn-secondary btn-sm" onclick="downloadV8CleanedCsv()">
+                ⬇️ ${isHi ? 'साफ़ CSV डाउनलोड करें' : 'Download Clean CSV'}
+              </button>
+            </div>
+          `;
+        }
+        showToast(isHi ? 'मल्टी-शीट Excel सफलतापूर्वक मर्ज और साफ़ हो गई!' : 'Multi-sheet Excel merged & cleaned!', 'success');
+      } catch (err) {
+        showToast(`Excel cleaner error: ${err.message}`, 'error');
+      } finally {
+        const inp = document.getElementById('v8ExcelCleanInput');
+        if (inp) inp.value = '';
+        if (btn) {
+          btn.disabled = false;
+          btn.textContent = isHi ? '🧹 Excel जोड़ें व साफ़ करें' : '🧹 Clean & Merge Excel';
+        }
+      }
+    }
+
+    function downloadV8CleanedCsv() {
+      if (!v8State.lastCleanedCsv) return;
+      const blob = new Blob([v8State.lastCleanedCsv], { type: 'text/csv;charset=utf-8;' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = v8State.lastCleanedFilename || 'cleaned_merged.csv';
+      a.click();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+    }
+
+    function analyzeV8CleanedCsvNow() {
+      if (!v8State.lastCleanedCsv) return;
+      const cleanFile = new File([v8State.lastCleanedCsv], v8State.lastCleanedFilename || 'cleaned_merged.csv', { type: 'text/csv' });
+      if (typeof handleFileSelection === 'function') {
+        handleFileSelection([cleanFile]);
+      }
+    }
+
+    // --- 2. Udhaar / Receivables & Cashflow Recovery Radar ---
+    async function loadV8CashflowUdhaar(forceReload = false) {
+      const rid = appState.activeRunId;
+      if (!rid) return;
+      if (!forceReload && v8State.cashflowCache[rid]) {
+        renderV8CashflowPanel(v8State.cashflowCache[rid], appState.briefLanguage || 'en');
+        return;
+      }
+      try {
+        const res = await apiFetch(`/api/v1/v8/cashflow/${encodeURIComponent(rid)}`);
+        if (!res.ok) return;
+        const j = await res.json();
+        if (j && j.cashflow) {
+          v8State.cashflowCache[rid] = j.cashflow;
+          renderV8CashflowPanel(j.cashflow, appState.briefLanguage || 'en');
+        }
+      } catch (_e) {}
+    }
+
+    function renderV8CashflowPanel(cf, lang) {
+      const sec = document.getElementById('v8CashflowUdhaarSection');
+      if (!sec) return;
+      if (!cf || !cf.is_applicable) {
+        sec.classList.add('hidden');
+        return;
+      }
+      sec.classList.remove('hidden');
+      const isHi = String(lang || appState.briefLanguage || 'en').toLowerCase().startsWith('hi');
+      const cs = cf.cash_summary || {};
+      const eb = document.getElementById('v8CashflowEyebrow');
+      const ttl = document.getElementById('v8CashflowTitle');
+      const hl = document.getElementById('v8CashflowHeadline');
+      const badge = document.getElementById('v8CashflowQuickReleaseBadge');
+      if (eb) eb.textContent = isHi ? 'उधार व कैशफ़्लो रिकवरी रडार · 30 / 60 / 90+ दिन' : 'UDHAAR & CASHFLOW RECOVERY RADAR · 30 / 60 / 90+ DAYS';
+      if (ttl) ttl.textContent = isHi ? 'फँसा हुआ पैसा और 1-क्लिक WhatsApp पेमेंट रिमाइंडर' : 'Stuck Cash Aging & 1-Click WhatsApp Payment Follow-Ups';
+      if (hl) hl.textContent = isHi ? (cf.headline_hi || cf.headline_en) : cf.headline_en;
+      if (badge) badge.textContent = isHi ? `35% रिकवरी = ${cs.formatted_quick_release || '--'}` : `35% Release = ${cs.formatted_quick_release || '--'}`;
+
+      const grid = document.getElementById('v8AgingBucketsGrid');
+      const buckets = cf.aging_buckets || [];
+      if (grid) {
+        if (buckets.length) {
+          grid.innerHTML = buckets.map(b => `
+            <div class="v8-aging-tile ${escapeHtml(b.tone || '')}">
+              <div style="font-size:11.5px;font-weight:800;color:var(--text-muted);text-transform:uppercase;">${escapeHtml(isHi ? (b.label_hi || b.label_en) : b.label_en)}</div>
+              <div class="tabular-nums" style="font-size:18px;font-weight:800;color:var(--text-primary);margin:3px 0;">${escapeHtml(b.formatted_amount)}</div>
+              <div style="font-size:11.5px;color:var(--text-secondary);">${Number(b.count || 0).toLocaleString()} ${isHi ? 'एंट्री' : 'entries'} · ${b.share_pct}%</div>
+            </div>
+          `).join('');
+        } else {
+          grid.innerHTML = `
+            <div class="v8-aging-tile warn">
+              <div style="font-size:11.5px;font-weight:800;color:var(--text-muted);">${isHi ? 'फँसा हुआ पैसा' : 'TOTAL STUCK CASH'}</div>
+              <div class="tabular-nums" style="font-size:18px;font-weight:800;color:var(--text-primary);margin:3px 0;">${escapeHtml(cs.formatted_stuck_cash || '--')}</div>
+              <div style="font-size:11.5px;color:var(--text-secondary);">${cs.stuck_share_pct || 0}% ${isHi ? 'कुल वॉल्यूम का' : 'of volume'}</div>
+            </div>
+          `;
+        }
+      }
+
+      const wrap = document.getElementById('v8OverduePartiesWrap');
+      const parties = (cf.top_overdue_parties || []).slice(0, 8);
+      if (wrap) {
+        if (!parties.length) {
+          wrap.innerHTML = '';
+        } else {
+          const rowsHtml = parties.map((p, idx) => `
+            <tr>
+              <td style="font-weight:700;color:var(--text-primary);">${escapeHtml(p.party)}</td>
+              <td class="tabular-nums">${p.bills_count}</td>
+              <td class="tabular-nums" style="font-weight:800;color:var(--accent-crimson);">${escapeHtml(p.formatted_amount)}</td>
+              <td class="tabular-nums">${p.max_aging_days > 0 ? `${p.max_aging_days}d` : '—'}</td>
+              <td>
+                <div class="v8-wa-btn-row">
+                  <button type="button" class="v8-wa-pill" onclick="copyV8WhatsAppReminder(${idx}, 'polite')">🤝 ${isHi ? 'विनम्र' : 'Polite'}</button>
+                  <button type="button" class="v8-wa-pill" onclick="copyV8WhatsAppReminder(${idx}, 'firm')">⚡ ${isHi ? 'सख़्त' : 'Firm'}</button>
+                  <button type="button" class="v8-wa-pill" onclick="copyV8WhatsAppReminder(${idx}, 'final')">🚨 ${isHi ? 'अंतिम' : 'Final'}</button>
+                </div>
+              </td>
+            </tr>
+          `).join('');
+          wrap.innerHTML = `
+            <table class="data-table">
+              <thead>
+                <tr>
+                  <th>${isHi ? 'पार्टी / खाता' : 'Party / Account'}</th>
+                  <th>${isHi ? 'बिल' : 'Bills'}</th>
+                  <th>${isHi ? 'बकाया रकम' : 'Stuck Amount'}</th>
+                  <th>${isHi ? 'अवधि' : 'Aging'}</th>
+                  <th style="text-align:right;">${isHi ? '1-क्लिक WhatsApp रिमाइंडर' : '1-Click WhatsApp Reminder'}</th>
+                </tr>
+              </thead>
+              <tbody>${rowsHtml}</tbody>
+            </table>
+          `;
+        }
+      }
+    }
+
+    async function copyV8WhatsAppReminder(partyIdx, tone) {
+      const rid = appState.activeRunId;
+      const cf = rid && v8State.cashflowCache[rid];
+      const p = cf && cf.top_overdue_parties && cf.top_overdue_parties[partyIdx];
+      if (!p || !p.whatsapp_reminders || !p.whatsapp_reminders[tone]) return;
+      const isHi = String(appState.briefLanguage || 'en').toLowerCase().startsWith('hi');
+      const txt = isHi ? p.whatsapp_reminders[tone].hi : p.whatsapp_reminders[tone].en;
+      try {
+        if (navigator.clipboard && navigator.clipboard.writeText) {
+          await navigator.clipboard.writeText(txt);
+        } else {
+          const ta = document.createElement('textarea');
+          ta.value = txt;
+          document.body.appendChild(ta);
+          ta.select();
+          document.execCommand('copy');
+          document.body.removeChild(ta);
+        }
+        showToast(isHi ? `${p.party} का WhatsApp रिमाइंडर कॉपी हो गया!` : `Copied ${tone} WhatsApp reminder for ${p.party}!`, 'success');
+      } catch (_e) {
+        showToast('Clipboard blocked — try again.', 'warn');
+      }
+    }
+
+    // --- 3. Calculator Sub-Tab Switcher (Zero-Lag Lazy Loader) ---
+    function switchV8CalcSubTab(subName, btnEl) {
+      v8State.activeCalcSubTab = subName || 'sim';
+      document.querySelectorAll('.v8-subtab-btn').forEach(b => {
+        b.classList.toggle('active', b.dataset.v8sub === v8State.activeCalcSubTab);
+      });
+      ['sim', 'compare', 'goals'].forEach(k => {
+        const p = document.getElementById(`v8SubPanel-${k}`);
+        if (p) p.classList.toggle('hidden', k !== v8State.activeCalcSubTab);
+      });
+      refreshActiveV8CalcSubTab();
+    }
+
+    function refreshActiveV8CalcSubTab() {
+      if (v8State.activeCalcSubTab === 'compare') {
+        loadV8CompareOptions(false);
+      } else if (v8State.activeCalcSubTab === 'goals') {
+        loadV8GoalPace(false);
+      }
+    }
+
+    // --- 4. Side-by-Side Period & Branch Comparator ---
+    async function loadV8CompareOptions(forceReload = false) {
+      const rid = appState.activeRunId;
+      if (!rid) return;
+      let opts = !forceReload ? v8State.compareOptsCache[rid] : null;
+      if (!opts) {
+        try {
+          const res = await apiFetch(`/api/v1/v8/compare/${encodeURIComponent(rid)}/options`);
+          if (!res.ok) return;
+          opts = await res.json();
+          v8State.compareOptsCache[rid] = opts;
+        } catch (_e) { return; }
+      }
+      const modeSel = document.getElementById('v8CmpModeSelect');
+      if (modeSel) {
+        const periodOpt = modeSel.querySelector('option[value="period"]');
+        if (periodOpt) periodOpt.disabled = !opts.has_periods;
+        if (!opts.has_periods && modeSel.value === 'period') modeSel.value = 'segment';
+      }
+      const dimSel = document.getElementById('v8CmpDimSelect');
+      if (dimSel) {
+        dimSel.innerHTML = (opts.dimensions || []).map(d =>
+          `<option value="${escapeHtml(d.column)}">${escapeHtml(d.label)}</option>`
+        ).join('');
+      }
+      onV8CompareModeChange();
+      if (!v8State.lastCompareCache[rid]) {
+        runV8SideBySideCompare();
+      } else {
+        renderV8CompareResult(v8State.lastCompareCache[rid], appState.briefLanguage || 'en');
+      }
+    }
+
+    function onV8CompareModeChange() {
+      const rid = appState.activeRunId;
+      const opts = rid && v8State.compareOptsCache[rid];
+      if (!opts) return;
+      const mode = (document.getElementById('v8CmpModeSelect') && document.getElementById('v8CmpModeSelect').value) || 'segment';
+      const dimWrap = document.getElementById('v8CmpDimWrap');
+      if (dimWrap) dimWrap.classList.toggle('hidden', mode === 'period');
+      if (mode === 'period') {
+        const periods = opts.periods || [];
+        const selA = document.getElementById('v8CmpValASelect');
+        const selB = document.getElementById('v8CmpValBSelect');
+        const htmlOpts = periods.map(p => `<option value="${escapeHtml(p)}">${escapeHtml(p)}</option>`).join('');
+        if (selA) { selA.innerHTML = htmlOpts; if (periods.length >= 2) selA.value = periods[periods.length - 2]; }
+        if (selB) { selB.innerHTML = htmlOpts; if (periods.length >= 1) selB.value = periods[periods.length - 1]; }
+      } else {
+        onV8CompareDimChange();
+      }
+    }
+
+    function onV8CompareDimChange() {
+      const rid = appState.activeRunId;
+      const opts = rid && v8State.compareOptsCache[rid];
+      if (!opts) return;
+      const dimCol = document.getElementById('v8CmpDimSelect') && document.getElementById('v8CmpDimSelect').value;
+      const dimObj = (opts.dimensions || []).find(d => d.column === dimCol) || (opts.dimensions || [])[0];
+      const vals = (dimObj && dimObj.values) || [];
+      const selA = document.getElementById('v8CmpValASelect');
+      const selB = document.getElementById('v8CmpValBSelect');
+      const htmlOpts = vals.map(v => `<option value="${escapeHtml(v)}">${escapeHtml(v)}</option>`).join('');
+      if (selA) { selA.innerHTML = htmlOpts; if (vals.length >= 1) selA.value = vals[0]; }
+      if (selB) { selB.innerHTML = htmlOpts; if (vals.length >= 2) selB.value = vals[1]; }
+    }
+
+    async function runV8SideBySideCompare() {
+      const rid = appState.activeRunId;
+      if (!rid) return;
+      const mode = (document.getElementById('v8CmpModeSelect') && document.getElementById('v8CmpModeSelect').value) || 'segment';
+      const dim = (document.getElementById('v8CmpDimSelect') && document.getElementById('v8CmpDimSelect').value) || null;
+      const valA = document.getElementById('v8CmpValASelect') && document.getElementById('v8CmpValASelect').value;
+      const valB = document.getElementById('v8CmpValBSelect') && document.getElementById('v8CmpValBSelect').value;
+      if (!valA || !valB) return;
+      const btn = document.getElementById('btnV8RunCompare');
+      if (btn) btn.disabled = true;
+      try {
+        const res = await apiFetch(`/api/v1/v8/compare/${encodeURIComponent(rid)}`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ mode, dimension: mode === 'segment' ? dim : null, value_a: valA, value_b: valB }),
+        });
+        const j = await res.json();
+        if (!res.ok) throw new Error(j.detail || `HTTP ${res.status}`);
+        v8State.lastCompareCache[rid] = j.comparison;
+        renderV8CompareResult(j.comparison, appState.briefLanguage || 'en');
+      } catch (err) {
+        showToast(`Compare error: ${err.message}`, 'warn');
+      } finally {
+        if (btn) btn.disabled = false;
+      }
+    }
+
+    function renderV8CompareResult(comp, lang) {
+      const box = document.getElementById('v8CmpResultBox');
+      if (!box || !comp) return;
+      box.classList.remove('hidden');
+      const isHi = String(lang || appState.briefLanguage || 'en').toLowerCase().startsWith('hi');
+      const ban = document.getElementById('v8CmpVerdictBanner');
+      if (ban) {
+        const sig = comp.deltas && comp.deltas.is_statistically_significant;
+        const pillCls = sig ? '' : 'watch';
+        const pillTxt = sig
+          ? (isHi ? `🏆 विजेता: ${comp.winner}` : `🏆 WINNER: ${comp.winner}`)
+          : (isHi ? '⚖️ बराबरी (सामान्य अंतर)' : '⚖️ NO REAL DIFFERENCE');
+        ban.innerHTML = `
+          <span class="v7-level-pill ${pillCls}">${escapeHtml(pillTxt)}</span>
+          <span style="font-size:13px;font-weight:600;color:var(--text-primary);flex:1 1 260px;">${escapeHtml(isHi ? (comp.verdict_hi || comp.verdict_en) : comp.verdict_en)}</span>
+          <span class="tabular-nums" style="font-size:12px;color:var(--text-muted);">p=${Number((comp.deltas && comp.deltas.p_value) || 1).toFixed(4)}</span>
+        `;
+      }
+      const thA = document.getElementById('v8CmpThA');
+      const thB = document.getElementById('v8CmpThB');
+      const thM = document.getElementById('v8CmpThMetric');
+      const thD = document.getElementById('v8CmpThDelta');
+      if (thM) thM.textContent = isHi ? 'मेट्रिक' : 'Metric';
+      if (thA) thA.textContent = (comp.side_a && comp.side_a.label) || 'Side A';
+      if (thB) thB.textContent = (comp.side_b && comp.side_b.label) || 'Side B';
+      if (thD) thD.textContent = isHi ? 'असली अंतर (B − A)' : 'Exact Delta (B − A)';
+      const tb = document.getElementById('v8CmpTableBody');
+      if (tb) {
+        tb.innerHTML = (comp.comparison_rows || []).map(r => {
+          const dCol = r.tone === 'good' ? 'var(--accent-emerald)' : (r.tone === 'danger' ? 'var(--accent-crimson)' : 'var(--text-primary)');
+          return `
+            <tr>
+              <td style="font-weight:700;">${escapeHtml(isHi ? (r.metric_hi || r.metric_en) : r.metric_en)}</td>
+              <td class="tabular-nums">${escapeHtml(r.val_a)}</td>
+              <td class="tabular-nums">${escapeHtml(r.val_b)}</td>
+              <td class="tabular-nums" style="font-weight:800;color:${dCol};">${escapeHtml(r.delta)}</td>
+            </tr>
+          `;
+        }).join('');
+      }
+    }
+
+    // --- 5. Monthly Target & Run-Rate Pace Meter ---
+    async function loadV8GoalPace(forceReload = false) {
+      const rid = appState.activeRunId;
+      if (!rid) return;
+      if (!forceReload && v8State.goalsCache[rid]) {
+        renderV8GoalPace(v8State.goalsCache[rid], appState.briefLanguage || 'en');
+        return;
+      }
+      try {
+        const res = await apiFetch(`/api/v1/v8/goals/${encodeURIComponent(rid)}`);
+        if (!res.ok) return;
+        const j = await res.json();
+        if (j && j.goals) {
+          v8State.goalsCache[rid] = j.goals;
+          renderV8GoalPace(j.goals, appState.briefLanguage || 'en');
+        }
+      } catch (_e) {}
+    }
+
+    async function saveV8GoalTargets() {
+      const rid = appState.activeRunId;
+      if (!rid) return;
+      const isHi = String(appState.briefLanguage || 'en').toLowerCase().startsWith('hi');
+      const sVal = parseFloat(document.getElementById('v8GoalSalesInput')?.value || '');
+      const rVal = parseFloat(document.getElementById('v8GoalRateInput')?.value || '');
+      const dVal = parseFloat(document.getElementById('v8GoalDragInput')?.value || '');
+      const btn = document.getElementById('btnV8SaveGoals');
+      if (btn) btn.disabled = true;
+      try {
+        const res = await apiFetch(`/api/v1/v8/goals/${encodeURIComponent(rid)}`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            sales_target: Number.isFinite(sVal) && sVal > 0 ? sVal : null,
+            max_problem_rate_pct: Number.isFinite(rVal) && rVal > 0 ? rVal : null,
+            max_at_risk_budget: Number.isFinite(dVal) && dVal > 0 ? dVal : null,
+            horizon_days: 30,
+          }),
+        });
+        const j = await res.json();
+        if (!res.ok) throw new Error(j.detail || `HTTP ${res.status}`);
+        v8State.goalsCache[rid] = j.goals;
+        renderV8GoalPace(j.goals, appState.briefLanguage || 'en');
+        showToast(isHi ? 'आपके टारगेट सेव हो गए और पेस मीटर अपडेट हो गया!' : 'Custom business goals saved & pace meter updated!', 'success');
+      } catch (err) {
+        showToast(`Could not save goals: ${err.message}`, 'error');
+      } finally {
+        if (btn) btn.disabled = false;
+      }
+    }
+
+    function renderV8GoalPace(goals, lang) {
+      if (!goals) return;
+      const isHi = String(lang || appState.briefLanguage || 'en').toLowerCase().startsWith('hi');
+      const cfg = goals.active_config || {};
+      const salesField = document.getElementById('v8GoalSalesField');
+      const dragField = document.getElementById('v8GoalDragField');
+      if (salesField) salesField.classList.toggle('hidden', !goals.is_financial);
+      if (dragField) dragField.classList.toggle('hidden', !goals.is_financial);
+
+      const sInp = document.getElementById('v8GoalSalesInput');
+      const rInp = document.getElementById('v8GoalRateInput');
+      const dInp = document.getElementById('v8GoalDragInput');
+      if (sInp && cfg.sales_target && !sInp.matches(':focus')) sInp.value = Math.round(cfg.sales_target);
+      if (rInp && cfg.max_problem_rate_pct && !rInp.matches(':focus')) rInp.value = cfg.max_problem_rate_pct;
+      if (dInp && cfg.max_at_risk_budget && !dInp.matches(':focus')) dInp.value = Math.round(cfg.max_at_risk_budget);
+
+      const pTag = document.getElementById('v8GoalPeriodTag');
+      if (pTag) pTag.textContent = goals.recent_period_label || '30-DAY PACE';
+
+      const grid = document.getElementById('v8GoalGaugesGrid');
+      if (grid) {
+        grid.innerHTML = (goals.gauges || []).map(g => {
+          const st = String(g.status || 'ON_TRACK').toLowerCase();
+          const pillCls = st === 'action_needed' ? 'critical' : (st === 'watch' ? 'watch' : '');
+          const stLbl = st === 'on_track'
+            ? (isHi ? '🟢 ट्रैक पर' : '🟢 ON TRACK')
+            : (st === 'watch' ? (isHi ? '🟠 थोड़ा पीछे' : '🟠 WATCH') : (isHi ? '🔴 एक्शन ज़रूरी' : '🔴 ACTION NEEDED'));
+          return `
+            <article class="v8-goal-card">
+              <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;">
+                <strong style="font-size:13px;color:var(--text-primary);">${escapeHtml(isHi ? (g.title_hi || g.title_en) : g.title_en)}</strong>
+                <span class="v7-level-pill ${pillCls}">${escapeHtml(stLbl)}</span>
+              </div>
+              <div style="display:flex;justify-content:space-between;align-items:baseline;gap:8px;">
+                <span class="tabular-nums" style="font-size:20px;font-weight:800;color:var(--text-primary);">${escapeHtml(g.actual_fmt)}</span>
+                <span class="tabular-nums" style="font-size:12px;color:var(--text-muted);">${isHi ? 'लक्ष्य:' : 'Target:'} ${escapeHtml(g.target_fmt)}</span>
+              </div>
+              <div class="v8-progress-track">
+                <div class="v8-progress-fill ${st}" style="width:${Math.max(4, Math.min(100, Number(g.progress_pct || 0)))}%;"></div>
+              </div>
+              <div style="font-size:12.2px;color:var(--text-secondary);line-height:1.45;">${escapeHtml(isHi ? (g.insight_hi || g.insight_en) : g.insight_en)}</div>
+            </article>
+          `;
+        }).join('');
+      }
     }
 

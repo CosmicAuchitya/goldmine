@@ -73,8 +73,12 @@ def unpack_multisheet_excel_workbooks(folder: Path) -> set:
         'readme', 'cover', 'instruction', 'dictionary', 'metadata', 'notes',
         'summary_only', 'exec_summary', 'executive_summary', 'pivot', 'dashboard', 'overview', 'kpi', 'totals', 'rollup', 'chart'
     )
+    doc_file_words = ('dictionary', 'datadictionary', 'codebook', 'metadata', 'data_description', 'field_description', 'readme')
     for f in list(folder.iterdir()):
         if f.suffix.lower() not in ('.xlsx', '.xls') or f.name.startswith('~'):
+            continue
+        if any(dw in f.stem.lower() for dw in doc_file_words):
+            unpacked_containers.add(f.resolve())
             continue
         try:
             xl = pd.ExcelFile(f)
@@ -102,6 +106,73 @@ def unpack_multisheet_excel_workbooks(folder: Path) -> set:
         except Exception as e:
             print(f"    [!] Warning inspecting multi-tab Excel '{f.name}': {e}")
     return unpacked_containers
+
+
+def consolidate_partitioned_parquet_shards(folder: Path) -> set:
+    """
+    Detects partitioned Parquet folders/shards (e.g., `part-00000.parquet`,
+    `part-00001.parquet`, or `year_2023__part-0.parquet` + `year_2024__part-0.parquet`)
+    sharing an identical column schema, streams them via DuckDB into ONE unified
+    ZSTD Parquet file (`<prefix>_merged.parquet`), and returns the set of
+    consolidated shard Paths so downstream stages never treat shards as separate tables.
+    """
+    consolidated_shards = set()
+    try:
+        import pyarrow.parquet as pq
+        import duckdb
+    except Exception:
+        return consolidated_shards
+
+    pq_files = sorted([
+        f for f in folder.rglob("*.parquet")
+        if f.is_file() and not f.name.startswith((".", "~")) and not f.stem.endswith("_merged")
+    ])
+    if len(pq_files) < 2:
+        return consolidated_shards
+
+    schema_groups: Dict[Tuple[str, ...], list] = {}
+    for f in pq_files:
+        try:
+            cols = tuple(pq.read_schema(f).names)
+            if len(cols) >= 2:
+                schema_groups.setdefault(cols, []).append(f)
+        except Exception:
+            continue
+
+    group_idx = 1
+    for cols, shards in schema_groups.items():
+        if len(shards) < 2:
+            continue
+        # Pick clean readable merged table name
+        stems = [s.stem for s in shards]
+        common_prefix = os.path.commonprefix(stems).strip("_- .")
+        if not common_prefix or common_prefix.lower() in ("part", "year", "month", "data"):
+            # Try parent folder name if nested, else generic partitioned_dataset
+            parent_n = shards[0].parent.name
+            if parent_n and parent_n not in ("raw_data", folder.name) and not parent_n.startswith("multi_scan_"):
+                common_prefix = re.sub(r"[^A-Za-z0-9_-]", "_", parent_n)
+            else:
+                common_prefix = f"partitioned_parquet_{group_idx}"
+        out_pq = folder / f"{common_prefix}_merged.parquet"
+        try:
+            con = duckdb.connect()
+            try:
+                esc_list = ", ".join("'" + str(s.resolve()).replace("'", "''") + "'" for s in shards)
+                out_esc = str(out_pq.resolve()).replace("'", "''")
+                con.execute(f"COPY (SELECT * FROM read_parquet([{esc_list}], union_by_name=true)) TO '{out_esc}' (FORMAT PARQUET, COMPRESSION ZSTD)")
+            finally:
+                con.close()
+            for s in shards:
+                consolidated_shards.add(s.resolve())
+                try:
+                    s.unlink(missing_ok=True)
+                except Exception:
+                    pass
+            print(f"    [+] Auto-consolidated {len(shards)} partitioned Parquet shards into '{out_pq.name}' ({len(cols)} columns).")
+            group_idx += 1
+        except Exception as exc:
+            print(f"    [!] Parquet shard consolidation warning: {exc}")
+    return consolidated_shards
 
 
 def _has_strong_value_overlap(s1: pd.Series, s2: pd.Series, min_overlap: float = 0.50) -> bool:
@@ -318,13 +389,16 @@ def inspect_file(filepath: Path) -> Tuple[Dict[str, Any], pd.DataFrame]:
 
 def profile_raw_directory(dir_path: str, output_json: str = None) -> dict:
     folder = Path(dir_path)
+    consolidated_pq = consolidate_partitioned_parquet_shards(folder)
     unpacked_xlsx = unpack_multisheet_excel_workbooks(folder)
     DOC_KEYWORDS = ['dictionary', 'datadictionary', 'codebook', 'metadata', 'data_description', 'field_description', 'description', 'readme', 'sample_submission', 'sample_sub']
     all_files = [
-        f for f in folder.iterdir() 
-        if f.suffix.lower() in ['.xlsx', '.xls', '.csv', '.parquet', '.tsv', '.txt', '.pdf'] 
+        f for f in folder.rglob("*")
+        if f.is_file()
+        and f.suffix.lower() in ['.xlsx', '.xls', '.csv', '.parquet', '.tsv', '.txt', '.pdf']
         and f.resolve() not in unpacked_xlsx
-        and not f.name.startswith('~')
+        and f.resolve() not in consolidated_pq
+        and not f.name.startswith(('~', '.'))
         and not any(k in f.stem.lower() for k in DOC_KEYWORDS)
     ]
     

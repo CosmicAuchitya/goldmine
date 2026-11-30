@@ -2,7 +2,7 @@
 ====================================================================================================
 PIKABO -- UNIFIED ENTERPRISE AUTONOMOUS AI DATA ENGINE (MONOLITHIC CONSOLIDATION)
 ====================================================================================================
-Generated At : 2026-11-29 01:45:26
+Generated At : 2026-11-29 15:30:58
 Purpose      : Single-source comprehensive reference code containing all specialized AI agents.
 Usage Scope  : Cross-checking, auditing, and multi-AI review. Does not interfere with modular execution.
 Core Engine  : DataX-Ray Autonomous Enterprise Engine (V4.5)
@@ -105,28 +105,40 @@ INDEX OF SPECIALIZED AGENTS CONSOLIDATED IN THIS FILE:
   [32] AGENT 5.4G: Grounded Bilingual Voice Brief, Share Pack & Impact Verifier (V7.0) (Stage 5 - BI & Forensics)
        Source: autonomous_engine/voice_brief_synthesizer.py
        Role  : Generates 100% grounded 60s EN/HI CEO voice scripts, PII-free WhatsApp share packs, impact verifier, and 2-page A4 Boardroom PDF HTML.
-  [33] AGENT 5.5: Enterprise BI Deliverables & Star-Schema DAX Synthesizer (Stage 5 - BI & Forensics)
+  [33] AGENT 5.4H: Messy Multi-Sheet Excel Auto-Merger & Cleaner (V8.0) (Stage 5 - BI & Forensics)
+       Source: autonomous_engine/excel_multisheet_cleaner.py
+       Role  : Auto-merges multi-tab Excel workbooks, strips Tally subtotals, normalizes headers, removes duplicates, and emits transparent Cleaning Audit Receipts.
+  [34] AGENT 5.4I: Udhaar / Receivables Aging & Cashflow Recovery Radar (V8.0) (Stage 5 - BI & Forensics)
+       Source: autonomous_engine/cashflow_udhaar_engine.py
+       Role  : Computes 0-30/31-60/61-90/90+ day aging buckets, overdue party leaderboards, and 1-click Polite/Firm/Final WhatsApp payment reminders.
+  [35] AGENT 5.4J: Side-by-Side Period & Branch Statistical Comparator (V8.0) (Stage 5 - BI & Forensics)
+       Source: autonomous_engine/side_by_side_comparator.py
+       Role  : Executes instant vectorized A-vs-B period or segment diffs with pooled two-proportion z-test statistical significance.
+  [36] AGENT 5.4K: Monthly Target & Run-Rate Pace Meter (V8.0) (Stage 5 - BI & Forensics)
+       Source: autonomous_engine/goal_pace_tracker.py
+       Role  : Tracks custom revenue targets, max problem rate ceilings, and at-risk cash caps with live daily run-rate pace projections.
+  [37] AGENT 5.5: Enterprise BI Deliverables & Star-Schema DAX Synthesizer (Stage 5 - BI & Forensics)
        Source: autonomous_engine/stage5_bi_synthesizer.py
        Role  : Exports star-schema dimension CSVs, fact parquet, DAX measure guide, and executive forensic dossier.
-  [34] AGENT 6.1: Power BI / Fabric TMDL Semantic Model & Auto-Viz Synthesizer (Stage 6 - Semantic Model & Visuals)
+  [38] AGENT 6.1: Power BI / Fabric TMDL Semantic Model & Auto-Viz Synthesizer (Stage 6 - Semantic Model & Visuals)
        Source: autonomous_engine/stage6_semantic_viz_synthesizer.py
        Role  : Generates Power BI TMDL folder, universal semantic metrics manifest, Vega-Lite specs, HTML dashboard, and certification gate.
-  [35] AGENT 6.2: Grounded Conversational Business Q&A Engine (Stage 6 - Semantic Model & Visuals)
+  [39] AGENT 6.2: Grounded Conversational Business Q&A Engine (Stage 6 - Semantic Model & Visuals)
        Source: autonomous_engine/conversational_qa_engine.py
        Role  : Executes read-only DuckDB SQL queries over physical Parquet fact tables with English/Hinglish responses.
-  [36] AGENT 7: Autonomous Bespoke Executive Dashboard Architect (Stage 7 - Bespoke Dashboard Architecture)
+  [40] AGENT 7: Autonomous Bespoke Executive Dashboard Architect (Stage 7 - Bespoke Dashboard Architecture)
        Source: autonomous_engine/stage7_bespoke_dashboard_architect.py
        Role  : Judges domain ontology, selects executive design archetype, compiles zero-drift micro-cube and renders zero-CDN bespoke interactive HTML dashboard.
-  [37] AUDIT AGENT 1: Deterministic Anti-Hallucination Truth Guard (Governance & Verification)
+  [41] AUDIT AGENT 1: Deterministic Anti-Hallucination Truth Guard (Governance & Verification)
        Source: autonomous_engine/anti_hallucination_guard.py
        Role  : Executes physical DuckDB SQL reflection on fact Parquet to verify 100.0% truth-grounding of LLM claims.
-  [38] AUDIT AGENT 2: Continuous Multi-Dataset Regression Engine (Governance & Verification)
+  [42] AUDIT AGENT 2: Continuous Multi-Dataset Regression Engine (Governance & Verification)
        Source: autonomous_engine/loop_fix_engine.py
        Role  : Continuously verifies mathematical invariants (0 drift, 0 duplicates) across historical benchmarks.
-  [39] AGENT 0: Master Autonomous Pipeline Orchestrator (Stage 0 - Master Orchestration)
+  [43] AGENT 0: Master Autonomous Pipeline Orchestrator (Stage 0 - Master Orchestration)
        Source: autonomous_engine/master_orchestrator.py
        Role  : Coordinates all 6 stages of the autonomous enterprise pipeline from raw ingestion to Fabric TMDL.
-  [40] AGENT 9: Enterprise Statistical & Invariant Test Suite (Verification & Testing Gate)
+  [44] AGENT 9: Enterprise Statistical & Invariant Test Suite (Verification & Testing Gate)
        Source: autonomous_engine/test_engine_statistics.py
        Role  : Automated unit tests validating Wilson CIs, z-tests, target scaling, and domain invariant assertions.
 
@@ -2098,7 +2110,7 @@ def strip_accounting_summary_rows(df: pd.DataFrame) -> pd.DataFrame:
     Detects and removes summary/aggregate footer rows (Total, Grand Total, Closing Balance)
     common in Tally, Marg, SAP, and Indian accounting exports to avoid double-counting.
     """
-    if len(df) <= 2:
+    if len(df) == 0:
         return df
 
     explicit_summary_pattern = re.compile(
@@ -3150,8 +3162,12 @@ def unpack_multisheet_excel_workbooks(folder: Path) -> set:
         'readme', 'cover', 'instruction', 'dictionary', 'metadata', 'notes',
         'summary_only', 'exec_summary', 'executive_summary', 'pivot', 'dashboard', 'overview', 'kpi', 'totals', 'rollup', 'chart'
     )
+    doc_file_words = ('dictionary', 'datadictionary', 'codebook', 'metadata', 'data_description', 'field_description', 'readme')
     for f in list(folder.iterdir()):
         if f.suffix.lower() not in ('.xlsx', '.xls') or f.name.startswith('~'):
+            continue
+        if any(dw in f.stem.lower() for dw in doc_file_words):
+            unpacked_containers.add(f.resolve())
             continue
         try:
             xl = pd.ExcelFile(f)
@@ -3179,6 +3195,73 @@ def unpack_multisheet_excel_workbooks(folder: Path) -> set:
         except Exception as e:
             print(f"    [!] Warning inspecting multi-tab Excel '{f.name}': {e}")
     return unpacked_containers
+
+
+def consolidate_partitioned_parquet_shards(folder: Path) -> set:
+    """
+    Detects partitioned Parquet folders/shards (e.g., `part-00000.parquet`,
+    `part-00001.parquet`, or `year_2023__part-0.parquet` + `year_2024__part-0.parquet`)
+    sharing an identical column schema, streams them via DuckDB into ONE unified
+    ZSTD Parquet file (`<prefix>_merged.parquet`), and returns the set of
+    consolidated shard Paths so downstream stages never treat shards as separate tables.
+    """
+    consolidated_shards = set()
+    try:
+        import pyarrow.parquet as pq
+        import duckdb
+    except Exception:
+        return consolidated_shards
+
+    pq_files = sorted([
+        f for f in folder.rglob("*.parquet")
+        if f.is_file() and not f.name.startswith((".", "~")) and not f.stem.endswith("_merged")
+    ])
+    if len(pq_files) < 2:
+        return consolidated_shards
+
+    schema_groups: Dict[Tuple[str, ...], list] = {}
+    for f in pq_files:
+        try:
+            cols = tuple(pq.read_schema(f).names)
+            if len(cols) >= 2:
+                schema_groups.setdefault(cols, []).append(f)
+        except Exception:
+            continue
+
+    group_idx = 1
+    for cols, shards in schema_groups.items():
+        if len(shards) < 2:
+            continue
+        # Pick clean readable merged table name
+        stems = [s.stem for s in shards]
+        common_prefix = os.path.commonprefix(stems).strip("_- .")
+        if not common_prefix or common_prefix.lower() in ("part", "year", "month", "data"):
+            # Try parent folder name if nested, else generic partitioned_dataset
+            parent_n = shards[0].parent.name
+            if parent_n and parent_n not in ("raw_data", folder.name) and not parent_n.startswith("multi_scan_"):
+                common_prefix = re.sub(r"[^A-Za-z0-9_-]", "_", parent_n)
+            else:
+                common_prefix = f"partitioned_parquet_{group_idx}"
+        out_pq = folder / f"{common_prefix}_merged.parquet"
+        try:
+            con = duckdb.connect()
+            try:
+                esc_list = ", ".join("'" + str(s.resolve()).replace("'", "''") + "'" for s in shards)
+                out_esc = str(out_pq.resolve()).replace("'", "''")
+                con.execute(f"COPY (SELECT * FROM read_parquet([{esc_list}], union_by_name=true)) TO '{out_esc}' (FORMAT PARQUET, COMPRESSION ZSTD)")
+            finally:
+                con.close()
+            for s in shards:
+                consolidated_shards.add(s.resolve())
+                try:
+                    s.unlink(missing_ok=True)
+                except Exception:
+                    pass
+            print(f"    [+] Auto-consolidated {len(shards)} partitioned Parquet shards into '{out_pq.name}' ({len(cols)} columns).")
+            group_idx += 1
+        except Exception as exc:
+            print(f"    [!] Parquet shard consolidation warning: {exc}")
+    return consolidated_shards
 
 
 def _has_strong_value_overlap(s1: pd.Series, s2: pd.Series, min_overlap: float = 0.50) -> bool:
@@ -3419,13 +3502,16 @@ def inspect_file(filepath: Path) -> Tuple[Dict[str, Any], pd.DataFrame]:
 
 def profile_raw_directory(dir_path: str, output_json: str = None) -> dict:
     folder = Path(dir_path)
+    consolidated_pq = consolidate_partitioned_parquet_shards(folder)
     unpacked_xlsx = unpack_multisheet_excel_workbooks(folder)
     DOC_KEYWORDS = ['dictionary', 'datadictionary', 'codebook', 'metadata', 'data_description', 'field_description', 'description', 'readme', 'sample_submission', 'sample_sub']
     all_files = [
-        f for f in folder.iterdir() 
-        if f.suffix.lower() in ['.xlsx', '.xls', '.csv', '.parquet', '.tsv', '.txt', '.pdf'] 
+        f for f in folder.rglob("*")
+        if f.is_file()
+        and f.suffix.lower() in ['.xlsx', '.xls', '.csv', '.parquet', '.tsv', '.txt', '.pdf']
         and f.resolve() not in unpacked_xlsx
-        and not f.name.startswith('~')
+        and f.resolve() not in consolidated_pq
+        and not f.name.startswith(('~', '.'))
         and not any(k in f.stem.lower() for k in DOC_KEYWORDS)
     ]
     
@@ -6558,25 +6644,35 @@ def execute_templated_pipeline(
     target_metric = blueprint.get("target_metric", "")
     primary_id_col = blueprint.get("primary_id_column", "id")
 
-    # Auto-unpack multi-tab Excel workbooks if present and exclude the unpacked container .xlsx
+    # Auto-consolidate partitioned Parquet shards + unpack multi-tab Excel workbooks
     unpacked_xlsx = set()
     try:
         try:
             try:
-                from .stage1_topology_profiler import unpack_multisheet_excel_workbooks
+                from .stage1_topology_profiler import (
+                consolidate_partitioned_parquet_shards,
+                unpack_multisheet_excel_workbooks,
+            )
             except (ImportError, ModuleNotFoundError):
                 try:
                     try:
-                        from stage1_topology_profiler import unpack_multisheet_excel_workbooks
+                        from stage1_topology_profiler import (
+                consolidate_partitioned_parquet_shards,
+                unpack_multisheet_excel_workbooks,
+            )
                     except (ImportError, ModuleNotFoundError):
                         pass
                 except (ImportError, ModuleNotFoundError):
                     pass
         except ImportError:
             try:
-                from stage1_topology_profiler import unpack_multisheet_excel_workbooks
+                from stage1_topology_profiler import (
+                consolidate_partitioned_parquet_shards,
+                unpack_multisheet_excel_workbooks,
+            )
             except (ImportError, ModuleNotFoundError):
                 pass
+        consolidate_partitioned_parquet_shards(raw_path)
         unpacked_xlsx = unpack_multisheet_excel_workbooks(raw_path)
     except Exception:
         unpacked_xlsx = set()
@@ -6585,12 +6681,15 @@ def execute_templated_pipeline(
         if f.suffix.lower() in ('.xlsx', '.xls') and any(raw_path.glob(f"{f.stem}__*.csv")):
             unpacked_xlsx.add(f.resolve())
 
-    # Ingest tables
+    # Ingest tables (recursive so nested Parquet/Excel folders work; exclude docs/dictionaries)
+    _doc_skip_kw = ('dictionary', 'datadictionary', 'codebook', 'metadata', 'data_description', 'field_description', 'readme')
     raw_files = {
-        f.stem: f for f in raw_path.iterdir()
-        if f.suffix.lower() in ['.csv', '.parquet', '.xlsx', '.xls']
+        f.stem: f for f in raw_path.rglob("*")
+        if f.is_file()
+        and f.suffix.lower() in ['.csv', '.parquet', '.xlsx', '.xls', '.pdf']
         and f.resolve() not in unpacked_xlsx
-        and not f.name.startswith('~')
+        and not f.name.startswith(('~', '.'))
+        and not any(dk in f.stem.lower() for dk in _doc_skip_kw)
     }
     print(f"[*] Discovered {len(raw_files)} raw data entities in: {raw_path.name}")
 
@@ -16373,7 +16472,1404 @@ __all__ = [
 
 
 ####################################################################################################
-# SECTION 33 // AGENT 5.5: ENTERPRISE BI DELIVERABLES & STAR-SCHEMA DAX SYNTHESIZER
+# SECTION 33 // AGENT 5.4H: MESSY MULTI-SHEET EXCEL AUTO-MERGER & CLEANER (V8.0)
+# STAGE      : Stage 5 - BI & Forensics
+# SOURCE FILE: autonomous_engine/excel_multisheet_cleaner.py
+# DESCRIPTION: Auto-merges multi-tab Excel workbooks, strips Tally subtotals, normalizes headers, removes duplicates, and emits transparent Cleaning Audit Receipts.
+####################################################################################################
+
+"""
+=============================================================================
+DATAX-RAY V8.0: MESSY MULTI-SHEET EXCEL AUTO-MERGER & CLEANER
+=============================================================================
+Solves real-world Indian MSME / Tally / D2C messy spreadsheet chaos:
+1. Reads ALL sheets of a multi-tab Excel workbook (.xlsx / .xls), e.g.,
+   `Jan`, `Feb`, `Mar` or multiple branch tabs.
+2. Runs per-sheet `detect_optimal_header_row()` to skip merged banner/title
+   rows and blank top rows automatically.
+3. Standardizes messy shorthand headers (`Amt.` -> `amount`, `Cust Nm` ->
+   `customer_name`, `Inv Dt` -> `invoice_date`, `Qty` -> `quantity`, etc.).
+4. Strips Tally/SAP/Marg footer summary rows (`Grand Total`, `Sub Total`,
+   `Closing Balance`) via `strip_accounting_summary_rows()` so totals are
+   NEVER double-counted.
+5. Cleans accounting string formats (`₹ 1,25,000.00`, `(450.00)`, `5000 Dr/Cr`)
+   via `clean_accounting_series()`.
+6. Drops exact duplicate rows safely (reporting exact removed count), merges
+   schema-compatible tabs (tagging `_source_sheet`), skips non-tabular cover
+   or pivot-summary tabs cleanly, and emits a transparent bilingual Cleaning
+   Audit Receipt.
+=============================================================================
+"""
+
+import io
+import re
+import time
+from pathlib import Path
+from typing import Any, Dict, List, Optional, Tuple
+
+import pandas as pd
+
+try:
+    try:
+        from .robust_excel_scanner import (
+        clean_accounting_series,
+        detect_optimal_header_row,
+        strip_accounting_summary_rows,
+    )
+    except (ImportError, ModuleNotFoundError):
+        try:
+            try:
+                from robust_excel_scanner import (
+        clean_accounting_series,
+        detect_optimal_header_row,
+        strip_accounting_summary_rows,
+    )
+            except (ImportError, ModuleNotFoundError):
+                pass
+        except (ImportError, ModuleNotFoundError):
+            pass
+except ImportError:
+    try:
+        from robust_excel_scanner import (
+        clean_accounting_series,
+        detect_optimal_header_row,
+        strip_accounting_summary_rows,
+    )
+    except (ImportError, ModuleNotFoundError):
+        pass
+
+
+_HEADER_SYNONYM_MAP: Dict[str, str] = {
+    "amt": "amount",
+    "amt.": "amount",
+    "bill amt": "amount",
+    "bill_amt": "amount",
+    "inv amt": "amount",
+    "net amt": "net_amount",
+    "tot amt": "total_amount",
+    "total amt": "total_amount",
+    "cust nm": "customer_name",
+    "cust name": "customer_name",
+    "cust_nm": "customer_name",
+    "party nm": "party_name",
+    "party": "party_name",
+    "dt": "date",
+    "dt.": "date",
+    "inv dt": "invoice_date",
+    "inv_dt": "invoice_date",
+    "bill dt": "bill_date",
+    "ord dt": "order_date",
+    "qty": "quantity",
+    "qty.": "quantity",
+    "pcs": "quantity",
+    "nos": "quantity",
+    "inv no": "invoice_no",
+    "inv no.": "invoice_no",
+    "bill no": "bill_no",
+    "bill no.": "bill_no",
+    "ord id": "order_id",
+    "mob": "phone",
+    "mob no": "phone",
+    "ph": "phone",
+    "bal": "balance_due",
+    "bal due": "balance_due",
+    "os amt": "outstanding_amount",
+    "o/s": "outstanding_amount",
+    "o/s amt": "outstanding_amount",
+    "pmt mode": "payment_mode",
+    "pay mode": "payment_mode",
+    "st": "status",
+    "sts": "status",
+}
+
+_SUMMARY_SHEET_TOKENS = ("summary", "overview", "cover", "readme", "notes", "dashboard", "pivot", "chart", "index")
+
+
+def standardize_column_name(raw_col: Any, idx: int) -> Tuple[str, Optional[Tuple[str, str]]]:
+    """Normalizes ugly Excel header names & maps common MSME shorthand cleanly."""
+    s_raw = str(raw_col or "").strip()
+    if not s_raw or s_raw.lower().startswith("unnamed:"):
+        return f"column_{idx + 1}", None
+    s_clean = re.sub(r"\s+", " ", s_raw).strip()
+    low_key = s_clean.lower()
+    if low_key in _HEADER_SYNONYM_MAP:
+        mapped = _HEADER_SYNONYM_MAP[low_key]
+        return mapped, (s_raw, mapped) if s_raw != mapped else None
+
+    # Clean snake_case while keeping readable alphanumeric characters
+    snake = re.sub(r"[^a-zA-Z0-9]+", "_", low_key).strip("_")
+    if not snake:
+        return f"column_{idx + 1}", None
+    if snake in _HEADER_SYNONYM_MAP:
+        mapped = _HEADER_SYNONYM_MAP[snake]
+        return mapped, (s_raw, mapped) if s_raw != mapped else None
+    return snake, (s_raw, snake) if s_raw != snake else None
+
+
+def _dedupe_columns(cols: List[str]) -> List[str]:
+    seen: Dict[str, int] = {}
+    out: List[str] = []
+    for c in cols:
+        if c not in seen:
+            seen[c] = 1
+            out.append(c)
+        else:
+            seen[c] += 1
+            out.append(f"{c}_{seen[c]}")
+    return out
+
+
+def clean_and_merge_excel_workbook(
+    file_path: Path,
+    *,
+    deduplicate_rows: bool = True,
+    max_sheets: int = 36,
+) -> Dict[str, Any]:
+    """
+    Autonomously inspects, cleans, standardizes, deduplicates, and merges
+    compatible tabs of a messy multi-sheet Excel workbook into one clean DataFrame.
+    """
+    t0 = time.perf_counter()
+    path = Path(file_path)
+    if not path.exists():
+        raise FileNotFoundError(f"Excel file not found: {path}")
+
+    xl = pd.ExcelFile(path)
+    sheet_names = list(xl.sheet_names)[:max_sheets]
+    if not sheet_names:
+        raise ValueError("Workbook contains zero sheets.")
+
+    parsed_sheets: List[Dict[str, Any]] = []
+    skipped_sheets: List[Dict[str, Any]] = []
+    header_renames: Dict[str, str] = {}
+    total_raw_rows = 0
+    total_subtotals_removed = 0
+    total_empty_rows_removed = 0
+
+    for sh in sheet_names:
+        try:
+            hdr_row = detect_optimal_header_row(path, max_scan_rows=15, sheet_name=sh)
+            df_sh = pd.read_excel(path, sheet_name=sh, header=hdr_row)
+        except Exception as exc:
+            skipped_sheets.append({"sheet": sh, "reason": f"Unreadable tab: {exc}"})
+            continue
+
+        # Drop completely empty columns & rows
+        raw_len = len(df_sh)
+        total_raw_rows += raw_len
+        df_sh = df_sh.dropna(how="all", axis=1)
+        df_before_empty = len(df_sh)
+        df_sh = df_sh.dropna(how="all", axis=0).reset_index(drop=True)
+        total_empty_rows_removed += max(0, df_before_empty - len(df_sh))
+
+        if df_sh.empty or len(df_sh.columns) < 2:
+            skipped_sheets.append({"sheet": sh, "reason": "Empty or non-tabular sheet (< 2 columns)."})
+            continue
+
+        # Standardize column names
+        new_cols: List[str] = []
+        for c_idx, c_raw in enumerate(df_sh.columns):
+            norm_c, rename_pair = standardize_column_name(c_raw, c_idx)
+            new_cols.append(norm_c)
+            if rename_pair:
+                header_renames[rename_pair[0]] = rename_pair[1]
+        df_sh.columns = _dedupe_columns(new_cols)
+
+        # Strip Tally/SAP subtotal & grand-total footer rows
+        len_before_sub = len(df_sh)
+        df_sh = strip_accounting_summary_rows(df_sh)
+        sub_removed = max(0, len_before_sub - len(df_sh))
+        total_subtotals_removed += sub_removed
+
+        if df_sh.empty:
+            skipped_sheets.append({"sheet": sh, "reason": "Only summary/footer rows present."})
+            continue
+
+        # Clean accounting number strings vectorized per column
+        for c in df_sh.columns:
+            try:
+                df_sh[c] = clean_accounting_series(df_sh[c])
+            except Exception:
+                pass
+
+        is_summary_named = any(tok in str(sh).lower() for tok in _SUMMARY_SHEET_TOKENS)
+        parsed_sheets.append({
+            "sheet": sh,
+            "df": df_sh,
+            "cols_set": set(df_sh.columns),
+            "rows": len(df_sh),
+            "header_row_skipped": int(hdr_row),
+            "subtotals_removed": sub_removed,
+            "is_summary_named": is_summary_named,
+        })
+
+    if not parsed_sheets:
+        raise ValueError("No clean tabular sheets found inside the workbook.")
+
+    # Pick anchor schema: largest non-summary sheet (or largest sheet if all named summary)
+    non_sum = [s for s in parsed_sheets if not s["is_summary_named"]]
+    anchor_pool = non_sum if non_sum else parsed_sheets
+    anchor = max(anchor_pool, key=lambda x: (x["rows"], len(x["cols_set"])))
+    anchor_cols = anchor["cols_set"]
+
+    merged_frames: List[pd.DataFrame] = []
+    merged_meta: List[Dict[str, Any]] = []
+    for item in parsed_sheets:
+        overlap = len(item["cols_set"] & anchor_cols) / max(len(anchor_cols | item["cols_set"]), 1)
+        if item["sheet"] == anchor["sheet"] or (overlap >= 0.50 and not item["is_summary_named"]):
+            frame = item["df"].copy()
+            if len(parsed_sheets) > 1:
+                frame["_source_sheet"] = str(item["sheet"])
+            merged_frames.append(frame)
+            merged_meta.append({
+                "sheet": item["sheet"],
+                "rows_kept": item["rows"],
+                "header_rows_skipped": item["header_row_skipped"],
+                "subtotals_removed": item["subtotals_removed"],
+                "schema_overlap_pct": round(overlap * 100.0, 1),
+            })
+        else:
+            skipped_sheets.append({
+                "sheet": item["sheet"],
+                "reason": f"Non-matching schema ({overlap * 100:.0f}% overlap) or summary cover tab.",
+            })
+
+    merged_df = pd.concat(merged_frames, ignore_index=True, sort=False)
+
+    # Deduplicate exact duplicate transaction rows (ignoring _source_sheet)
+    dup_removed = 0
+    if deduplicate_rows and len(merged_df) > 1:
+        dedupe_cols = [c for c in merged_df.columns if c != "_source_sheet"]
+        before_d = len(merged_df)
+        merged_df = merged_df.drop_duplicates(subset=dedupe_cols, keep="first").reset_index(drop=True)
+        dup_removed = max(0, before_d - len(merged_df))
+
+    elapsed_ms = round((time.perf_counter() - t0) * 1000.0, 2)
+    n_merged = len(merged_meta)
+    n_final = int(len(merged_df))
+
+    summary_en = (
+        f"Merged {n_merged} of {len(sheet_names)} Excel sheet(s) into {n_final:,} clean rows "
+        f"(removed {total_subtotals_removed:,} subtotal/total rows, {dup_removed:,} exact duplicates, "
+        f"and standardized {len(header_renames)} shorthand headers)."
+    )
+    summary_hi = (
+        f"{len(sheet_names)} में से {n_merged} Excel शीट जोड़कर {n_final:,} साफ़ रिकॉर्ड बनाए "
+        f"({total_subtotals_removed:,} टोटल/सबटोटल पंक्तियाँ और {dup_removed:,} डुप्लीकेट हटाए, "
+        f"{len(header_renames)} कॉलम नाम ठीक किए)।"
+    )
+
+    # Preview rows JSON-safe
+    prev_df = merged_df.head(5).copy()
+    preview_rows = [
+        {k: (None if pd.isna(v) else (v.item() if hasattr(v, "item") else str(v) if not isinstance(v, (int, float, bool)) else v)) for k, v in row.items()}
+        for row in prev_df.to_dict(orient="records")
+    ]
+
+    csv_buf = io.StringIO()
+    merged_df.to_csv(csv_buf, index=False)
+
+    return {
+        "status": "cleaned",
+        "filename": path.name,
+        "cleaned_filename": f"{path.stem}_cleaned_merged.csv",
+        "dataframe": merged_df,
+        "cleaned_csv_text": csv_buf.getvalue(),
+        "receipt": {
+            "sheets_scanned": len(sheet_names),
+            "sheets_merged": n_merged,
+            "sheets_skipped": len(skipped_sheets),
+            "rows_raw_total": int(total_raw_rows),
+            "empty_rows_removed": int(total_empty_rows_removed),
+            "subtotal_rows_removed": int(total_subtotals_removed),
+            "duplicate_rows_removed": int(dup_removed),
+            "rows_final": n_final,
+            "columns_final": list(merged_df.columns),
+            "columns_standardized": [
+                {"from": k, "to": v} for k, v in list(header_renames.items())[:25]
+            ],
+            "merged_sheets": merged_meta,
+            "skipped_sheets": skipped_sheets,
+            "preview_rows": preview_rows,
+            "summary_en": summary_en,
+            "summary_hi": summary_hi,
+            "runtime_ms": elapsed_ms,
+        },
+    }
+
+
+__all__ = ["clean_and_merge_excel_workbook", "standardize_column_name"]
+
+
+####################################################################################################
+# SECTION 34 // AGENT 5.4I: UDHAAR / RECEIVABLES AGING & CASHFLOW RECOVERY RADAR (V8.0)
+# STAGE      : Stage 5 - BI & Forensics
+# SOURCE FILE: autonomous_engine/cashflow_udhaar_engine.py
+# DESCRIPTION: Computes 0-30/31-60/61-90/90+ day aging buckets, overdue party leaderboards, and 1-click Polite/Firm/Final WhatsApp payment reminders.
+####################################################################################################
+
+"""
+=============================================================================
+DATAX-RAY V8.0: UDHAAR / RECEIVABLES & CASHFLOW RECOVERY RADAR
+=============================================================================
+Designed specifically for Indian MSMEs, wholesalers, distributors & D2C teams
+whose #1 pain point is stuck working capital (Udhaar / overdue invoices /
+at-risk cash orders):
+1. Pure vectorized Pandas/NumPy engine (< 0.3s on 100k rows, zero .iterrows()).
+2. Strict Financial Truth Gate: NEVER fabricates $/₹ on non-monetary datasets.
+3. Aging Buckets (0-30d, 31-60d, 61-90d, 90+d Critical):
+   - Auto-detects explicit `days_overdue` / `aging_days` / `credit_days` OR
+     derives aging from `due_date` / `invoice_date` / `order_date` vs dataset
+     reference date (`max(date)`).
+4. Party / Account Exposure Leaderboard:
+   - Ranks top stuck-cash parties / accounts with overdue amount, bills count,
+     and max aging days.
+5. 3 Ready-to-Send Bilingual (Hindi + English) WhatsApp Payment Reminders per
+   overdue party (`polite`, `firm`, `final`) — 1-click copy in UI!
+6. Persists `cashflow_udhaar_report.json` cleanly for Anti-Hallucination Guard
+   Check 14 verification.
+=============================================================================
+"""
+
+import json
+import math
+import re
+import time
+from pathlib import Path
+from typing import Any, Dict, List, Optional, Tuple
+
+import numpy as np
+import pandas as pd
+
+try:
+    try:
+        from .proactive_anomaly_radar import _detect_primary_date_series
+    except (ImportError, ModuleNotFoundError):
+        try:
+            try:
+                from proactive_anomaly_radar import _detect_primary_date_series
+            except (ImportError, ModuleNotFoundError):
+                pass
+        except (ImportError, ModuleNotFoundError):
+            pass
+    try:
+        from .safe_math_and_json_guard import atomic_write_json
+    except (ImportError, ModuleNotFoundError):
+        try:
+            try:
+                from safe_math_and_json_guard import atomic_write_json
+            except (ImportError, ModuleNotFoundError):
+                pass
+        except (ImportError, ModuleNotFoundError):
+            pass
+except ImportError:
+    try:
+        try:
+            from proactive_anomaly_radar import _detect_primary_date_series
+        except (ImportError, ModuleNotFoundError):
+            pass
+    except ImportError:
+        def _detect_primary_date_series(df):
+            return None, None
+    def atomic_write_json(path: Path, payload: Dict[str, Any]) -> None:
+        Path(path).write_text(json.dumps(payload, indent=2, default=str), encoding="utf-8")
+
+
+_AGING_NUM_HINTS = (
+    "days_overdue", "overdue_days", "aging_days", "ageing_days", "days_past_due",
+    "payment_delay_days", "credit_days", "delay_days", "lead_time", "dispatch_delay_days",
+)
+_PARTY_COL_HINTS = (
+    "party_name", "customer_name", "client_name", "buyer_name", "vendor_name",
+    "account_name", "merchant_name", "customer_id", "client_id", "account_id",
+    "order_id", "invoice_id", "invoice_no", "courier_partner", "market_segment",
+    "customer_city", "customer_state", "city", "branch",
+)
+_MONEY_COL_HINTS = (
+    "outstanding_amount", "balance_due", "overdue_amount", "receivable_amount",
+    "pending_amount", "invoice_amount", "order_value", "net_amount", "total_amount",
+    "amount", "sales", "revenue", "adr", "loan_amount", "total_bill",
+)
+
+
+def _fmt_money_in(val: float, sym: str) -> str:
+    av = abs(float(val or 0.0))
+    sign = "-" if val < 0 else ""
+    if sym == "₹":
+        if av >= 1e7:
+            return f"{sign}₹{av / 1e7:.2f} Cr"
+        if av >= 1e5:
+            return f"{sign}₹{av / 1e5:.2f} L"
+        if av >= 1e3:
+            return f"{sign}₹{av / 1e3:.1f}K"
+        return f"{sign}₹{av:,.0f}"
+    if av >= 1e9:
+        return f"{sign}{sym}{av / 1e9:.2f}B"
+    if av >= 1e6:
+        return f"{sign}{sym}{av / 1e6:.2f}M"
+    if av >= 1e3:
+        return f"{sign}{sym}{av / 1e3:.1f}K"
+    return f"{sign}{sym}{av:,.2f}"
+
+
+def _pick_col(df: pd.DataFrame, hints: Tuple[str, ...], numeric_only: bool = False) -> Optional[str]:
+    low_map = {str(c).lower().strip(): c for c in df.columns}
+    for h in hints:
+        if h in low_map:
+            col = low_map[h]
+            if not numeric_only or pd.api.types.is_numeric_dtype(df[col]):
+                return col
+    for h in hints:
+        for k, col in low_map.items():
+            if h in k:
+                if not numeric_only or pd.api.types.is_numeric_dtype(df[col]):
+                    return col
+    return None
+
+
+def _build_whatsapp_reminders(party: str, amount_fmt: str, days: int, bills: int, sym: str) -> Dict[str, Dict[str, str]]:
+    """Generates Polite / Firm / Final WhatsApp payment follow-up messages in EN & HI."""
+    p = str(party or "Customer").strip()
+    d_txt = f"{int(days)} days" if days > 0 else "recent cycle"
+    d_hi = f"{int(days)} दिन" if days > 0 else "हाल की अवधि"
+    return {
+        "polite": {
+            "en": f"Namaste {p} ji, quick gentle reminder regarding your pending balance of {amount_fmt} across {bills} bill(s) ({d_txt}). Please share payment confirmation or UPI screenshot when convenient. Thank you!",
+            "hi": f"नमस्ते {p} जी, आपके {bills} बिल का {amount_fmt} बकाया ({d_hi}) याद दिलाने के लिए संदेश है। सुविधा अनुसार पेमेंट करके स्क्रीनशॉट साझा कर दें। धन्यवाद!",
+        },
+        "firm": {
+            "en": f"Hello {p}, your account shows {amount_fmt} overdue ({bills} bill(s), {d_txt} aging). Kindly clear this dues within 48 hours to avoid dispatch hold on upcoming orders. Please confirm payment date today.",
+            "hi": f"नमस्ते {p} जी, आपके खाते में {amount_fmt} ({bills} बिल, {d_hi}) बकाया है। अगले ऑर्डर की डिलीवरी बिना रुकावट जारी रखने के लिए कृपया 48 घंटे में भुगतान क्लियर करें और तारीख़ कन्फ़र्म करें।",
+        },
+        "final": {
+            "en": f"FINAL NOTICE — {p}: Your overdue balance of {amount_fmt} ({d_txt} past cycle) requires immediate settlement today. Further credit/dispatch will remain paused until payment is received. Please contact accounts immediately.",
+            "hi": f"अंतिम सूचना — {p} जी: आपका {amount_fmt} ({d_hi}) का बकाया आज तुरंत क्लियर किया जाना आवश्यक है। भुगतान मिलने तक नया उधार/डिस्पैच होल्ड पर रहेगा। कृपया आज ही अकाउंट्स टीम से बात करें।",
+        },
+    }
+
+
+def run_cashflow_udhaar_radar(
+    df: pd.DataFrame,
+    output_dir: Optional[Path] = None,
+    canonical_target: Optional[Dict[str, Any]] = None,
+    currency_symbol: str = "₹",
+    is_financial: bool = True,
+) -> Dict[str, Any]:
+    """
+    Vectorized Udhaar / Receivables Aging & Stuck Working Capital Recovery Engine.
+    """
+    t0 = time.perf_counter()
+    n_rows = int(len(df)) if df is not None else 0
+    ct = canonical_target or {}
+    phys_cost_col = ct.get("cost_col") if isinstance(ct, dict) else None
+    money_col = (
+        phys_cost_col
+        if (phys_cost_col and df is not None and phys_cost_col in df.columns)
+        else (_pick_col(df, _MONEY_COL_HINTS, numeric_only=True) if df is not None else None)
+    )
+    phys_is_fin = bool(is_financial and money_col and df is not None and money_col in df.columns)
+    sym = currency_symbol if phys_is_fin else ""
+
+    if df is None or n_rows == 0 or not phys_is_fin:
+        res = {
+            "version": "8.0",
+            "is_applicable": False,
+            "is_financial": False,
+            "audited_fact_records": n_rows,
+            "currency_symbol": "",
+            "reason_en": "Non-monetary dataset — Udhaar & Cashflow Recovery Radar disabled (zero fake currency).",
+            "reason_hi": "इस फ़ाइल में पैसे/रकम का कॉलम नहीं है — नकली रुपये से बचने के लिए उधार रडार बंद है।",
+            "aging_buckets": [],
+            "top_overdue_parties": [],
+            "cash_summary": {},
+            "runtime_ms": round((time.perf_counter() - t0) * 1000.0, 2),
+        }
+        if output_dir is not None:
+            try:
+                Path(output_dir).mkdir(parents=True, exist_ok=True)
+                atomic_write_json(Path(output_dir) / "cashflow_udhaar_report.json", res)
+            except Exception:
+                pass
+        return res
+
+    # Binary adverse / unpaid / stuck-cash mask
+    s_bin: Optional[pd.Series] = None
+    if isinstance(ct, dict) and ct.get("binary_target") is not None and len(ct["binary_target"]) == n_rows:
+        s_bin = pd.to_numeric(pd.Series(ct["binary_target"], index=df.index), errors="coerce").fillna(0).astype(int)
+    elif "_is_target_event" in df.columns:
+        s_bin = pd.to_numeric(df["_is_target_event"], errors="coerce").fillna(0).astype(int)
+    elif isinstance(ct, dict) and ct.get("target_col") and ct["target_col"] in df.columns:
+        raw_t = pd.to_numeric(df[ct["target_col"]], errors="coerce")
+        if set(raw_t.dropna().unique().tolist()).issubset({0, 1, 0.0, 1.0}):
+            s_bin = raw_t.fillna(0).astype(int)
+    if s_bin is None:
+        s_bin = pd.Series(1, index=df.index, dtype=int)
+
+    amounts = pd.to_numeric(df[money_col], errors="coerce").fillna(0.0).clip(lower=0.0)
+    stuck_mask = s_bin == 1
+    stuck_rows_count = int(stuck_mask.sum())
+    total_volume = float(amounts.sum())
+    total_stuck = float(amounts[stuck_mask].sum())
+    healthy_inflow = max(0.0, total_volume - total_stuck)
+
+    # Derive aging days vector (explicit numeric aging col OR date delta vs max date)
+    aging_col = _pick_col(df, _AGING_NUM_HINTS, numeric_only=True)
+    aging_source = None
+    aging_days = pd.Series(np.nan, index=df.index, dtype=float)
+    has_true_aging = False
+
+    if aging_col:
+        s_ag = pd.to_numeric(df[aging_col], errors="coerce")
+        if s_ag.notna().sum() >= 1:
+            aging_days = s_ag.clip(lower=0.0)
+            aging_source = aging_col
+            has_true_aging = True
+    if not has_true_aging:
+        d_col, dt_s = _detect_primary_date_series(df)
+        if d_col and dt_s is not None and dt_s.notna().sum() >= 3:
+            ref_dt = dt_s.max()
+            delta_d = (ref_dt - dt_s).dt.days.astype(float)
+            aging_days = delta_d.clip(lower=0.0)
+            aging_source = f"days_since({d_col})"
+            has_true_aging = True
+
+    # Build 4 standard MSME / CFO Aging Buckets (0-30, 31-60, 61-90, 90+ Days)
+    bucket_defs = [
+        ("0_30", "0–30 Days", "0–30 दिन", 0.0, 30.0, "good"),
+        ("31_60", "31–60 Days", "31–60 दिन", 30.0001, 60.0, "warn"),
+        ("61_90", "61–90 Days", "61–90 दिन", 60.0001, 90.0, "warn"),
+        ("90_plus", "90+ Days (Critical)", "90+ दिन (अति-ज़रूरी)", 90.0001, float("inf"), "danger"),
+    ]
+    aging_buckets: List[Dict[str, Any]] = []
+    critical_90_amount = 0.0
+
+    if has_true_aging:
+        stuck_df_ag = pd.DataFrame({
+            "amt": amounts[stuck_mask].values,
+            "days": aging_days[stuck_mask].fillna(0.0).values,
+        })
+        for bid, lbl_en, lbl_hi, lo, hi, tone in bucket_defs:
+            if hi == float("inf"):
+                m = stuck_df_ag["days"] > 90.0
+            elif lo == 0.0:
+                m = stuck_df_ag["days"] <= 30.0
+            else:
+                m = (stuck_df_ag["days"] >= lo) & (stuck_df_ag["days"] <= hi)
+            cnt = int(m.sum())
+            val = float(stuck_df_ag.loc[m, "amt"].sum()) if cnt > 0 else 0.0
+            share = (val / max(total_stuck, 1e-9)) * 100.0 if total_stuck > 0 else 0.0
+            if bid == "90_plus":
+                critical_90_amount = val
+            aging_buckets.append({
+                "id": bid,
+                "label_en": lbl_en,
+                "label_hi": lbl_hi,
+                "count": cnt,
+                "amount": round(val, 2),
+                "formatted_amount": _fmt_money_in(val, sym),
+                "share_pct": round(share, 1),
+                "tone": tone,
+            })
+
+    # Top Overdue Parties / Accounts Leaderboard (vectorized groupby!)
+    party_col = _pick_col(df, _PARTY_COL_HINTS, numeric_only=False)
+    top_parties: List[Dict[str, Any]] = []
+    if party_col and stuck_rows_count > 0:
+        sub_p = pd.DataFrame({
+            "party": df.loc[stuck_mask, party_col].fillna("Unknown").astype(str).values,
+            "amt": amounts[stuck_mask].values,
+            "days": aging_days[stuck_mask].fillna(0.0).values if has_true_aging else np.zeros(stuck_rows_count),
+        })
+        grp = sub_p.groupby("party", sort=False).agg(
+            bills=("amt", "size"),
+            overdue_amount=("amt", "sum"),
+            max_days=("days", "max"),
+            avg_days=("days", "mean"),
+        ).reset_index().sort_values("overdue_amount", ascending=False).head(12)
+
+        for row in grp.itertuples(index=False):
+            p_amt = float(row.overdue_amount)
+            if p_amt <= 0:
+                continue
+            p_days = int(round(float(row.max_days)))
+            p_bills = int(row.bills)
+            p_fmt = _fmt_money_in(p_amt, sym)
+            urgency = "CRITICAL" if p_days >= 90 else ("HIGH" if p_days >= 45 else "FOLLOW_UP")
+            top_parties.append({
+                "party": str(row.party),
+                "party_column": party_col,
+                "bills_count": p_bills,
+                "overdue_amount": round(p_amt, 2),
+                "formatted_amount": p_fmt,
+                "share_of_stuck_pct": round((p_amt / max(total_stuck, 1e-9)) * 100.0, 1),
+                "max_aging_days": p_days,
+                "avg_aging_days": round(float(row.avg_days), 1),
+                "urgency": urgency,
+                "whatsapp_reminders": _build_whatsapp_reminders(str(row.party), p_fmt, p_days, p_bills, sym),
+            })
+
+    stuck_share_pct = round((total_stuck / max(total_volume, 1e-9)) * 100.0, 2) if total_volume > 0 else 0.0
+    quick_release_target = round(total_stuck * 0.35, 2)  # Honest 35% near-term recovery target
+
+    cash_summary = {
+        "money_column": money_col,
+        "party_column": party_col,
+        "aging_source": aging_source,
+        "has_true_aging": has_true_aging,
+        "total_portfolio_volume": round(total_volume, 2),
+        "formatted_total_volume": _fmt_money_in(total_volume, sym),
+        "healthy_inflow": round(healthy_inflow, 2),
+        "formatted_healthy_inflow": _fmt_money_in(healthy_inflow, sym),
+        "total_stuck_cash": round(total_stuck, 2),
+        "formatted_stuck_cash": _fmt_money_in(total_stuck, sym),
+        "stuck_rows_count": stuck_rows_count,
+        "stuck_share_pct": stuck_share_pct,
+        "critical_90plus_cash": round(critical_90_amount, 2),
+        "formatted_critical_90plus": _fmt_money_in(critical_90_amount, sym),
+        "quick_35pct_release": quick_release_target,
+        "formatted_quick_release": _fmt_money_in(quick_release_target, sym),
+    }
+
+    headline_en = (
+        f"{_fmt_money_in(total_stuck, sym)} ({stuck_share_pct:.1f}% of volume) is locked across {stuck_rows_count:,} at-risk/unpaid entries — "
+        f"recovering just 35% unlocks {_fmt_money_in(quick_release_target, sym)} in immediate working capital."
+    )
+    headline_hi = (
+        f"कुल {_fmt_money_in(total_stuck, sym)} ({stuck_share_pct:.1f}%) {stuck_rows_count:,} बकाया/समस्या वाले एंट्री में फँसा है — "
+        f"सिर्फ़ 35% रिकवरी से {_fmt_money_in(quick_release_target, sym)} तुरंत कैश में वापस आ सकता है।"
+    )
+
+    result = {
+        "version": "8.0",
+        "is_applicable": True,
+        "is_financial": True,
+        "audited_fact_records": n_rows,
+        "currency_symbol": sym,
+        "headline_en": headline_en,
+        "headline_hi": headline_hi,
+        "cash_summary": cash_summary,
+        "aging_buckets": aging_buckets,
+        "top_overdue_parties": top_parties,
+        "runtime_ms": round((time.perf_counter() - t0) * 1000.0, 2),
+    }
+
+    if output_dir is not None:
+        try:
+            Path(output_dir).mkdir(parents=True, exist_ok=True)
+            atomic_write_json(Path(output_dir) / "cashflow_udhaar_report.json", result)
+        except Exception:
+            pass
+
+    return result
+
+
+__all__ = ["run_cashflow_udhaar_radar"]
+
+
+####################################################################################################
+# SECTION 35 // AGENT 5.4J: SIDE-BY-SIDE PERIOD & BRANCH STATISTICAL COMPARATOR (V8.0)
+# STAGE      : Stage 5 - BI & Forensics
+# SOURCE FILE: autonomous_engine/side_by_side_comparator.py
+# DESCRIPTION: Executes instant vectorized A-vs-B period or segment diffs with pooled two-proportion z-test statistical significance.
+####################################################################################################
+
+"""
+=============================================================================
+DATAX-RAY V8.0: SIDE-BY-SIDE COMPARATOR (PERIOD A vs B & BRANCH/SEGMENT A vs B)
+=============================================================================
+Lets founders & ops leads compare any two periods (e.g., Oct vs Nov, 2024 vs
+2025) OR any two operational segments (e.g., BlueDart vs Delhivery, COD vs
+Prepaid, City Hotel vs Resort Hotel) with exact physical metrics, deltas, and
+two-proportion z-test statistical significance (zero fake wins on noise!).
+=============================================================================
+"""
+
+import math
+import re
+import time
+from typing import Any, Dict, List, Optional, Tuple
+
+import numpy as np
+import pandas as pd
+
+try:
+    try:
+        from .proactive_anomaly_radar import _detect_primary_date_series, _two_prop_z_test
+    except (ImportError, ModuleNotFoundError):
+        try:
+            try:
+                from proactive_anomaly_radar import _detect_primary_date_series, _two_prop_z_test
+            except (ImportError, ModuleNotFoundError):
+                pass
+        except (ImportError, ModuleNotFoundError):
+            pass
+    try:
+        from .cashflow_udhaar_engine import _fmt_money_in
+    except (ImportError, ModuleNotFoundError):
+        try:
+            try:
+                from cashflow_udhaar_engine import _fmt_money_in
+            except (ImportError, ModuleNotFoundError):
+                pass
+        except (ImportError, ModuleNotFoundError):
+            pass
+    try:
+        from .target_resolver import (
+        is_demographic_attribute,
+        is_index_artifact,
+        is_pseudo_numeric_identifier,
+        is_synthetic_column,
+    )
+    except (ImportError, ModuleNotFoundError):
+        try:
+            try:
+                from target_resolver import (
+        is_demographic_attribute,
+        is_index_artifact,
+        is_pseudo_numeric_identifier,
+        is_synthetic_column,
+    )
+            except (ImportError, ModuleNotFoundError):
+                pass
+        except (ImportError, ModuleNotFoundError):
+            pass
+    try:
+        from .pii_scrubber import is_sensitive_column_name
+    except (ImportError, ModuleNotFoundError):
+        try:
+            try:
+                from pii_scrubber import is_sensitive_column_name
+            except (ImportError, ModuleNotFoundError):
+                pass
+        except (ImportError, ModuleNotFoundError):
+            pass
+except ImportError:
+    try:
+        from proactive_anomaly_radar import _detect_primary_date_series, _two_prop_z_test
+    except (ImportError, ModuleNotFoundError):
+        pass
+    try:
+        from cashflow_udhaar_engine import _fmt_money_in
+    except (ImportError, ModuleNotFoundError):
+        pass
+    try:
+        try:
+            from target_resolver import (
+            is_demographic_attribute,
+            is_index_artifact,
+            is_pseudo_numeric_identifier,
+            is_synthetic_column,
+        )
+        except (ImportError, ModuleNotFoundError):
+            pass
+    except ImportError:
+        def is_demographic_attribute(c): return False
+        def is_index_artifact(c, s=None): return False
+        def is_pseudo_numeric_identifier(c, s=None): return False
+        def is_synthetic_column(c, bp=None): return False
+    try:
+        try:
+            from pii_scrubber import is_sensitive_column_name
+        except (ImportError, ModuleNotFoundError):
+            pass
+    except ImportError:
+        def is_sensitive_column_name(c): return False
+
+
+def _resolve_binary_and_cost(
+    df: pd.DataFrame,
+    canonical_target: Optional[Dict[str, Any]],
+    is_financial: bool,
+) -> Tuple[pd.Series, Optional[pd.Series], bool]:
+    ct = canonical_target or {}
+    n = len(df)
+    s_bin: Optional[pd.Series] = None
+    if isinstance(ct, dict) and ct.get("binary_target") is not None and len(ct["binary_target"]) == n:
+        s_bin = pd.to_numeric(pd.Series(ct["binary_target"], index=df.index), errors="coerce").fillna(0).astype(int)
+    elif "_is_target_event" in df.columns:
+        s_bin = pd.to_numeric(df["_is_target_event"], errors="coerce").fillna(0).astype(int)
+    elif isinstance(ct, dict) and ct.get("target_col") and ct["target_col"] in df.columns:
+        raw_t = pd.to_numeric(df[ct["target_col"]], errors="coerce")
+        if set(raw_t.dropna().unique().tolist()).issubset({0, 1, 0.0, 1.0}):
+            s_bin = raw_t.fillna(0).astype(int)
+    if s_bin is None:
+        s_bin = pd.Series(0, index=df.index, dtype=int)
+
+    cost_col = ct.get("cost_col") if isinstance(ct, dict) else None
+    phys_fin = bool(is_financial and cost_col and cost_col in df.columns)
+    s_cost = pd.to_numeric(df[cost_col], errors="coerce").fillna(0.0).clip(lower=0.0) if phys_fin else None
+    return s_bin, s_cost, phys_fin
+
+
+def _build_period_labels(dt_series: pd.Series) -> Tuple[str, pd.Series]:
+    valid = dt_series.dropna()
+    if len(valid) < 10:
+        return "none", pd.Series("", index=dt_series.index)
+    span_days = int((valid.max() - valid.min()).days)
+    if span_days >= 120:
+        return "month", dt_series.dt.strftime("%Y-%m").fillna("")
+    if span_days >= 28:
+        iso = dt_series.dt.isocalendar()
+        lbl = iso["year"].astype(str) + "-W" + iso["week"].astype(str).str.zfill(2)
+        return "week", lbl.where(dt_series.notna(), "")
+    return "day", dt_series.dt.strftime("%Y-%m-%d").fillna("")
+
+
+def list_compare_options(
+    df: pd.DataFrame,
+    canonical_target: Optional[Dict[str, Any]] = None,
+) -> Dict[str, Any]:
+    """Lists available Time Periods and clean Operational Dimensions/Segments for 1-click A-vs-B comparison."""
+    if df is None or df.empty:
+        return {"has_periods": False, "periods": [], "dimensions": []}
+
+    ct = canonical_target or {}
+    skip = {ct.get("target_col"), ct.get("cost_col"), "_is_target_event"}
+
+    date_col, dt_s = _detect_primary_date_series(df)
+    periods: List[str] = []
+    granularity = "none"
+    if date_col and dt_s is not None and dt_s.notna().sum() >= 20:
+        granularity, p_s = _build_period_labels(dt_s)
+        vc = p_s[p_s != ""].value_counts()
+        periods = sorted([str(k) for k, cnt in vc.items() if int(cnt) >= 10])
+
+    dimensions: List[Dict[str, Any]] = []
+    for col in df.columns:
+        if col in skip or col == date_col:
+            continue
+        low = str(col).lower().strip()
+        if any(tok in low for tok in ("date", "time", "id", "uuid", "phone", "email", "name")):
+            continue
+        if is_sensitive_column_name(col) or is_demographic_attribute(col) or is_synthetic_column(col):
+            continue
+        if pd.api.types.is_numeric_dtype(df[col]):
+            continue
+        nunq = int(df[col].nunique(dropna=True))
+        if 2 <= nunq <= 25 and not is_index_artifact(col, df[col]) and not is_pseudo_numeric_identifier(col, df[col]):
+            vc = df[col].dropna().astype(str).value_counts()
+            top_vals = [str(k) for k, cnt in vc.items() if int(cnt) >= 10][:15]
+            if len(top_vals) >= 2:
+                dimensions.append({
+                    "column": col,
+                    "label": re.sub(r"[_]+", " ", col).strip().title(),
+                    "values": top_vals,
+                })
+        if len(dimensions) >= 8:
+            break
+
+    default_period_pair = [periods[-2], periods[-1]] if len(periods) >= 2 else []
+    default_segment = (
+        {"column": dimensions[0]["column"], "a": dimensions[0]["values"][0], "b": dimensions[0]["values"][1]}
+        if dimensions else None
+    )
+
+    return {
+        "has_periods": len(periods) >= 2,
+        "date_column": date_col,
+        "period_granularity": granularity,
+        "periods": periods[-24:],
+        "default_period_pair": default_period_pair,
+        "dimensions": dimensions,
+        "default_segment": default_segment,
+    }
+
+
+def run_side_by_side_comparison(
+    df: pd.DataFrame,
+    *,
+    mode: str = "segment",
+    dimension: Optional[str] = None,
+    value_a: str = "",
+    value_b: str = "",
+    canonical_target: Optional[Dict[str, Any]] = None,
+    currency_symbol: str = "₹",
+    is_financial: bool = True,
+) -> Dict[str, Any]:
+    """
+    Executes instant vectorized Side-by-Side A-vs-B comparison with exact
+    volume, adverse rate, exposure, avg ticket, deltas, and pooled z-test p-value.
+    """
+    t0 = time.perf_counter()
+    if df is None or df.empty:
+        raise ValueError("Dataset is empty.")
+
+    s_bin, s_cost, phys_fin = _resolve_binary_and_cost(df, canonical_target, is_financial)
+    sym = currency_symbol if phys_fin else ""
+
+    eff_mode = str(mode or "segment").strip().lower()
+    if eff_mode == "period":
+        date_col, dt_s = _detect_primary_date_series(df)
+        if not date_col or dt_s is None:
+            raise ValueError("No valid date column available for period comparison.")
+        _, p_series = _build_period_labels(dt_s)
+        mask_a = p_series == str(value_a)
+        mask_b = p_series == str(value_b)
+        dim_label = f"Period ({date_col})"
+    else:
+        if not dimension or dimension not in df.columns:
+            raise ValueError(f"Dimension '{dimension}' not found in dataset.")
+        col_str = df[dimension].fillna("Unknown").astype(str)
+        mask_a = col_str == str(value_a)
+        mask_b = col_str == str(value_b)
+        dim_label = re.sub(r"[_]+", " ", dimension).strip().title()
+
+    def _slice_stats(mask: pd.Series, label: str) -> Dict[str, Any]:
+        n = int(mask.sum())
+        k = int(s_bin[mask].sum()) if n > 0 else 0
+        rate = (k / n * 100.0) if n > 0 else 0.0
+        rel = 100.0 - rate
+        tot_v = float(s_cost[mask].sum()) if (phys_fin and s_cost is not None and n > 0) else 0.0
+        drag_v = float(s_cost[mask & (s_bin == 1)].sum()) if (phys_fin and s_cost is not None and n > 0) else 0.0
+        avg_v = (tot_v / n) if (phys_fin and n > 0) else 0.0
+        return {
+            "label": label,
+            "records": n,
+            "adverse_events": k,
+            "adverse_rate_pct": round(rate, 2),
+            "reliability_pct": round(rel, 2),
+            "total_volume": round(tot_v, 2) if phys_fin else 0.0,
+            "formatted_volume": _fmt_money_in(tot_v, sym) if phys_fin else f"{n:,} rows",
+            "at_risk_drag": round(drag_v, 2) if phys_fin else 0.0,
+            "formatted_drag": _fmt_money_in(drag_v, sym) if phys_fin else f"{k:,} cases",
+            "avg_ticket": round(avg_v, 2) if phys_fin else 0.0,
+            "formatted_avg_ticket": _fmt_money_in(avg_v, sym) if phys_fin else "—",
+        }
+
+    stats_a = _slice_stats(mask_a, str(value_a))
+    stats_b = _slice_stats(mask_b, str(value_b))
+    if stats_a["records"] == 0 or stats_b["records"] == 0:
+        raise ValueError(f"Both sides must have at least 1 matching row (got {stats_a['records']} vs {stats_b['records']}).")
+
+    z_stat, p_val = _two_prop_z_test(
+        stats_b["adverse_events"], stats_b["records"],
+        stats_a["adverse_events"], stats_a["records"],
+    )
+    rate_delta_pp = round(stats_b["adverse_rate_pct"] - stats_a["adverse_rate_pct"], 2)
+    vol_delta_pct = round(((stats_b["records"] - stats_a["records"]) / max(stats_a["records"], 1)) * 100.0, 1)
+    drag_delta = round(stats_b["at_risk_drag"] - stats_a["at_risk_drag"], 2) if phys_fin else 0.0
+    is_significant = bool(p_val < 0.05 and abs(rate_delta_pp) >= 1.0)
+
+    if is_significant and rate_delta_pp < 0:
+        winner = str(value_b)
+        verdict_code = "B_BETTER"
+        verdict_en = (
+            f"Statistically proven: '{value_b}' outperforms '{value_a}' with {abs(rate_delta_pp):.1f} pp lower problem rate "
+            f"({stats_b['adverse_rate_pct']:.1f}% vs {stats_a['adverse_rate_pct']:.1f}%, p={p_val:.4f})."
+        )
+        verdict_hi = (
+            f"सांख्यिकीय रूप से सिद्ध: '{value_b}', '{value_a}' से {abs(rate_delta_pp):.1f} pp बेहतर है "
+            f"(समस्या दर {stats_b['adverse_rate_pct']:.1f}% बनाम {stats_a['adverse_rate_pct']:.1f}%, p={p_val:.4f})।"
+        )
+    elif is_significant and rate_delta_pp > 0:
+        winner = str(value_a)
+        verdict_code = "A_BETTER"
+        verdict_en = (
+            f"Statistically proven: '{value_a}' outperforms '{value_b}' — '{value_b}' has +{rate_delta_pp:.1f} pp higher problem rate "
+            f"({stats_b['adverse_rate_pct']:.1f}% vs {stats_a['adverse_rate_pct']:.1f}%, p={p_val:.4f})."
+        )
+        verdict_hi = (
+            f"सांख्यिकीय रूप से सिद्ध: '{value_a}' बेहतर है — '{value_b}' में समस्या दर +{rate_delta_pp:.1f} pp ज़्यादा है "
+            f"({stats_b['adverse_rate_pct']:.1f}% बनाम {stats_a['adverse_rate_pct']:.1f}%, p={p_val:.4f})।"
+        )
+    else:
+        winner = "TIE"
+        verdict_code = "NO_SIGNIFICANT_DIFF"
+        verdict_en = (
+            f"No statistically meaningful difference between '{value_a}' ({stats_a['adverse_rate_pct']:.1f}%) and "
+            f"'{value_b}' ({stats_b['adverse_rate_pct']:.1f}%, p={p_val:.3f}) — observed gap is normal noise."
+        )
+        verdict_hi = (
+            f"'{value_a}' ({stats_a['adverse_rate_pct']:.1f}%) और '{value_b}' ({stats_b['adverse_rate_pct']:.1f}%) के बीच "
+            f"कोई बड़ा असली अंतर नहीं है (p={p_val:.3f}) — यह सामान्य उतार-चढ़ाव है।"
+        )
+
+    rows = [
+        {
+            "metric_en": "Total Records / Orders",
+            "metric_hi": "कुल ऑर्डर / रिकॉर्ड",
+            "val_a": f"{stats_a['records']:,}",
+            "val_b": f"{stats_b['records']:,}",
+            "delta": f"{'+' if vol_delta_pct > 0 else ''}{vol_delta_pct:.1f}%",
+            "tone": "neutral",
+        },
+        {
+            "metric_en": "Problem / Failure Rate",
+            "metric_hi": "समस्या दर (%)",
+            "val_a": f"{stats_a['adverse_rate_pct']:.2f}%",
+            "val_b": f"{stats_b['adverse_rate_pct']:.2f}%",
+            "delta": f"{'+' if rate_delta_pp > 0 else ''}{rate_delta_pp:.2f} pp",
+            "tone": "good" if (is_significant and rate_delta_pp < 0) else ("danger" if (is_significant and rate_delta_pp > 0) else "neutral"),
+        },
+        {
+            "metric_en": "Smooth / Healthy Rate",
+            "metric_hi": "सुचारू / सुरक्षित दर",
+            "val_a": f"{stats_a['reliability_pct']:.2f}%",
+            "val_b": f"{stats_b['reliability_pct']:.2f}%",
+            "delta": f"{'+' if -rate_delta_pp > 0 else ''}{-rate_delta_pp:.2f} pp",
+            "tone": "good" if (is_significant and rate_delta_pp < 0) else ("danger" if (is_significant and rate_delta_pp > 0) else "neutral"),
+        },
+    ]
+    if phys_fin:
+        rev_delta_pct = round(((stats_b["total_volume"] - stats_a["total_volume"]) / max(stats_a["total_volume"], 1e-9)) * 100.0, 1)
+        rows.extend([
+            {
+                "metric_en": "Total Value / Sales",
+                "metric_hi": "कुल बिक्री / रकम",
+                "val_a": stats_a["formatted_volume"],
+                "val_b": stats_b["formatted_volume"],
+                "delta": f"{'+' if rev_delta_pct > 0 else ''}{rev_delta_pct:.1f}%",
+                "tone": "good" if rev_delta_pct >= 5 else ("warn" if rev_delta_pct <= -5 else "neutral"),
+            },
+            {
+                "metric_en": "Money at Risk (Drag)",
+                "metric_hi": "खतरे में पैसा",
+                "val_a": stats_a["formatted_drag"],
+                "val_b": stats_b["formatted_drag"],
+                "delta": f"{'+' if drag_delta > 0 else '-'}{_fmt_money_in(abs(drag_delta), sym)}",
+                "tone": "danger" if drag_delta > 0 else "good",
+            },
+            {
+                "metric_en": "Average Value / Ticket",
+                "metric_hi": "औसत बिल / टिकट",
+                "val_a": stats_a["formatted_avg_ticket"],
+                "val_b": stats_b["formatted_avg_ticket"],
+                "delta": f"{'+' if (stats_b['avg_ticket'] - stats_a['avg_ticket']) >= 0 else '-'}{_fmt_money_in(abs(stats_b['avg_ticket'] - stats_a['avg_ticket']), sym)}",
+                "tone": "neutral",
+            },
+        ])
+
+    return {
+        "version": "8.0",
+        "mode": eff_mode,
+        "dimension_label": dim_label,
+        "is_financial": phys_fin,
+        "currency_symbol": sym,
+        "side_a": stats_a,
+        "side_b": stats_b,
+        "deltas": {
+            "rate_delta_pp": rate_delta_pp,
+            "volume_delta_pct": vol_delta_pct,
+            "drag_delta": drag_delta,
+            "z_stat": round(z_stat, 3),
+            "p_value": round(p_val, 6),
+            "is_statistically_significant": is_significant,
+        },
+        "winner": winner,
+        "verdict_code": verdict_code,
+        "verdict_en": verdict_en,
+        "verdict_hi": verdict_hi,
+        "comparison_rows": rows,
+        "runtime_ms": round((time.perf_counter() - t0) * 1000.0, 2),
+    }
+
+
+__all__ = ["list_compare_options", "run_side_by_side_comparison"]
+
+
+####################################################################################################
+# SECTION 36 // AGENT 5.4K: MONTHLY TARGET & RUN-RATE PACE METER (V8.0)
+# STAGE      : Stage 5 - BI & Forensics
+# SOURCE FILE: autonomous_engine/goal_pace_tracker.py
+# DESCRIPTION: Tracks custom revenue targets, max problem rate ceilings, and at-risk cash caps with live daily run-rate pace projections.
+####################################################################################################
+
+"""
+=============================================================================
+DATAX-RAY V8.0: MONTHLY TARGET & RUN-RATE PACE METER ("GOAL TRACKER")
+=============================================================================
+Lets founders & ops managers set custom targets per run/tenant:
+  - Target Sales / Portfolio Volume (monetary datasets ONLY — zero fake $/₹!)
+  - Max Allowed Problem / Failure Rate % (e.g., max 8.0% RTO / cancel / defect)
+  - Max Allowed At-Risk Cash Cap (monetary datasets ONLY)
+Computes live progress %, current daily run-rate (when date axis exists),
+projected landing, gap-to-goal, required daily pace, and clear bilingual
+ON_TRACK / WATCH / ACTION_NEEDED status with atomic JSON persistence.
+=============================================================================
+"""
+
+import json
+import threading
+import time
+from pathlib import Path
+from typing import Any, Dict, List, Optional
+
+import pandas as pd
+
+try:
+    try:
+        from .cashflow_udhaar_engine import _fmt_money_in
+    except (ImportError, ModuleNotFoundError):
+        try:
+            try:
+                from cashflow_udhaar_engine import _fmt_money_in
+            except (ImportError, ModuleNotFoundError):
+                pass
+        except (ImportError, ModuleNotFoundError):
+            pass
+    try:
+        from .proactive_anomaly_radar import _detect_primary_date_series
+    except (ImportError, ModuleNotFoundError):
+        try:
+            try:
+                from proactive_anomaly_radar import _detect_primary_date_series
+            except (ImportError, ModuleNotFoundError):
+                pass
+        except (ImportError, ModuleNotFoundError):
+            pass
+except ImportError:
+    try:
+        from cashflow_udhaar_engine import _fmt_money_in
+    except (ImportError, ModuleNotFoundError):
+        pass
+    try:
+        try:
+            from proactive_anomaly_radar import _detect_primary_date_series
+        except (ImportError, ModuleNotFoundError):
+            pass
+    except ImportError:
+        def _detect_primary_date_series(df):
+            return None, None
+
+
+_GOALS_LOCK = threading.Lock()
+_DEFAULT_GOALS_PATH = Path("runs/state/v8_goal_targets.json")
+
+
+def _load_goals_store(store_path: Optional[Path] = None) -> Dict[str, Any]:
+    p = Path(store_path) if store_path is not None else _DEFAULT_GOALS_PATH
+    with _GOALS_LOCK:
+        if not p.exists():
+            return {}
+        try:
+            data = json.loads(p.read_text(encoding="utf-8"))
+            return data if isinstance(data, dict) else {}
+        except Exception:
+            return {}
+
+
+def save_goal_config(
+    tenant_id: str,
+    run_id: str,
+    *,
+    sales_target: Optional[float] = None,
+    max_problem_rate_pct: Optional[float] = None,
+    max_at_risk_budget: Optional[float] = None,
+    horizon_days: int = 30,
+    store_path: Optional[Path] = None,
+) -> Dict[str, Any]:
+    """Thread-safe atomic persistence for tenant/run goal settings."""
+    p = Path(store_path) if store_path is not None else _DEFAULT_GOALS_PATH
+    key = f"{str(tenant_id or 'default').strip()}::{str(run_id or 'default').strip()}"
+    cfg = {
+        "sales_target": round(float(sales_target), 2) if (sales_target is not None and float(sales_target) > 0) else None,
+        "max_problem_rate_pct": round(max(0.1, min(100.0, float(max_problem_rate_pct))), 2) if max_problem_rate_pct is not None else None,
+        "max_at_risk_budget": round(float(max_at_risk_budget), 2) if (max_at_risk_budget is not None and float(max_at_risk_budget) > 0) else None,
+        "horizon_days": max(7, min(365, int(horizon_days or 30))),
+        "updated_at": time.time(),
+    }
+    with _GOALS_LOCK:
+        store: Dict[str, Any] = {}
+        if p.exists():
+            try:
+                loaded = json.loads(p.read_text(encoding="utf-8"))
+                if isinstance(loaded, dict):
+                    store = loaded
+            except Exception:
+                store = {}
+        store[key] = cfg
+        p.parent.mkdir(parents=True, exist_ok=True)
+        tmp = p.parent / f".{p.name}.tmp"
+        tmp.write_text(json.dumps(store, indent=2), encoding="utf-8")
+        tmp.replace(p)
+    return cfg
+
+
+def evaluate_goal_pace(
+    df: Optional[pd.DataFrame],
+    executive_pulse: Dict[str, Any],
+    *,
+    tenant_id: str = "default",
+    run_id: str = "default",
+    goal_override: Optional[Dict[str, Any]] = None,
+    store_path: Optional[Path] = None,
+) -> Dict[str, Any]:
+    """
+    Computes live Goal & Run-Rate Pace Meter strictly honoring `is_financial`.
+    If no custom goal has been saved yet, synthesizes sensible editable starter
+    benchmarks (+15% revenue growth target, -25% lower problem rate target) so
+    the user sees an instant actionable pace meter immediately!
+    """
+    pulse = executive_pulse or {}
+    is_fin = bool(pulse.get("is_financial", False))
+    sym = str(pulse.get("unit_symbol", "$")) if is_fin else ""
+
+    total_vol = float(pulse.get("total_portfolio_volume", 0.0) or 0.0) if is_fin else 0.0
+    total_drag = float(pulse.get("total_capital_drag", 0.0) or 0.0) if is_fin else 0.0
+    actual_rate = float(pulse.get("overall_adverse_rate_pct", pulse.get("adverse_rate_pct", 0.0)) or 0.0)
+    total_rec = int(pulse.get("total_records", 0) or 0)
+
+    # Derive current period (latest month or span) daily run-rate when dates exist
+    observed_days = 30
+    recent_period_sales = total_vol
+    recent_period_label = "Full Audited Period"
+    has_date_pace = False
+    if df is not None and not df.empty:
+        d_col, dt_s = _detect_primary_date_series(df)
+        if d_col and dt_s is not None and dt_s.notna().sum() >= 20:
+            dt_valid = dt_s.dropna()
+            span_days = max(1, int((dt_valid.max() - dt_valid.min()).days) + 1)
+            has_date_pace = True
+            # Measure latest 30-day window if multi-month dataset, else full span
+            if span_days > 45:
+                cutoff = dt_valid.max() - pd.Timedelta(days=29)
+                m_30 = dt_s >= cutoff
+                observed_days = 30
+                recent_period_label = f"Last 30 Days ({cutoff.strftime('%Y-%m-%d')} → {dt_valid.max().strftime('%Y-%m-%d')})"
+                m_col = pulse.get("monetary_col")
+                if is_fin and m_col and m_col in df.columns:
+                    recent_period_sales = float(pd.to_numeric(df.loc[m_30, m_col], errors="coerce").fillna(0.0).clip(lower=0.0).sum())
+            else:
+                observed_days = span_days
+                recent_period_label = f"{span_days} Days Audited"
+
+    # Load saved config or build smart default target
+    key = f"{str(tenant_id or 'default').strip()}::{str(run_id or 'default').strip()}"
+    saved_cfg = goal_override if goal_override is not None else _load_goals_store(store_path).get(key)
+    is_custom_saved = saved_cfg is not None
+
+    horizon_days = int((saved_cfg or {}).get("horizon_days") or 30)
+    default_sales_tgt = round(max(recent_period_sales, total_vol / max(observed_days / 30.0, 1.0)) * 1.15, 2) if is_fin else None
+    default_rate_cap = round(max(1.0, actual_rate * 0.75), 1)
+    default_drag_cap = round(total_drag * 0.65, 2) if is_fin else None
+
+    sales_target = (saved_cfg or {}).get("sales_target") if is_fin else None
+    if is_fin and not sales_target:
+        sales_target = default_sales_tgt
+    max_rate_cap = (saved_cfg or {}).get("max_problem_rate_pct")
+    if max_rate_cap is None:
+        max_rate_cap = default_rate_cap
+    max_drag_cap = (saved_cfg or {}).get("max_at_risk_budget") if is_fin else None
+    if is_fin and not max_drag_cap:
+        max_drag_cap = default_drag_cap
+
+    gauges: List[Dict[str, Any]] = []
+
+    # 1. Sales / Revenue Pace Gauge (strictly monetary only!)
+    if is_fin and sales_target and sales_target > 0:
+        actual_sales = recent_period_sales if has_date_pace else total_vol
+        daily_pace = actual_sales / max(observed_days, 1)
+        projected_val = daily_pace * horizon_days
+        pct_achieved = min(200.0, (actual_sales / sales_target) * 100.0)
+        gap_val = sales_target - actual_sales
+        req_daily = max(0.0, sales_target / max(horizon_days, 1))
+        extra_daily_needed = max(0.0, (sales_target - projected_val) / max(horizon_days, 1))
+        status_s = "ON_TRACK" if pct_achieved >= 95.0 else ("WATCH" if pct_achieved >= 75.0 else "ACTION_NEEDED")
+        gauges.append({
+            "id": "sales_target",
+            "title_en": f"{horizon_days}-Day Revenue / Sales Target",
+            "title_hi": f"{horizon_days}-दिन बिक्री / रेवेन्यू टारगेट",
+            "status": status_s,
+            "progress_pct": round(min(100.0, pct_achieved), 1),
+            "actual_raw": round(actual_sales, 2),
+            "target_raw": round(sales_target, 2),
+            "actual_fmt": _fmt_money_in(actual_sales, sym),
+            "target_fmt": _fmt_money_in(sales_target, sym),
+            "daily_pace_fmt": f"{_fmt_money_in(daily_pace, sym)}/day",
+            "required_daily_fmt": f"{_fmt_money_in(req_daily, sym)}/day",
+            "insight_en": (
+                f"Target achieved ({pct_achieved:.1f}%) — running at {_fmt_money_in(daily_pace, sym)}/day."
+                if gap_val <= 0 else
+                f"At {_fmt_money_in(daily_pace, sym)}/day, gap to target is {_fmt_money_in(gap_val, sym)} — need +{_fmt_money_in(extra_daily_needed, sym)}/day to hit {_fmt_money_in(sales_target, sym)}."
+            ),
+            "insight_hi": (
+                f"टारगेट पूरा ({pct_achieved:.1f}%) — आपकी रफ़्तार {_fmt_money_in(daily_pace, sym)}/दिन चल रही है।"
+                if gap_val <= 0 else
+                f"{_fmt_money_in(daily_pace, sym)}/दिन के पेस पर {_fmt_money_in(gap_val, sym)} की कमी है — टारगेट के लिए रोज़ +{_fmt_money_in(extra_daily_needed, sym)} अतिरिक्त चाहिए।"
+            ),
+        })
+
+    # 2. Max Problem Rate Guardrail Gauge (Works for ALL monetary & non-monetary datasets!)
+    rate_gap = round(actual_rate - float(max_rate_cap), 2)
+    if rate_gap <= 0:
+        r_status = "ON_TRACK"
+        r_prog = 100.0
+        r_en = f"Healthy! Current problem rate ({actual_rate:.2f}%) is safely below your {max_rate_cap:.1f}% limit."
+        r_hi = f"शानदार! मौजूदा समस्या दर ({actual_rate:.2f}%) आपकी तय सीमा ({max_rate_cap:.1f}%) के अंदर सुरक्षित है।"
+    else:
+        r_status = "WATCH" if rate_gap <= 3.0 else "ACTION_NEEDED"
+        r_prog = round(max(10.0, min(95.0, (float(max_rate_cap) / max(actual_rate, 0.01)) * 100.0)), 1)
+        r_en = f"Above limit by +{rate_gap:.2f} pp ({actual_rate:.2f}% actual vs {max_rate_cap:.1f}% max) — execute Plan A to close gap."
+        r_hi = f"तय सीमा से +{rate_gap:.2f} pp ऊपर ({actual_rate:.2f}% असल बनाम {max_rate_cap:.1f}% सीमा) — Plan A से इसे नीचे लाएँ।"
+
+    gauges.append({
+        "id": "max_problem_rate",
+        "title_en": "Max Allowed Problem Rate Ceiling",
+        "title_hi": "अधिकतम समस्या दर सीमा",
+        "status": r_status,
+        "progress_pct": r_prog,
+        "actual_raw": round(actual_rate, 2),
+        "target_raw": round(float(max_rate_cap), 2),
+        "actual_fmt": f"{actual_rate:.2f}%",
+        "target_fmt": f"<= {float(max_rate_cap):.1f}%",
+        "insight_en": r_en,
+        "insight_hi": r_hi,
+    })
+
+    # 3. Max At-Risk Cash Budget Ceiling (Monetary datasets only!)
+    if is_fin and max_drag_cap and max_drag_cap > 0:
+        d_gap = total_drag - max_drag_cap
+        d_status = "ON_TRACK" if d_gap <= 0 else ("WATCH" if d_gap <= max_drag_cap * 0.25 else "ACTION_NEEDED")
+        d_prog = 100.0 if d_gap <= 0 else round(max(10.0, min(95.0, (max_drag_cap / max(total_drag, 1.0)) * 100.0)), 1)
+        gauges.append({
+            "id": "max_at_risk_budget",
+            "title_en": "At-Risk Cash Exposure Ceiling",
+            "title_hi": "खतरे में पैसे की अधिकतम सीमा",
+            "status": d_status,
+            "progress_pct": d_prog,
+            "actual_raw": round(total_drag, 2),
+            "target_raw": round(max_drag_cap, 2),
+            "actual_fmt": _fmt_money_in(total_drag, sym),
+            "target_fmt": f"<= {_fmt_money_in(max_drag_cap, sym)}",
+            "insight_en": (
+                f"Exposure ({_fmt_money_in(total_drag, sym)}) is within your {_fmt_money_in(max_drag_cap, sym)} safety cap."
+                if d_gap <= 0 else
+                f"Over budget by {_fmt_money_in(d_gap, sym)} — recover top leaks from Call List to get back under {_fmt_money_in(max_drag_cap, sym)}."
+            ),
+            "insight_hi": (
+                f"खतरे की रकम ({_fmt_money_in(total_drag, sym)}) आपकी {_fmt_money_in(max_drag_cap, sym)} सीमा के भीतर है।"
+                if d_gap <= 0 else
+                f"बजट सीमा से {_fmt_money_in(d_gap, sym)} ज़्यादा रिस्क — Call List के टॉप केस रिकवर करें।"
+            ),
+        })
+
+    statuses = [g["status"] for g in gauges]
+    overall = "ACTION_NEEDED" if "ACTION_NEEDED" in statuses else ("WATCH" if "WATCH" in statuses else "ON_TRACK")
+
+    return {
+        "version": "8.0",
+        "is_financial": is_fin,
+        "currency_symbol": sym,
+        "is_custom_saved": is_custom_saved,
+        "overall_status": overall,
+        "recent_period_label": recent_period_label,
+        "observed_days": observed_days,
+        "total_records": total_rec,
+        "active_config": {
+            "sales_target": sales_target,
+            "max_problem_rate_pct": max_rate_cap,
+            "max_at_risk_budget": max_drag_cap,
+            "horizon_days": horizon_days,
+        },
+        "gauges": gauges,
+    }
+
+
+__all__ = ["save_goal_config", "evaluate_goal_pace"]
+
+
+####################################################################################################
+# SECTION 37 // AGENT 5.5: ENTERPRISE BI DELIVERABLES & STAR-SCHEMA DAX SYNTHESIZER
 # STAGE      : Stage 5 - BI & Forensics
 # SOURCE FILE: autonomous_engine/stage5_bi_synthesizer.py
 # DESCRIPTION: Exports star-schema dimension CSVs, fact parquet, DAX measure guide, and executive forensic dossier.
@@ -17409,6 +18905,38 @@ System Reliability Rate % =
             )
         except Exception as rad_err:
             print(f"[-] Proactive Anomaly Radar warning: {rad_err}")
+
+        # V8.0 Udhaar / Receivables & Cashflow Recovery Radar (Sandboxed)
+        try:
+            try:
+                try:
+                    from .cashflow_udhaar_engine import run_cashflow_udhaar_radar
+                except (ImportError, ModuleNotFoundError):
+                    try:
+                        try:
+                            from cashflow_udhaar_engine import run_cashflow_udhaar_radar
+                        except (ImportError, ModuleNotFoundError):
+                            pass
+                    except (ImportError, ModuleNotFoundError):
+                        pass
+            except ImportError:
+                try:
+                    from cashflow_udhaar_engine import run_cashflow_udhaar_radar
+                except (ImportError, ModuleNotFoundError):
+                    pass
+            cf_report = run_cashflow_udhaar_radar(
+                df_fact,
+                output_dir=out,
+                canonical_target=canon,
+                currency_symbol=unit_symbol,
+                is_financial=bool(is_financial),
+            )
+            print(
+                f"[+] V8.0 Cashflow/Udhaar Radar generated: applicable={cf_report.get('is_applicable')}, "
+                f"parties={len(cf_report.get('top_overdue_parties', []))} in {cf_report.get('runtime_ms', 0)}ms."
+            )
+        except Exception as cf_err:
+            print(f"[-] Cashflow/Udhaar Radar warning: {cf_err}")
     except Exception as bpe:
         print(f"[-] Business action exporter warning: {bpe}")
 
@@ -17423,7 +18951,7 @@ if False and __name__ == "__main__":  # Section CLI preserved for reference
 
 
 ####################################################################################################
-# SECTION 34 // AGENT 6.1: POWER BI / FABRIC TMDL SEMANTIC MODEL & AUTO-VIZ SYNTHESIZER
+# SECTION 38 // AGENT 6.1: POWER BI / FABRIC TMDL SEMANTIC MODEL & AUTO-VIZ SYNTHESIZER
 # STAGE      : Stage 6 - Semantic Model & Visuals
 # SOURCE FILE: autonomous_engine/stage6_semantic_viz_synthesizer.py
 # DESCRIPTION: Generates Power BI TMDL folder, universal semantic metrics manifest, Vega-Lite specs, HTML dashboard, and certification gate.
@@ -18745,7 +20273,7 @@ if False and __name__ == "__main__":  # Section CLI preserved for reference
 
 
 ####################################################################################################
-# SECTION 35 // AGENT 6.2: GROUNDED CONVERSATIONAL BUSINESS Q&A ENGINE
+# SECTION 39 // AGENT 6.2: GROUNDED CONVERSATIONAL BUSINESS Q&A ENGINE
 # STAGE      : Stage 6 - Semantic Model & Visuals
 # SOURCE FILE: autonomous_engine/conversational_qa_engine.py
 # DESCRIPTION: Executes read-only DuckDB SQL queries over physical Parquet fact tables with English/Hinglish responses.
@@ -21242,7 +22770,7 @@ Respond with ONLY JSON."""
 
 
 ####################################################################################################
-# SECTION 36 // AGENT 7: AUTONOMOUS BESPOKE EXECUTIVE DASHBOARD ARCHITECT
+# SECTION 40 // AGENT 7: AUTONOMOUS BESPOKE EXECUTIVE DASHBOARD ARCHITECT
 # STAGE      : Stage 7 - Bespoke Dashboard Architecture
 # SOURCE FILE: autonomous_engine/stage7_bespoke_dashboard_architect.py
 # DESCRIPTION: Judges domain ontology, selects executive design archetype, compiles zero-drift micro-cube and renders zero-CDN bespoke interactive HTML dashboard.
@@ -24996,7 +26524,7 @@ if False and __name__ == "__main__":  # Section CLI preserved for reference
 
 
 ####################################################################################################
-# SECTION 37 // AUDIT AGENT 1: DETERMINISTIC ANTI-HALLUCINATION TRUTH GUARD
+# SECTION 41 // AUDIT AGENT 1: DETERMINISTIC ANTI-HALLUCINATION TRUTH GUARD
 # STAGE      : Governance & Verification
 # SOURCE FILE: autonomous_engine/anti_hallucination_guard.py
 # DESCRIPTION: Executes physical DuckDB SQL reflection on fact Parquet to verify 100.0% truth-grounding of LLM claims.
@@ -26090,6 +27618,32 @@ def _run_anti_hallucination_audit_body(
         except Exception as vb_err:
             physics_violations.append(f"Voice Brief Audit Error: {vb_err}")
 
+    # -------------------------------------------------------------------------
+    # 14. V8.0 Udhaar / Cashflow Recovery Physical Truth Audit (Check 14)
+    # -------------------------------------------------------------------------
+    cf_file = out_path / "cashflow_udhaar_report.json"
+    if cf_file.exists():
+        try:
+            cf_j = json.loads(cf_file.read_text(encoding="utf-8"))
+            cf_rows = int(cf_j.get("audited_fact_records", -1))
+            if cf_rows >= 0 and cf_rows != total_records:
+                physics_violations.append(
+                    f"Cashflow Udhaar Row Drift: audited_fact_records={cf_rows:,} != physical Parquet rows={total_records:,}!"
+                )
+            cf_is_fin = bool(cf_j.get("is_financial", False))
+            if not cf_is_fin and bool(cf_j.get("is_applicable", False)):
+                physics_violations.append("Cashflow Udhaar Fake Currency Violation: Non-monetary dataset marked applicable!")
+            b_sum = sum(int(b.get("count", 0)) for b in cf_j.get("aging_buckets", []))
+            if b_sum > total_records:
+                physics_violations.append(
+                    f"Cashflow Udhaar Aging Sum Breach: aging bucket count sum={b_sum:,} > total_records={total_records:,}!"
+                )
+            for b in cf_j.get("aging_buckets", []):
+                if not math.isfinite(float(b.get("amount", 0.0))):
+                    physics_violations.append(f"Cashflow Udhaar Non-Finite Bucket Amount in '{b.get('id')}'!")
+        except Exception as cf_err:
+            physics_violations.append(f"Cashflow Udhaar Audit Error: {cf_err}")
+
     # DuckDB connection is deterministically closed in outer run_anti_hallucination_audit() finally block.
 
     # Compute Hallucination Score
@@ -26140,7 +27694,7 @@ if False and __name__ == "__main__":  # Section CLI preserved for reference
 
 
 ####################################################################################################
-# SECTION 38 // AUDIT AGENT 2: CONTINUOUS MULTI-DATASET REGRESSION ENGINE
+# SECTION 42 // AUDIT AGENT 2: CONTINUOUS MULTI-DATASET REGRESSION ENGINE
 # STAGE      : Governance & Verification
 # SOURCE FILE: autonomous_engine/loop_fix_engine.py
 # DESCRIPTION: Continuously verifies mathematical invariants (0 drift, 0 duplicates) across historical benchmarks.
@@ -26358,7 +27912,7 @@ if False and __name__ == "__main__":  # Section CLI preserved for reference
 
 
 ####################################################################################################
-# SECTION 39 // AGENT 0: MASTER AUTONOMOUS PIPELINE ORCHESTRATOR
+# SECTION 43 // AGENT 0: MASTER AUTONOMOUS PIPELINE ORCHESTRATOR
 # STAGE      : Stage 0 - Master Orchestration
 # SOURCE FILE: autonomous_engine/master_orchestrator.py
 # DESCRIPTION: Coordinates all 6 stages of the autonomous enterprise pipeline from raw ingestion to Fabric TMDL.
@@ -27137,7 +28691,7 @@ if False and __name__ == "__main__":  # Section CLI preserved for reference
 
 
 ####################################################################################################
-# SECTION 40 // AGENT 9: ENTERPRISE STATISTICAL & INVARIANT TEST SUITE
+# SECTION 44 // AGENT 9: ENTERPRISE STATISTICAL & INVARIANT TEST SUITE
 # STAGE      : Verification & Testing Gate
 # SOURCE FILE: autonomous_engine/test_engine_statistics.py
 # DESCRIPTION: Automated unit tests validating Wilson CIs, z-tests, target scaling, and domain invariant assertions.

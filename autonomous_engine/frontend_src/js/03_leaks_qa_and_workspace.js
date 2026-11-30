@@ -76,7 +76,7 @@
 
     function humanizeBusinessText(raw, lang = 'en') {
       if (raw === null || raw === undefined) return '';
-      let s = String(raw).replace(/\)\)+/g, ')');
+      let s = String(raw);
       // Convert legacy Benford/MAD technical messages into plain shopkeeper combo-basket insight
       if (/benford|बेनफोर्ड|ANOMALOUS_DEVIATION|MAD\s*0\.\d+/i.test(s)) {
         if (/^MAD\s*0\.\d+/i.test(s.trim())) {
@@ -279,7 +279,7 @@
       if (verdictEl) {
         verdictEl.textContent = lang === 'hi'
           ? `हमने आपका पूरा डेटा चेक किया — ${allLeaks.length} असली समस्याएँ मिलीं। जो ${healthy.length} चीज़ें सही चल रही हैं, उन्हें नीचे छुपा दिया गया है।`
-          : `${allLeaks.length} ${tUi('problemsFound', 'Problems Found')} · ${healthy.length} ${tUi('workingFine', 'Working Fine')}`;
+          : `We audited your entire dataset — ${allLeaks.length} real bottlenecks surfaced; ${healthy.length} healthy checks are tucked below so your team focuses on what matters.`;
       }
       if (badgeEl) {
         badgeEl.textContent = lang === 'hi'
@@ -843,13 +843,22 @@
         : (appState.translatedSummaries[cacheKey] || appState.englishSummaryMd);
       document.getElementById('briefReaderBox').innerHTML = renderMarkdownHtml(md);
       if (typeof populateCategoryDropdowns === 'function') populateCategoryDropdowns();
+      renderGrowthInventoryPanel((appState.executivePulse && appState.executivePulse.growth_inventory) || null, lang);
       if (typeof renderCategoryIntelligencePanel === 'function') {
         renderCategoryIntelligencePanel((appState.executivePulse && appState.executivePulse.category_intelligence) || null, lang);
+      }
+      if (typeof renderV10UniversalStrategist === 'function') {
+        renderV10UniversalStrategist(appState.executivePulse || null, lang);
+      }
+      if (typeof renderV12ProfitLossMind === 'function') {
+        renderV12ProfitLossMind(appState.executivePulse || null, lang);
       }
       if (typeof renderV7VoiceRadarAndImpact === 'function') {
         renderV7VoiceRadarAndImpact(lang);
       }
-      renderGrowthInventoryPanel((appState.executivePulse && appState.executivePulse.growth_inventory) || null, lang);
+      if (typeof localizeV8UiPanels === 'function') {
+        localizeV8UiPanels(lang);
+      }
       renderOmniLeakPanel((appState.executivePulse && appState.executivePulse.omni_leak_report) || appState.omniLeakReport || null);
       recalculateSimulator();
       renderRankedLeaksPanel();
@@ -1291,8 +1300,12 @@
             if (v === null || v === undefined) return '—';
             if (typeof v === 'number' && Number.isFinite(v)) {
               const cl = String(c).toLowerCase();
-              if (cl.includes('pct') || cl.includes('rate')) return `${v.toFixed(2)}%`;
-              if (sym && (cl.includes('drag') || cl.includes('margin') || cl.includes('profit') || cl.includes('discount') || cl.includes('aov') || cl.includes('volume') || cl.includes('amount') || cl.includes('revenue') || cl.includes('loss'))) {
+              if (cl.includes('pct') || cl.includes('rate') || cl.includes('ratio')) return `${v.toFixed(2)}%`;
+              const isDiscountRatio = cl.includes('discount') && !cl.includes('amount') && !cl.includes('inr') && !cl.includes('usd') && !cl.includes('value') && !cl.includes('total_discount') && (cl.includes('avg') || cl.includes('min') || cl.includes('max') || cl.includes('mean') || (v >= 0 && v <= 1));
+              if (isDiscountRatio) {
+                return `${(v <= 1.0 && v >= 0 ? v * 100 : v).toFixed(2)}%`;
+              }
+              if (sym && (cl.includes('drag') || cl.includes('margin') || cl.includes('profit') || cl.includes('sales') || cl.includes('discount') || cl.includes('aov') || cl.includes('volume') || cl.includes('amount') || cl.includes('revenue') || cl.includes('loss'))) {
                 return formatCurrencyValue(v, sym);
               }
               return Number.isInteger(v) ? v.toLocaleString(numLoc) : v.toLocaleString(numLoc, { maximumFractionDigits: 2 });
@@ -1534,10 +1547,13 @@
       multiFilesPending = files;
       const region = document.getElementById('regionSelect').value || 'US';
       const fd = new FormData();
-      files.forEach(f => fd.append('files', f));
+      files.forEach(f => {
+        const uploadName = f._relUploadName || f.webkitRelativePath || f.name;
+        fd.append('files', f, uploadName);
+      });
       fd.append('region_profile', region);
 
-      showToast(`Linking ${files.length} spreadsheets...`, 'info');
+      showToast(`Scanning & linking ${files.length} files (Parquet / Excel / CSV)...`, 'info');
       try {
         const res = await apiFetch('/api/v1/preview-multi-intent', { method: 'POST', body: fd });
         if (!res.ok) {
@@ -1621,6 +1637,9 @@
           });
         }
 
+        if (typeof closeOnboardingPanel === 'function') {
+          closeOnboardingPanel();
+        }
         document.getElementById('starSchemaModal').classList.remove('hidden');
       } catch (e) {
         showToast(`Could not link sheets: ${e.message}`, 'error');
@@ -1756,21 +1775,29 @@
       const targetOverride = starTgt ? (starTgt.value || '') : '';
       const costOverride = starCost ? (starCost.value || '') : '';
       closeStarSchemaModal();
+      if (typeof closeOnboardingPanel === 'function') {
+        closeOnboardingPanel();
+      }
 
       const tenant = document.getElementById('tenantInput').value.trim() || 'founder_workspace';
       const region = document.getElementById('regionSelect').value || 'US';
+      const bizCat = (document.getElementById('uploadCategorySelect') && document.getElementById('uploadCategorySelect').value) || 'auto';
 
       const progSec = document.getElementById('jobProgressSection');
       progSec.classList.remove('hidden');
-      document.getElementById('progressStageName').textContent = 'Combining linked sheets & finding leaks...';
+      document.getElementById('progressStageName').textContent = 'Combining linked sheets & Parquet partitions...';
       document.getElementById('progressBarFill').style.width = '15%';
       document.getElementById('progressPctLabel').textContent = '15%';
 
       const fd = new FormData();
-      multiFilesPending.forEach(f => fd.append('files', f));
+      multiFilesPending.forEach(f => {
+        const uploadName = f._relUploadName || f.webkitRelativePath || f.name;
+        fd.append('files', f, uploadName);
+      });
       fd.append('tenant_id', tenant);
       fd.append('region_profile', region);
       fd.append('mode', 'ai');
+      if (bizCat) fd.append('business_category', bizCat);
       if (targetOverride) fd.append('target_override', targetOverride);
       if (costOverride) fd.append('cost_override', costOverride);
 

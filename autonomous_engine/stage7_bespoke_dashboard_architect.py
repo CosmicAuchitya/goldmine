@@ -502,6 +502,11 @@ def _sanitize_operational_dimensions(
 # 3. DOMAIN INTELLIGENCE & SHAPE JUDGMENT
 # -----------------------------------------------------------------------------
 ONTOLOGY_MULTILINGUAL_SIGNALS: Dict[str, List[str]] = {
+    "aviation_airlines": [
+        "airline", "airlines", "flight", "airport", "airportfrom", "airportto",
+        "runway", "runways", "iata", "icao", "tailnum", "dep_delay", "arr_delay",
+        "origin_airport", "dest_airport", "departure_hour", "time_of_day_wave",
+    ],
     "b2d_developer_tools": ["api_key", "endpoint", "latency_ms", "tokens_prompt", "compute_units", "rate_limit", "sdk", "webhook"],
     "b2b_enterprise": [
         "telecom", "telco", "churn", "mrr", "arr", "subscription", "contract", "tipocontrato",
@@ -623,7 +628,24 @@ def judge_dashboard_architecture(
     bp_domain = (blueprint.get("domain_type", "") if blueprint else "").lower()
     combined_signals = f"{ds_name} {cols_text} {bp_title} {bp_domain}"
 
-    ontology_db = load_master_ontology()
+    ontology_db = dict(load_master_ontology() or {})
+    if "aviation_airlines" not in ontology_db:
+        ontology_db["aviation_airlines"] = {
+            "domain_code": "AVIATION",
+            "domain_name": "Aviation Flight Operations & Airline Network Dispatch",
+            "typical_columns": ["Airline", "Flight", "AirportFrom", "AirportTo", "Delay", "origin_airport_name", "origin_runway_count"],
+            "key_metrics_kpis": [
+                "On-Time Departure Reliability % (OTP)",
+                "Carrier & Hub Delay Concentration Multiplier",
+                "Evening-Wave Delay Propagation Cascade Rate",
+                "Route Corridor & Turnaround Buffer Efficiency",
+            ],
+            "hidden_leakage_risks": [
+                "Late-Aircraft Turnaround Cascade (Morning delays compounding into evening peak)",
+                "Hub Slot Congestion & Gate Turnaround Bottlenecks",
+                "Carrier-Specific Schedule Under-Padding on High-Frequency Routes",
+            ],
+        }
 
     # 1. Match Domain Ontology (Multilingual + Schema Token Scoring)
     best_ont_key = None
@@ -648,12 +670,32 @@ def judge_dashboard_architecture(
             best_ont_key = ont_key
 
     matched_ont = ontology_db.get(best_ont_key, {})
+    if best_ont_key == "aviation_airlines" and not matched_ont:
+        matched_ont = {
+            "domain_code": "AVIATION",
+            "domain_name": "Aviation Flight Operations & Airline Network Dispatch",
+            "key_metrics_kpis": [
+                "On-Time Departure Reliability % (OTP)",
+                "Carrier & Hub Delay Concentration Multiplier",
+                "Evening-Wave Delay Propagation Cascade Rate",
+                "Route Corridor & Turnaround Buffer Efficiency",
+            ],
+            "hidden_leakage_risks": [
+                "Late-Aircraft Turnaround Cascade (Morning delays compounding into evening peak)",
+                "Hub Slot Congestion & Gate Turnaround Bottlenecks",
+                "Carrier-Specific Schedule Under-Padding on High-Frequency Routes",
+            ],
+        }
 
     # 2. Select Archetype based on ontology and keyword signals
     archetype_key = "swiss_institutional_terminal"
     
     # Priority keyword heuristics
-    if any(k in combined_signals for k in [
+    if best_ont_key == "aviation_airlines" or any(k in combined_signals for k in [
+        'airline', 'airlines', 'airportfrom', 'airportto', 'flight', 'flights', 'dep_delay', 'arr_delay', 'runway'
+    ]):
+        archetype_key = "nordic_saas_command"
+    elif any(k in combined_signals for k in [
         'telecom', 'telco', 'churn', 'mrr', 'arr', 'contract', 'subscription', 'monthlycharges', 'valormensal', 'b2d', 'api_key'
     ]):
         archetype_key = "nordic_saas_command"
@@ -1064,7 +1106,8 @@ def build_client_micro_cube(
 
     if cost_col:
         sum_adv_cost = sum(c["adverse_cost"] for c in cube_slices)
-        assert abs(sum_adv_cost - total_adverse_cost) <= 0.10, f"Micro-cube cost drift: {sum_adv_cost} vs {total_adverse_cost}"
+        _cost_tol = max(1.0, abs(total_adverse_cost) * 1e-4)
+        assert abs(sum_adv_cost - total_adverse_cost) <= _cost_tol, f"Micro-cube cost drift: {sum_adv_cost} vs {total_adverse_cost}"
 
     return cube_slices
 

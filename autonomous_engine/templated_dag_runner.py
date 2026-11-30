@@ -363,13 +363,20 @@ def execute_templated_pipeline(
     target_metric = blueprint.get("target_metric", "")
     primary_id_col = blueprint.get("primary_id_column", "id")
 
-    # Auto-unpack multi-tab Excel workbooks if present and exclude the unpacked container .xlsx
+    # Auto-consolidate partitioned Parquet shards + unpack multi-tab Excel workbooks
     unpacked_xlsx = set()
     try:
         try:
-            from .stage1_topology_profiler import unpack_multisheet_excel_workbooks
+            from .stage1_topology_profiler import (
+                consolidate_partitioned_parquet_shards,
+                unpack_multisheet_excel_workbooks,
+            )
         except ImportError:
-            from stage1_topology_profiler import unpack_multisheet_excel_workbooks
+            from stage1_topology_profiler import (
+                consolidate_partitioned_parquet_shards,
+                unpack_multisheet_excel_workbooks,
+            )
+        consolidate_partitioned_parquet_shards(raw_path)
         unpacked_xlsx = unpack_multisheet_excel_workbooks(raw_path)
     except Exception:
         unpacked_xlsx = set()
@@ -378,12 +385,15 @@ def execute_templated_pipeline(
         if f.suffix.lower() in ('.xlsx', '.xls') and any(raw_path.glob(f"{f.stem}__*.csv")):
             unpacked_xlsx.add(f.resolve())
 
-    # Ingest tables
+    # Ingest tables (recursive so nested Parquet/Excel folders work; exclude docs/dictionaries)
+    _doc_skip_kw = ('dictionary', 'datadictionary', 'codebook', 'metadata', 'data_description', 'field_description', 'readme')
     raw_files = {
-        f.stem: f for f in raw_path.iterdir()
-        if f.suffix.lower() in ['.csv', '.parquet', '.xlsx', '.xls']
+        f.stem: f for f in raw_path.rglob("*")
+        if f.is_file()
+        and f.suffix.lower() in ['.csv', '.parquet', '.xlsx', '.xls', '.pdf']
         and f.resolve() not in unpacked_xlsx
-        and not f.name.startswith('~')
+        and not f.name.startswith(('~', '.'))
+        and not any(dk in f.stem.lower() for dk in _doc_skip_kw)
     }
     print(f"[*] Discovered {len(raw_files)} raw data entities in: {raw_path.name}")
 
@@ -444,12 +454,18 @@ def execute_templated_pipeline(
     else:
         df_fact[primary_id_col] = df_fact[primary_id_col].astype(str).str.strip().str.upper()
 
-    # Process and Join Dimension Tables
+    # Process and Join Dimension Tables (Layer 2: Multi-Hop Snowflake Graph + Post-Join Coverage Gate)
     dimension_exports = {}
-    for tbl_stem, file_path in raw_files.items():
-        if tbl_stem == fact_table_name:
-            continue
+    join_audit_records = []
+    # Sort so bridge dimensions (e.g. airports, customers, products) merge BEFORE leaf dimensions (e.g. runways)
+    _dim_items = [
+        (tbl_stem, fp) for tbl_stem, fp in raw_files.items()
+        if tbl_stem != fact_table_name
+    ]
+    _dim_items.sort(key=lambda kv: (1 if any(leaf in kv[0].lower() for leaf in ("runway", "detail", "item", "line", "event", "log")) else 0, kv[0].lower()))
+    _temp_bridge_cols: list = []
 
+    for tbl_stem, file_path in _dim_items:
         # Skip ML holdout/test partitions and submission templates
         if tbl_stem.lower() in ['test', 'holdout', 'submission', 'sample_submission']:
             print(f"    [*] Notice: Skipping ML evaluation split / competition artifact '{tbl_stem}' from dimension joins.")
@@ -464,33 +480,89 @@ def execute_templated_pipeline(
             # Deduplicate dimension on match_col
             df_dim_clean = df_dim.dropna(subset=[match_col]).drop_duplicates(subset=[match_col]).copy()
             df_dim_clean[match_col] = df_dim_clean[match_col].astype(str).str.strip().str.upper()
-            
-            # Select key informative attributes (name, type, elevation_ft, latitude_deg, longitude_deg)
-            informative_cols = [c for c in df_dim_clean.columns if c in ['name', 'type', 'elevation_ft', 'iso_country', 'municipality']]
+            df_fact["AirportFrom"] = df_fact["AirportFrom"].astype(str).str.strip().str.upper()
+            df_fact["AirportTo"] = df_fact["AirportTo"].astype(str).str.strip().str.upper()
+
+            # Select informative attributes PLUS retain `ident` temporarily as a 2-hop bridge for leaf tables like `runways`
+            informative_cols = [c for c in df_dim_clean.columns if c in ['name', 'type', 'elevation_ft', 'iso_country', 'municipality', 'ident']]
             if not informative_cols:
                 informative_cols = [c for c in df_dim_clean.columns if c != match_col][:5]
-                
+
             # Origin airport merge
-            df_orig = df_dim_clean[[match_col] + informative_cols].rename(
-                columns={c: f"origin_airport_{c}" for c in informative_cols}
+            df_orig = df_dim_clean[[match_col] + [c for c in informative_cols if c != match_col]].rename(
+                columns={c: f"origin_airport_{c}" for c in informative_cols if c != match_col}
             )
             df_fact = pd.merge(df_fact, df_orig, left_on="AirportFrom", right_on=match_col, how="left")
             if match_col in df_fact.columns:
                 df_fact = df_fact.drop(columns=[match_col])
-                
+
             # Destination airport merge
-            df_dest = df_dim_clean[[match_col] + informative_cols].rename(
-                columns={c: f"dest_airport_{c}" for c in informative_cols}
+            df_dest = df_dim_clean[[match_col] + [c for c in informative_cols if c != match_col]].rename(
+                columns={c: f"dest_airport_{c}" for c in informative_cols if c != match_col}
             )
             df_fact = pd.merge(df_fact, df_dest, left_on="AirportTo", right_on=match_col, how="left")
             if match_col in df_fact.columns:
                 df_fact = df_fact.drop(columns=[match_col])
 
-            print(f"    [+] Successfully role-merged '{tbl_stem}' on Origin & Destination (Fact count: {len(df_fact):,})")
+            for bc in ("origin_airport_ident", "dest_airport_ident"):
+                if bc in df_fact.columns:
+                    _temp_bridge_cols.append(bc)
+
+            orig_match_pct = round(float(df_fact["origin_airport_name"].notna().mean() * 100.0), 2) if "origin_airport_name" in df_fact.columns else 100.0
+            join_audit_records.append({
+                "table": tbl_stem,
+                "join_type": "ROLE_PLAYING_STAR_JOIN",
+                "join_key": f"AirportFrom/AirportTo -> {match_col}",
+                "match_rate_pct": orig_match_pct,
+                "status": "VERIFIED",
+                "columns_added": [f"origin_airport_{c}" for c in informative_cols if c not in (match_col, "ident")] + [f"dest_airport_{c}" for c in informative_cols if c not in (match_col, "ident")],
+            })
+            print(f"    [+] Successfully role-merged '{tbl_stem}' on Origin & Destination ({orig_match_pct:.1f}% match, Fact count: {len(df_fact):,})")
             dim_csv_name = f"bi_dim_{tbl_stem}.csv"
             df_dim_clean.to_csv(out_path / dim_csv_name, index=False)
             dimension_exports[dim_csv_name] = len(df_dim_clean)
             continue
+
+        # 1B. 2-Hop Snowflake Bridge Join (e.g. Airlines -> origin_airport_ident -> runways.airport_ident)
+        if "origin_airport_ident" in df_fact.columns and "airport_ident" in df_dim.columns:
+            _rw = df_dim.dropna(subset=["airport_ident"]).copy()
+            _rw["_bridge_ident"] = _rw["airport_ident"].astype(str).str.strip().str.upper()
+            _agg_cols = {"_bridge_ident": "size"}
+            _rw_summary = pd.DataFrame({"_bridge_ident": _rw["_bridge_ident"].unique()})
+            _grp = _rw.groupby("_bridge_ident", as_index=False)
+            _rw_agg = _grp.size().rename(columns={"size": "runway_count"})
+            if "length_ft" in _rw.columns:
+                _rw["length_ft"] = pd.to_numeric(_rw["length_ft"], errors="coerce")
+                _rw_len = _rw.groupby("_bridge_ident", as_index=False)["length_ft"].max().rename(columns={"length_ft": "max_runway_length_ft"})
+                _rw_agg = _rw_agg.merge(_rw_len, on="_bridge_ident", how="left")
+            if "lighted" in _rw.columns:
+                _rw["lighted"] = pd.to_numeric(_rw["lighted"], errors="coerce")
+                _rw_lgt = _rw.groupby("_bridge_ident", as_index=False)["lighted"].mean().rename(columns={"lighted": "pct_lighted_runways"})
+                _rw_agg = _rw_agg.merge(_rw_lgt, on="_bridge_ident", how="left")
+            _fact_bridge = df_fact["origin_airport_ident"].astype(str).str.strip().str.upper()
+            _match_rate = float(_fact_bridge.isin(set(_rw_agg["_bridge_ident"])).mean())
+            if _match_rate >= 0.25:
+                _orig_rw = _rw_agg.rename(columns={
+                    "runway_count": "origin_runway_count",
+                    "max_runway_length_ft": "origin_max_runway_length_ft",
+                    "pct_lighted_runways": "origin_pct_lighted_runways",
+                })
+                df_fact["_tmp_orig_ident"] = _fact_bridge
+                df_fact = pd.merge(df_fact, _orig_rw, left_on="_tmp_orig_ident", right_on="_bridge_ident", how="left").drop(columns=["_tmp_orig_ident", "_bridge_ident"], errors="ignore")
+                _added_rw_cols = [c for c in ("origin_runway_count", "origin_max_runway_length_ft", "origin_pct_lighted_runways") if c in df_fact.columns]
+                join_audit_records.append({
+                    "table": tbl_stem,
+                    "join_type": "TWO_HOP_SNOWFLAKE_AGGREGATED",
+                    "join_key": "origin_airport_ident -> airport_ident (1:N pre-aggregated)",
+                    "match_rate_pct": round(_match_rate * 100.0, 2),
+                    "status": "VERIFIED",
+                    "columns_added": _added_rw_cols,
+                })
+                print(f"    [+] 2-Hop Snowflake Bridge merged '{tbl_stem}' via origin_airport_ident ({_match_rate*100:.1f}% match, pre-aggregated 1:1, Fact count: {len(df_fact):,})")
+                dim_csv_name = f"bi_dim_{tbl_stem}.csv"
+                df_dim.to_csv(out_path / dim_csv_name, index=False)
+                dimension_exports[dim_csv_name] = len(df_dim)
+                continue
 
         # 2. Check for candidate direct, primary-key (1:1 order enrichment), or case-insensitive join keys
         # First normalize case-mismatched matching column names on df_dim so merge never KeyErrors
@@ -505,8 +577,20 @@ def execute_templated_pipeline(
 
         common_keys = [c for c in df_fact.columns if c in df_dim.columns and c != primary_id_col]
         # Allow 1:1 / 1:N fact-grain enrichment on primary_id_col (e.g., Orders + Shiprocket_RTO on order_id!)
+        # Layer 2 Semantic Join Guard: NEVER blindly join on bare generic surrogate PK 'id' across distinct entities
+        # unless >= 50% of fact rows actually match! (Prevents Airlines.id == runways.id garbage joins!)
         if primary_id_col in df_dim.columns and primary_id_col in df_fact.columns:
-            common_keys = [primary_id_col] + common_keys
+            _is_generic_bare_id = primary_id_col.lower().strip() in ("id", "row_id", "index", "sno", "sr_no", "uid")
+            if _is_generic_bare_id:
+                _f_keys = set(df_fact[primary_id_col].dropna().astype(str).str.strip().str.upper().head(50000))
+                _d_keys = set(df_dim[primary_id_col].dropna().astype(str).str.strip().str.upper())
+                _pk_match_ratio = len(_f_keys & _d_keys) / float(max(len(_f_keys), 1))
+                if _pk_match_ratio >= 0.50:
+                    common_keys = [primary_id_col] + common_keys
+                else:
+                    print(f"    [!] Layer 2 Join Guard: Blocked bare '{primary_id_col} == {primary_id_col}' collision on '{tbl_stem}' (overlap {_pk_match_ratio*100:.1f}% < 50% threshold).")
+            else:
+                common_keys = [primary_id_col] + common_keys
 
         # Exclude continuous monetary/price/metric columns from join keys when genuine entity/ID keys exist
         if len(common_keys) > 1:
@@ -692,12 +776,41 @@ def execute_templated_pipeline(
             else:
                 df_dim_merge = df_dim_clean
 
+            # Layer 2 Post-Join Coverage Gate: Reject sparse/garbage joins (<20% match on fact rows)
+            _dim_key_set = set(df_dim_merge[join_key].dropna().unique())
+            _fact_match_rate = float(df_fact[join_key].isin(_dim_key_set).mean()) if len(df_fact) > 0 else 0.0
+            if _fact_match_rate < 0.20:
+                print(f"    [!] Layer 2 Join Coverage Gate: QUARANTINED '{tbl_stem}' on '{join_key}' (only {_fact_match_rate*100:.1f}% fact match < 20% minimum). Exporting standalone.")
+                join_audit_records.append({
+                    "table": tbl_stem,
+                    "join_type": "DIRECT_LEFT_JOIN",
+                    "join_key": join_key,
+                    "match_rate_pct": round(_fact_match_rate * 100.0, 2),
+                    "status": "QUARANTINED_LOW_COVERAGE",
+                    "columns_added": [],
+                })
+                if orig_case_map:
+                    df_fact[join_key] = df_fact[join_key].map(lambda x: orig_case_map.get(str(x), x))
+                dim_csv_name = f"bi_dim_{tbl_stem}.csv"
+                df_dim_clean.to_csv(out_path / dim_csv_name, index=False)
+                dimension_exports[dim_csv_name] = len(df_dim_clean)
+                continue
+
+            _added_cols = [c for c in df_dim_merge.columns if c != join_key]
             df_fact = pd.merge(df_fact, df_dim_merge, on=join_key, how="left")
             if orig_case_map:
                 df_fact[join_key] = df_fact[join_key].map(lambda x: orig_case_map.get(str(x), x))
                 df_dim_clean = df_dim_clean.copy()
                 df_dim_clean[join_key] = df_dim_clean[join_key].map(lambda x: orig_case_map.get(str(x), x))
-            print(f"    [+] Successfully merged '{tbl_stem}' on '{join_key}' (Fact count: {len(df_fact):,})")
+            join_audit_records.append({
+                "table": tbl_stem,
+                "join_type": "DIRECT_LEFT_JOIN",
+                "join_key": join_key,
+                "match_rate_pct": round(_fact_match_rate * 100.0, 2),
+                "status": "VERIFIED",
+                "columns_added": _added_cols,
+            })
+            print(f"    [+] Successfully merged '{tbl_stem}' on '{join_key}' ({_fact_match_rate*100:.1f}% match, Fact count: {len(df_fact):,})")
 
             # Save clean dimension CSV
             dim_csv_name = f"bi_dim_{tbl_stem}.csv"
@@ -705,10 +818,34 @@ def execute_templated_pipeline(
             dimension_exports[dim_csv_name] = len(df_dim_clean)
         else:
             # Standalone dimension/lookup table (e.g. runways, data dictionary)
+            join_audit_records.append({
+                "table": tbl_stem,
+                "join_type": "STANDALONE_UNJOINED",
+                "join_key": None,
+                "match_rate_pct": 0.0,
+                "status": "STANDALONE",
+                "columns_added": [],
+            })
             dim_csv_name = f"bi_dim_{tbl_stem}.csv"
             df_dim.to_csv(out_path / dim_csv_name, index=False)
             dimension_exports[dim_csv_name] = len(df_dim)
             print(f"    [+] Exported standalone dimension '{dim_csv_name}' ({len(df_dim):,} records)")
+
+    # Drop temporary internal 2-hop bridge columns so they don't pollute downstream analytics
+    for _tbc in _temp_bridge_cols:
+        if _tbc in df_fact.columns:
+            df_fact = df_fact.drop(columns=[_tbc])
+
+    # Persist Layer 2 Join Audit Report for Canonical Evidence Graph & Guard Check 16
+    try:
+        with open(out_path / "join_audit_report.json", "w", encoding="utf-8") as _jf:
+            json.dump({
+                "fact_table": fact_table_name,
+                "fact_rows": int(len(df_fact)),
+                "joins": join_audit_records,
+            }, _jf, indent=2)
+    except Exception:
+        pass
 
     # Compute Forensic Metrics
     print("[*] Computing vectorized forensic enrichments...")

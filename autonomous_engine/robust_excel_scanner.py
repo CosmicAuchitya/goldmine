@@ -104,7 +104,7 @@ def strip_accounting_summary_rows(df: pd.DataFrame) -> pd.DataFrame:
     Detects and removes summary/aggregate footer rows (Total, Grand Total, Closing Balance)
     common in Tally, Marg, SAP, and Indian accounting exports to avoid double-counting.
     """
-    if len(df) <= 2:
+    if len(df) == 0:
         return df
 
     explicit_summary_pattern = re.compile(

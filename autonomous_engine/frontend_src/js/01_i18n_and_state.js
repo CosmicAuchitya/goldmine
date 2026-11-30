@@ -757,6 +757,10 @@
         loadDecisionPredictorOverview(false);
       } else if (tabName === 'boardroom') {
         loadBoardroomStarters(false);
+      } else if (tabName === 'actions' && typeof loadV8CashflowUdhaar === 'function') {
+        loadV8CashflowUdhaar(false);
+      } else if (tabName === 'calculator' && typeof refreshActiveV8CalcSubTab === 'function') {
+        refreshActiveV8CalcSubTab();
       }
       const sb = document.getElementById('appSidebar');
       if (sb) sb.classList.remove('mobile-open');
@@ -1097,19 +1101,21 @@
     function formatCurrencyValue(val, sym = '$') {
       const num = Number(val);
       if (!Number.isFinite(num)) return `${sym}0`;
+      const sign = num < 0 ? '-' : '';
+      const absNum = Math.abs(num);
       if (sym === '₹') {
-        if (Math.abs(num) >= 10_000_000) return `${sym}${(num / 10_000_000).toFixed(2)} Cr`;
-        if (Math.abs(num) >= 100_000) return `${sym}${(num / 100_000).toFixed(2)} L`;
-        if (Math.abs(num) >= 1_000) return `${sym}${Math.round(num).toLocaleString('en-IN')}`;
-        return `${sym}${num.toFixed(num % 1 === 0 ? 0 : 2)}`;
+        if (absNum >= 10_000_000) return `${sign}${sym}${(absNum / 10_000_000).toFixed(2)} Cr`;
+        if (absNum >= 100_000) return `${sign}${sym}${(absNum / 100_000).toFixed(2)} L`;
+        if (absNum >= 1_000) return `${sign}${sym}${Math.round(absNum).toLocaleString('en-IN')}`;
+        return `${sign}${sym}${absNum.toFixed(absNum % 1 === 0 ? 0 : 2)}`;
       }
-      if (Math.abs(num) >= 1_000_000) {
-        return `${sym}${(num / 1_000_000).toFixed(2)}M`;
+      if (absNum >= 1_000_000) {
+        return `${sign}${sym}${(absNum / 1_000_000).toFixed(2)}M`;
       }
-      if (Math.abs(num) >= 1_000) {
-        return `${sym}${Math.round(num).toLocaleString('en-US')}`;
+      if (absNum >= 1_000) {
+        return `${sign}${sym}${Math.round(absNum).toLocaleString('en-US')}`;
       }
-      return `${sym}${num.toFixed(num % 1 === 0 ? 0 : 2)}`;
+      return `${sign}${sym}${absNum.toFixed(absNum % 1 === 0 ? 0 : 2)}`;
     }
 
     function normalizeIndianRupeesInText(str) {
@@ -1300,16 +1306,67 @@
       dropzoneEl.addEventListener('dragleave', () => {
         dropzoneEl.classList.remove('drag-over');
       });
-      dropzoneEl.addEventListener('drop', (e) => {
+      dropzoneEl.addEventListener('drop', async (e) => {
         e.preventDefault();
         dropzoneEl.classList.remove('drag-over');
-        if (e.dataTransfer.files && e.dataTransfer.files.length > 0) {
-          if (e.dataTransfer.files.length > 1) {
-            triggerMultiIntentHandshake(Array.from(e.dataTransfer.files));
+        try {
+          const collected = await collectDroppedFilesRecursively(e.dataTransfer);
+          if (collected && collected.length > 0) {
+            handleFileSelection(collected);
           } else {
-            triggerIntentHandshake(e.dataTransfer.files[0]);
+            showToast('No supported CSV, Excel, Parquet, PDF, or ZIP files found inside dropped selection.', 'warn');
           }
+        } catch (dropErr) {
+          showToast(`Folder/file drop error: ${dropErr.message}`, 'error');
         }
       });
+    }
+
+    async function collectDroppedFilesRecursively(dataTransfer) {
+      const out = [];
+      const readEntryRecursive = (entry, prefix = '') => new Promise((resolve) => {
+        if (!entry) { resolve(); return; }
+        if (entry.isFile) {
+          entry.file((file) => {
+            try {
+              const rel = prefix ? `${prefix}/${file.name}` : file.name;
+              Object.defineProperty(file, '_relUploadName', { value: rel, configurable: true });
+            } catch (_e) {}
+            out.push(file);
+            resolve();
+          }, () => resolve());
+        } else if (entry.isDirectory) {
+          const reader = entry.createReader();
+          const allEntries = [];
+          const readBatch = () => {
+            reader.readEntries(async (batch) => {
+              if (!batch || batch.length === 0) {
+                const subPrefix = prefix ? `${prefix}/${entry.name}` : entry.name;
+                for (const child of allEntries) {
+                  await readEntryRecursive(child, subPrefix);
+                }
+                resolve();
+              } else {
+                allEntries.push(...batch);
+                readBatch();
+              }
+            }, () => resolve());
+          };
+          readBatch();
+        } else {
+          resolve();
+        }
+      });
+
+      const items = dataTransfer && dataTransfer.items ? Array.from(dataTransfer.items) : [];
+      const hasEntries = items.length > 0 && typeof items[0].webkitGetAsEntry === 'function';
+      if (hasEntries) {
+        for (const it of items) {
+          const ent = it.webkitGetAsEntry();
+          if (ent) await readEntryRecursive(ent, '');
+        }
+        return out;
+      }
+      return dataTransfer && dataTransfer.files ? Array.from(dataTransfer.files) : [];
     }
 

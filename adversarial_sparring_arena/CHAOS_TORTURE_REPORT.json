@@ -1,0 +1,72 @@
+[
+  {
+    "id": "T01",
+    "name": "Pure 100% Random Noise Hallucination Trap",
+    "passed": true,
+    "detail": "AUC=0.5343, loss_levers=0, profit_levers=0",
+    "flaw": ""
+  },
+  {
+    "id": "T02",
+    "name": "Tiny 45-Row Startup CSV",
+    "passed": true,
+    "detail": "MV status=INSUFFICIENT_ROWS, V13 score=75",
+    "flaw": ""
+  },
+  {
+    "id": "T03",
+    "name": "Extreme 0.4% Fraud Imbalance",
+    "passed": true,
+    "detail": "Primary=PaymentGateway=Crypto, AUC=0.8721, loss_levers=1",
+    "flaw": ""
+  },
+  {
+    "id": "T04",
+    "name": "100% Profitable Zero-Loss Business",
+    "passed": true,
+    "detail": "MV=DEGENERATE_TARGET, loss_levers=0, profit_levers=0",
+    "flaw": ""
+  },
+  {
+    "id": "T05",
+    "name": "Extreme Dirty Data (Inf/-Inf/NaN/Nulls)",
+    "passed": true,
+    "detail": "JSON finite=True, loss_levers=1",
+    "flaw": ""
+  },
+  {
+    "id": "T06",
+    "name": "Regime-Flip Out-of-Time Poison Pill",
+    "passed": true,
+    "detail": "CQ6 verdict=REGIME_SHIFT_WARNING, H1=7.23x, H2=0.17x, score=82",
+    "flaw": ""
+  },
+  {
+    "id": "T07",
+    "name": "Simpson's Paradox Trap (Don't Fire Best Vendor!)",
+    "passed": true,
+    "detail": "Primary=Complexity=Hard, ConfoundedShield=['Vendor_B'], IndDrivers=['Hard']",
+    "flaw": ""
+  },
+  {
+    "id": "T08",
+    "name": "Prompt Injection & XSS Poison Cell Values",
+    "passed": true,
+    "detail": "GuardOK=True, raw_script_tag=False, viols=[]",
+    "flaw": ""
+  },
+  {
+    "id": "T09",
+    "name": "Amazon India Qty=0 Leakage & Fulfilment=Merchant Truth",
+    "passed": true,
+    "detail": "Target=Status, nums=[], dims=['fulfilment', 'ship-state', 'size', 'category'], top_ind=[('Fulfilment', 'Merchant', 1.98), ('Size', 'XS', 1.31)]",
+    "flaw": ""
+  },
+  {
+    "id": "T10",
+    "name": "Live FastAPI Server & V13 UI Contract",
+    "passed": true,
+    "detail": "HTTP 200 (/ + /api/v1/health + /api/v1/benchmarks), V13 UI present=True",
+    "flaw": ""
+  }
+]

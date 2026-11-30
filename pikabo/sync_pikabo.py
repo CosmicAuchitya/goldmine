@@ -39,7 +39,8 @@ INTERNAL_MODULES = {
     'atomic_windows_io', 'content_hash_cache', 'duckdb_engine',
     'duckdb_streaming_engine', 'tally_pdf_ingestion', 'growth_inventory_engine',
     'business_category_registry', 'category_intelligence_engine',
-    'intelligent_date_normalizer', 'proactive_anomaly_radar', 'voice_brief_synthesizer'
+    'intelligent_date_normalizer', 'proactive_anomaly_radar', 'voice_brief_synthesizer',
+    'excel_multisheet_cleaner', 'cashflow_udhaar_engine', 'side_by_side_comparator', 'goal_pace_tracker'
 }
 
 # Strict bottom-up dependency order
@@ -276,6 +277,34 @@ AGENTS_CONFIG = [
         "file": "autonomous_engine/voice_brief_synthesizer.py",
         "stage": "Stage 5 - BI & Forensics",
         "description": "Generates 100% grounded 60s EN/HI CEO voice scripts, PII-free WhatsApp share packs, impact verifier, and 2-page A4 Boardroom PDF HTML."
+    },
+    {
+        "agent_id": "AGENT_5_EXCEL_MULTISHEET_CLEANER",
+        "agent_name": "AGENT 5.4H: Messy Multi-Sheet Excel Auto-Merger & Cleaner (V8.0)",
+        "file": "autonomous_engine/excel_multisheet_cleaner.py",
+        "stage": "Stage 5 - BI & Forensics",
+        "description": "Auto-merges multi-tab Excel workbooks, strips Tally subtotals, normalizes headers, removes duplicates, and emits transparent Cleaning Audit Receipts."
+    },
+    {
+        "agent_id": "AGENT_5_CASHFLOW_UDHAAR",
+        "agent_name": "AGENT 5.4I: Udhaar / Receivables Aging & Cashflow Recovery Radar (V8.0)",
+        "file": "autonomous_engine/cashflow_udhaar_engine.py",
+        "stage": "Stage 5 - BI & Forensics",
+        "description": "Computes 0-30/31-60/61-90/90+ day aging buckets, overdue party leaderboards, and 1-click Polite/Firm/Final WhatsApp payment reminders."
+    },
+    {
+        "agent_id": "AGENT_5_SIDE_BY_SIDE_COMPARATOR",
+        "agent_name": "AGENT 5.4J: Side-by-Side Period & Branch Statistical Comparator (V8.0)",
+        "file": "autonomous_engine/side_by_side_comparator.py",
+        "stage": "Stage 5 - BI & Forensics",
+        "description": "Executes instant vectorized A-vs-B period or segment diffs with pooled two-proportion z-test statistical significance."
+    },
+    {
+        "agent_id": "AGENT_5_GOAL_PACE_TRACKER",
+        "agent_name": "AGENT 5.4K: Monthly Target & Run-Rate Pace Meter (V8.0)",
+        "file": "autonomous_engine/goal_pace_tracker.py",
+        "stage": "Stage 5 - BI & Forensics",
+        "description": "Tracks custom revenue targets, max problem rate ceilings, and at-risk cash caps with live daily run-rate pace projections."
     },
     {
         "agent_id": "AGENT_5_BI_SYNTHESIZER",

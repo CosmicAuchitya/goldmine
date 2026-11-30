@@ -666,7 +666,8 @@ def resolve_canonical_target_and_cost(
             c_low = c.lower()
             c_norm = re.sub(r'[.\-\s]+', '_', c_low)
             is_rating_scale = any(k in c_norm for k in ['rating', 'quality', 'score', 'grade']) and pd.api.types.is_numeric_dtype(df[c]) and (df[c].nunique() <= 100 or (df[c].min() >= 0 and df[c].max() <= 10.5))
-            if (any(k in c_low or k in c_norm for k in target_keywords)) and (df[c].nunique() <= 10 or is_rating_scale) and not c_norm.endswith(('_id', '_key', '_code', '_num')):
+            is_multi_status = ('status' in c_norm or 'outcome' in c_norm) and (not pd.api.types.is_numeric_dtype(df[c])) and (2 <= df[c].nunique() <= 25)
+            if (any(k in c_low or k in c_norm for k in target_keywords)) and (df[c].nunique() <= 10 or is_rating_scale or is_multi_status) and not c_norm.endswith(('_id', '_key', '_code', '_num')):
                 if c_low == 'class' and any(val in ['eco', 'business', 'first'] for val in df[c].astype(str).str.lower().unique()):
                     continue
                 target_candidates.append(c)
@@ -676,7 +677,7 @@ def resolve_canonical_target_and_cost(
             'loan_status', 'loanstatus', 'claim_status', 'claim', 'death', 'mortality', 'fatal', 'fatality', 'crash', 'collision', 'fire', 'injured', 'injury',
             'adverse_event', 'event_type', 'severity', 'complication', 'harm', 'malfunction',
             'churn', 'fraud', 'default', 'stroke', 'attrition',
-            'readmit', 'satisfaction', 'exited', 'cancel', 'order_status', 'delivery_status', 'fulfillment_status', 'payment_status',
+            'readmit', 'satisfaction', 'exited', 'cancel', 'reached_on_time', 'on_time', 'ontime', 'order_status', 'delivery_status', 'fulfillment_status', 'payment_status',
             'smoker', 'survived', 'survival', 'cut', 'outcome', 'incident', 'hazard', 'fail', 'status', 'event', 'delay',
             'late', 'risk', 'quality', 'grade', 'rating', 'test results', 'test_results', 'test result', 'abnormal', 'emergency'
         ]
@@ -1109,7 +1110,22 @@ def resolve_canonical_target_and_cost(
     if blueprint and str(blueprint.get("cost_override", "")).upper() in ("__NONE__", "NONE"):
         cost_col = None
     elif blueprint and blueprint.get("cost_override") in cols:
-        cost_col = blueprint.get("cost_override")
+        _ov_cost = blueprint.get("cost_override")
+        # Layer 1 Semantic Money Guard: Reject non-monetary identifiers/coordinates/time even if passed as override!
+        _ov_valid = True
+        try:
+            try:
+                from .column_semantic_profiler import is_valid_monetary_column
+            except ImportError:
+                from column_semantic_profiler import is_valid_monetary_column
+            _ov_valid = is_valid_monetary_column(str(_ov_cost), df[_ov_cost])
+        except Exception:
+            _ov_valid = True
+        if _ov_valid:
+            cost_col = _ov_cost
+        else:
+            print(f"    [!] Semantic Money Guard: Rejected non-monetary cost_override '{_ov_cost}' (identifier/code/time/geo — zero fake currency).")
+            cost_col = candidate_cost_cols[0] if candidate_cost_cols else None
     elif candidate_cost_cols:
         priority_cost = [
             'loan_amount', 'loanamount', 'gross_approval', 'grossapproval', 'loan_approval', 'disbursed_amount', 'funded_amount', 'sanctioned_amount', 'guaranteed_approval', 'guaranteedapproval', 'loan', 'credit_amount', 'installment', 'instalment', 'emi', 'house_value', 'median_house_value', 'property_value',

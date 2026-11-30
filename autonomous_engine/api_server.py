@@ -101,7 +101,7 @@ except ImportError:
 
 WORKSPACE_ROOT = Path.cwd().resolve()
 WEB_CLIENT_PATH = Path(__file__).resolve().parent / "web_client.html"
-MAX_UPLOAD_BYTES = 200 * 1024 * 1024  # 200 MB
+MAX_UPLOAD_BYTES = int(os.environ.get("DATAXRAY_MAX_UPLOAD_MB", "500") or 500) * 1024 * 1024  # 500 MB default
 MAX_PREVIEW_UNCOMPRESSED_BYTES = 25 * 1024 * 1024  # 25 MB zip-bomb ceiling for preview
 CHUNK_SIZE = 1024 * 1024  # 1 MB stream chunk
 ALLOWED_EXTENSIONS = {".csv", ".tsv", ".txt", ".xlsx", ".xls", ".parquet", ".pdf", ".zip"}
@@ -139,6 +139,7 @@ ALLOWED_ARTIFACTS = {
     "category_intelligence_report.json",
     "proactive_anomaly_report.json",
     "voice_brief_script.json",
+    "cashflow_udhaar_report.json",
     "bi_ready_fact.parquet"
 }
 
@@ -429,6 +430,9 @@ async def api_key_auth_middleware(request: Request, call_next):
                 "/api/v1/ranked-leaks/",
                 "/api/v1/predict/overview/",
                 "/api/v1/boardroom/starters/",
+                "/api/v1/v8/cashflow/",
+                "/api/v1/v8/compare/",
+                "/api/v1/v8/goals/",
             ):
                 if path.startswith(prefix):
                     rid = path[len(prefix):].strip("/").split("/")[0]
@@ -447,8 +451,8 @@ async def api_key_auth_middleware(request: Request, call_next):
         elif not is_public_demo_route and request.method == "POST" and path.startswith("/api/v1/i18n/translate-run/"):
             rid = path[len("/api/v1/i18n/translate-run/"):].strip("/").split("/")[0]
             is_public_demo_route = rid in PUBLIC_BENCHMARK_IDS
-        elif not is_public_demo_route and request.method == "POST" and path.startswith("/api/v1/boardroom/discuss/"):
-            rid = path[len("/api/v1/boardroom/discuss/"):].strip("/").split("/")[0]
+        elif not is_public_demo_route and request.method == "POST" and path.startswith(("/api/v1/boardroom/discuss/", "/api/v1/v8/compare/", "/api/v1/v8/goals/")):
+            rid = path.split("/", 5)[4].strip("/") if len(path.split("/")) > 4 else ""
             is_public_demo_route = rid in PUBLIC_BENCHMARK_IDS
 
         is_exempt = (path in exempt_exact) or is_public_demo_route
@@ -830,6 +834,8 @@ def _build_run_result_payload(
         "category_intelligence": executive_pulse.get("category_intelligence"),
         "proactive_anomaly": executive_pulse.get("proactive_anomaly"),
         "voice_brief": executive_pulse.get("voice_brief"),
+        "canonical_evidence_graph": executive_pulse.get("canonical_evidence_graph"),
+        "universal_strategy": executive_pulse.get("universal_strategy"),
         "impact_verifier": impact_verifier_data,
         "omni_leak_report": omni_data,
         "ranked_leaks": ranked_leaks_data,
@@ -1295,7 +1301,7 @@ def get_health() -> Dict[str, str]:
     return {
         "status": "healthy",
         "engine": "DataX-Ray Autonomous Engine",
-        "version": "7.0.0"
+        "version": "8.0.0"
     }
 
 
@@ -1378,18 +1384,14 @@ async def submit_job(
     cost_override: Optional[str] = Form(None),
     business_category: str = Form("auto"),
     business_sub_category: Optional[str] = Form(None),
+    business_context: Optional[str] = Form(None),
+    unit_failure_cost: Optional[str] = Form(None),
 ) -> Dict[str, Any]:
-    """
-    Submits raw dataset files asynchronously for autonomous pipeline execution.
-    Supports optional target_override and cost_override from the 1-Second Intent Handshake.
-    Returns HTTP 202 Accepted immediately with polling and live SSE stream links.
-    """
+    """Submits raw dataset files asynchronously for autonomous pipeline execution."""
     _require_role(request, "analyst")
     upload_list: List[UploadFile] = []
-    if files:
-        upload_list.extend(files)
-    if file:
-        upload_list.append(file)
+    if files: upload_list.extend(files)
+    if file: upload_list.append(file)
     if not upload_list:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="No files provided for analysis.")
 
@@ -1417,25 +1419,36 @@ async def submit_job(
 
     total_bytes = 0
     try:
+        from .pulse_payload_builder import is_ignorable_folder_junk, safe_unique_staged_filename
+    except ImportError:
+        from pulse_payload_builder import is_ignorable_folder_junk, safe_unique_staged_filename
+    used_names: set = set()
+    staged_count = 0
+    multi_mode = len(upload_list) > 1
+    try:
         for uf in upload_list:
             raw_name = uf.filename or "upload_file"
-            safe_name = re.sub(r'[^A-Za-z0-9._-]', '_', Path(raw_name).name)
-            ext = Path(safe_name).suffix.lower()
+            ext = Path(raw_name).suffix.lower()
 
             if ext not in ALLOWED_EXTENSIONS:
+                if multi_mode and is_ignorable_folder_junk(raw_name, ALLOWED_EXTENSIONS):
+                    continue
                 shutil.rmtree(run_root, ignore_errors=True)
                 raise HTTPException(
                     status_code=status.HTTP_400_BAD_REQUEST,
-                    detail=f"Unsupported file extension '{ext}' for file '{safe_name}'."
+                    detail=f"Unsupported file extension '{ext}' for file '{Path(raw_name).name}'."
                 )
 
+            safe_name = safe_unique_staged_filename(raw_name, used_names)
             dest_file = staging_raw / safe_name
+            file_bytes = 0
             with open(dest_file, "wb") as f_out:
                 while True:
                     chunk = await uf.read(CHUNK_SIZE)
                     if not chunk:
                         break
                     total_bytes += len(chunk)
+                    file_bytes += len(chunk)
                     if total_bytes > MAX_UPLOAD_BYTES:
                         f_out.close()
                         shutil.rmtree(run_root, ignore_errors=True)
@@ -1444,6 +1457,10 @@ async def submit_job(
                             detail=f"Uploaded files exceed maximum size ceiling of {MAX_UPLOAD_BYTES // (1024 * 1024)} MB."
                         )
                     f_out.write(chunk)
+            if file_bytes == 0:
+                dest_file.unlink(missing_ok=True)
+                continue
+            staged_count += 1
 
             if ext == ".zip":
                 try:
@@ -1451,6 +1468,10 @@ async def submit_job(
                 except ValueError as ve:
                     shutil.rmtree(run_root, ignore_errors=True)
                     raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=f"Archive Security Violation: {ve}")
+
+        if staged_count == 0:
+            shutil.rmtree(run_root, ignore_errors=True)
+            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="No valid non-empty CSV, Excel, Parquet, PDF, or ZIP files found in upload.")
 
         if not is_admin and billing_manager.get_tenant_billing_status(safe_tenant).get("quota_enforcement_active"):
             est_rows = await asyncio.to_thread(_estimate_staged_max_rows, staging_raw)
@@ -1466,17 +1487,13 @@ async def submit_job(
         safe_biz_cat = validate_category_id(business_category)
         safe_biz_sub = validate_sub_category_id(safe_biz_cat, business_sub_category)
 
+        if (business_context and str(business_context).strip()) or (unit_failure_cost and str(unit_failure_cost).strip()):
+            (run_root / "output").mkdir(parents=True, exist_ok=True)
+            (run_root / "output" / "user_context.json").write_text(json.dumps({"business_context": str(business_context or "").strip()[:500], "unit_failure_cost": str(unit_failure_cost or "").strip()[:40]}), encoding="utf-8")
         job_record = JobRecord(
-            job_id=job_id,
-            tenant_id=safe_tenant,
-            run_root=run_root,
-            mode=mode,
-            region_profile=region_profile,
-            language=language,
-            target_override=target_override,
-            cost_override=cost_override,
-            business_category=safe_biz_cat,
-            business_sub_category=safe_biz_sub,
+            job_id=job_id, tenant_id=safe_tenant, run_root=run_root, mode=mode,
+            region_profile=region_profile, language=language, target_override=target_override,
+            cost_override=cost_override, business_category=safe_biz_cat, business_sub_category=safe_biz_sub,
         )
         job_manager.submit_job(job_record)
         billing_manager.record_run_usage(safe_tenant)
@@ -2005,88 +2022,67 @@ async def preview_intent(
     raw_name = file.filename or "uploaded_data"
     ext = Path(raw_name).suffix.lower()
     if ext not in ALLOWED_EXTENSIONS:
+        hint = " (If you dropped a folder, use 'Upload Folder' or drop the folder cleanly so files inside are scanned!)" if ext == "" else ""
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
-            detail=f"Unsupported file format '{ext}'. Allowed: {', '.join(sorted(ALLOWED_EXTENSIONS))}"
+            detail=f"Unsupported file format '{ext}'. Allowed: {', '.join(sorted(ALLOWED_EXTENSIONS))}{hint}"
         )
 
-    # Read first 10MB of data
-    sample_bytes = await file.read(10 * 1024 * 1024)
-    if not sample_bytes:
-        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Uploaded file is empty.")
+    try:
+        from .pulse_payload_builder import build_preview_intent_response, parse_preview_sample_from_path
+    except ImportError:
+        from pulse_payload_builder import build_preview_intent_response, parse_preview_sample_from_path
 
-    def _parse_preview_bytes_sync() -> pd.DataFrame:
-        if ext in (".csv", ".tsv", ".txt"):
-            if ext == ".tsv":
-                return smart_read_csv_bytes(sample_bytes, fallback_sep="\t", sep="\t", nrows=500)
-            return smart_read_csv_bytes(sample_bytes, fallback_sep=",", nrows=500)
-        if ext in (".xlsx", ".xls"):
-            return pd.read_excel(io.BytesIO(sample_bytes), nrows=500)
-        if ext == ".parquet":
-            return pd.read_parquet(io.BytesIO(sample_bytes)).head(500)
-        if ext == ".pdf":
-            try:
-                from .tally_pdf_ingestion import extract_table_from_pdf
-            except ImportError:
-                from tally_pdf_ingestion import extract_table_from_pdf
-            return extract_table_from_pdf(sample_bytes).head(500)
-        if ext == ".zip":
-            with zipfile.ZipFile(io.BytesIO(sample_bytes)) as z:
-                valid_entries = [
-                    n for n in z.namelist()
-                    if not n.startswith("__MACOSX")
-                    and ".." not in Path(n).parts
-                    and not Path(n).is_absolute()
-                    and Path(n).suffix.lower() in (".csv", ".parquet", ".xlsx", ".pdf")
-                ]
-                if not valid_entries:
-                    raise HTTPException(
-                        status_code=status.HTTP_400_BAD_REQUEST,
-                        detail="ZIP archive contains no readable CSV, Excel, Parquet, or PDF files."
-                    )
-                first_name = valid_entries[0]
-                info = z.getinfo(first_name)
-                # P0 Zip-Bomb OOM Defense: verify declared size AND read strictly bounded bytes
-                if info.file_size > MAX_PREVIEW_UNCOMPRESSED_BYTES:
+    # Stream full file safely for binary containers (.parquet/.xlsx/.zip/.pdf) so footers are NEVER truncated!
+    # For plain text (.csv/.tsv/.txt), read only the first 10 MB for instant 1-second preview.
+    is_text = ext in (".csv", ".tsv", ".txt")
+    tmp_preview_path: Optional[Path] = None
+    try:
+        with tempfile.NamedTemporaryFile(suffix=ext, delete=False) as tf:
+            tmp_preview_path = Path(tf.name)
+            total_read = 0
+            cap_bytes = (10 * 1024 * 1024) if is_text else MAX_UPLOAD_BYTES
+            while True:
+                chunk = await file.read(CHUNK_SIZE)
+                if not chunk:
+                    break
+                total_read += len(chunk)
+                if total_read > cap_bytes:
+                    if is_text:
+                        tf.write(chunk[: max(0, cap_bytes - (total_read - len(chunk)))])
+                        break
                     raise HTTPException(
                         status_code=getattr(status, "HTTP_413_CONTENT_TOO_LARGE", 413),
-                        detail=f"Archive entry exceeds {MAX_PREVIEW_UNCOMPRESSED_BYTES // (1024 * 1024)} MB preview ceiling (zip-bomb guard)."
+                        detail=f"File exceeds maximum size ceiling of {MAX_UPLOAD_BYTES // (1024 * 1024)} MB."
                     )
-                with z.open(first_name) as zf:
-                    inner_bytes = zf.read(10 * 1024 * 1024 + 1)
-                if len(inner_bytes) > 10 * 1024 * 1024:
-                    inner_bytes = inner_bytes[:10 * 1024 * 1024]
-                inner_ext = Path(first_name).suffix.lower()
-                if inner_ext == ".parquet":
-                    return pd.read_parquet(io.BytesIO(inner_bytes)).head(500)
-                if inner_ext == ".pdf":
-                    try:
-                        from .tally_pdf_ingestion import extract_table_from_pdf
-                    except ImportError:
-                        from tally_pdf_ingestion import extract_table_from_pdf
-                    return extract_table_from_pdf(inner_bytes).head(500)
-                if inner_ext in (".xlsx", ".xls"):
-                    return pd.read_excel(io.BytesIO(inner_bytes), nrows=500)
-                return smart_read_csv_bytes(inner_bytes, fallback_sep=",", nrows=500)
-        return pd.DataFrame()
+                tf.write(chunk)
+        if total_read == 0:
+            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Uploaded file is empty.")
 
-    try:
-        df_sample = await asyncio.to_thread(_parse_preview_bytes_sync)
+        df_sample = await asyncio.to_thread(
+            parse_preview_sample_from_path,
+            tmp_preview_path,
+            ext,
+            MAX_PREVIEW_UNCOMPRESSED_BYTES,
+        )
     except HTTPException:
         raise
+    except OverflowError as ov_err:
+        raise HTTPException(
+            status_code=getattr(status, "HTTP_413_CONTENT_TOO_LARGE", 413),
+            detail=str(ov_err),
+        )
     except Exception as read_err:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail=f"Could not parse sample rows from file '{raw_name}': {read_err}"
         )
+    finally:
+        if tmp_preview_path is not None:
+            tmp_preview_path.unlink(missing_ok=True)
 
     if df_sample is None or df_sample.empty:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Dataset has 0 readable rows.")
-
-    try:
-        from .pulse_payload_builder import build_preview_intent_response
-    except ImportError:
-        from pulse_payload_builder import build_preview_intent_response
 
     return await asyncio.to_thread(
         build_preview_intent_response,
@@ -2114,17 +2110,24 @@ async def preview_multi_intent(
     temp_scan_dir = Path(tempfile.mkdtemp(prefix="multi_scan_"))
     total_bytes = 0
     try:
+        from .pulse_payload_builder import is_ignorable_folder_junk, safe_unique_staged_filename
+    except ImportError:
+        from pulse_payload_builder import is_ignorable_folder_junk, safe_unique_staged_filename
+    used_names: set = set()
+    try:
         saved_files = []
         for upload in files:
             raw_name = upload.filename or f"table_{uuid.uuid4().hex[:6]}.csv"
-            safe_name = re.sub(r'[^A-Za-z0-9._-]', '_', Path(raw_name).name)
-            ext = Path(safe_name).suffix.lower()
+            ext = Path(raw_name).suffix.lower()
             if ext not in ALLOWED_EXTENSIONS:
+                if is_ignorable_folder_junk(raw_name, ALLOWED_EXTENSIONS):
+                    continue
                 raise HTTPException(
                     status_code=status.HTTP_400_BAD_REQUEST,
-                    detail=f"Unsupported file extension '{ext}' for file '{safe_name}'."
+                    detail=f"Unsupported file extension '{ext}' for file '{Path(raw_name).name}'."
                 )
 
+            safe_name = safe_unique_staged_filename(raw_name, used_names)
             target_file_path = temp_scan_dir / safe_name
             file_bytes = 0
             with open(target_file_path, "wb") as f_out:
@@ -2236,12 +2239,14 @@ async def preview_multi_intent(
                             "is_detected_default": (c == target_col)
                         })
                     elif len(vals) > 2 and (s > 0).mean() > 0.5:
-                        candidate_costs.append({
-                            "column": c,
-                            "sample_mean": round(float(s.mean()), 2),
-                            "unit_symbol": unit_symbol,
-                            "is_detected_default": (c == cost_col)
-                        })
+                        from autonomous_engine.column_semantic_profiler import is_valid_monetary_column
+                        if is_valid_monetary_column(str(c), s) or c == cost_col:
+                            candidate_costs.append({
+                                "column": c,
+                                "sample_mean": round(float(s.mean()), 2),
+                                "unit_symbol": unit_symbol,
+                                "is_detected_default": (c == cost_col),
+                            })
 
             if cost_col:
                 q_en = f"What drives adverse '{target_desc}' and how can we recover capital in '{cost_col}' across relational dimensions?"
@@ -3557,6 +3562,11 @@ app.include_router(
         require_role=_require_role,
     )
 )
+try:
+    from .routers.v8_features_router import build_v8_features_router
+except ImportError:
+    from routers.v8_features_router import build_v8_features_router
+app.include_router(build_v8_features_router(resolve_staging_out=_resolve_staging_out_for_run, enforce_tenant_access=_enforce_tenant_access, build_executive_pulse=_extract_executive_pulse))
 
 
 # =============================================================================

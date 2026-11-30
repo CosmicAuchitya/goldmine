@@ -117,6 +117,25 @@ def infer_domain_vocab(
             "action_owner_hi": "रेस्टोरेंट मैनेजर",
         }
 
+    # Aviation / Airlines / Flight Operations (checked before generic logistics/ecommerce)
+    if any(k in joined for k in ("airline", "airportfrom", "airportto", "flight", "dep_delay", "arr_delay", "runway", "tailnum", "origin_airport")):
+        return {
+            "domain": "aviation",
+            "entity_en": "flights",
+            "entity_sg_en": "flight",
+            "entity_hi": "फ्लाइट्स",
+            "entity_sg_hi": "फ्लाइट",
+            "fail_en": "are delayed",
+            "fail_short_en": "get delayed",
+            "fail_hi": "देर से (Delay) चल रही हैं",
+            "safe_en": "depart on time",
+            "safe_hi": "समय पर उड़ान भर रही हैं",
+            "leak_label_en": "delay hotspot",
+            "leak_label_hi": "देरी (Delay) का बड़ा कारण",
+            "action_owner_en": "network dispatch & ground ops team",
+            "action_owner_hi": "नेटवर्क डिस्पैच व ग्राउंड ऑप्स टीम",
+        }
+
     # Hotel / Hospitality Bookings
     if any(k in joined for k in ("assigned_room_type", "hotel", "adr", "lead_time", "deposit_type", "stays_in_weekend")):
         return {
@@ -511,10 +530,15 @@ def humanize_interval(interval_str: str, lang: str = "en") -> str:
     if not m:
         return s
     lo, hi = float(m.group(1)), float(m.group(2))
-    lo_s = f"{lo:g}"
-    hi_s = f"{hi:g}"
+    # Clamp pandas qcut/cut left-edge padding (-0.001) to 0 for clean human speech
+    if -0.005 <= lo < 0.0 and hi > 0.0:
+        lo = 0.0
+    lo_s = f"{round(lo, 4):g}"
+    hi_s = f"{round(hi, 4):g}"
     if lang == "hi":
         return f"{lo_s} से {hi_s} के बीच"
+    if lo == 0.0:
+        return f"0 to {hi_s}"
     return f"above {lo_s} (up to {hi_s})"
 
 
@@ -575,6 +599,17 @@ def diagnose_segment_root_reasons(
             c_low = str(col).strip().lower()
             if c_low in coord_names:
                 continue
+            # Layer 1 Controllability & Garbage-Join Guard: NEVER cite GPS coords, headings, IDs, or >55% NULL joins as root-cause actions!
+            try:
+                try:
+                    from .column_semantic_profiler import is_controllable_for_advice, detect_time_encoding, format_semantic_value
+                except ImportError:
+                    from column_semantic_profiler import is_controllable_for_advice, detect_time_encoding, format_semantic_value
+                if not is_controllable_for_advice(col, df_r[col]):
+                    continue
+            except Exception:
+                detect_time_encoding = lambda *a, **kw: None
+                format_semantic_value = lambda c, v, *a, **kw: str(v)
             if is_index_artifact(col) or is_synthetic_column(col, blueprint) or is_demographic_attribute(col):
                 continue
             if is_pseudo_numeric_identifier(col, df_r[col]):
@@ -638,18 +673,27 @@ def diagnose_segment_root_reasons(
                     std_g = float(s_good.std()) or 1.0
                     eff = abs(med_b - med_g) / max(std_g, 1e-6)
                     if eff >= 0.35:
-                        mb_s = f"{med_b:,.0f}" if abs(med_b) >= 10 else f"{med_b:.1f}"
-                        mg_s = f"{med_g:,.0f}" if abs(med_g) >= 10 else f"{med_g:.1f}"
-                        if ratio < 0.70:
-                            r_en = f"typical {col_en} here is much lower ({mb_s} vs {mg_s} in healthy cases)"
-                            r_hi = f"यहाँ औसत {col_hi} बहुत कम है (खराब में {mb_s} बनाम सही में {mg_s})"
-                            h_en = f"improve {col_en} closer to {mg_s}"
-                            h_hi = f"{col_hi} को {mg_s} के आसपास बेहतर करें"
+                        _t_enc = detect_time_encoding(col, ser)
+                        if _t_enc in ("minutes_since_midnight", "hour_of_day"):
+                            mb_s = format_semantic_value(col, med_b, ser, _t_enc)
+                            mg_s = format_semantic_value(col, med_g, ser, _t_enc)
+                            r_en = f"problems cluster later in the day (typical {col_en}: {mb_s} vs {mg_s} in on-time cases — late-day cascade)"
+                            r_hi = f"समस्याएँ दिन के बाद के स्लॉट में बढ़ रही हैं (औसत {col_hi}: {mb_s} बनाम सही में {mg_s})"
+                            h_en = f"add turnaround buffer & crew/ops padding on peak {col_en} waves past {mb_s}"
+                            h_hi = f"{mb_s} के बाद वाले पीक स्लॉट में टर्नअराउंड बफ़र और एक्स्ट्रा टीम सपोर्ट लगाएँ"
                         else:
-                            r_en = f"typical {col_en} here is noticeably higher ({mb_s} vs {mg_s} in healthy cases)"
-                            r_hi = f"यहाँ औसत {col_hi} काफ़ी ज़्यादा है (खराब में {mb_s} बनाम सही में {mg_s})"
-                            h_en = f"bring {col_en} closer to the healthy level ({mg_s})"
-                            h_hi = f"{col_hi} को सामान्य स्तर ({mg_s}) के करीब लाएँ"
+                            mb_s = f"{med_b:,.0f}" if abs(med_b) >= 10 else f"{med_b:.1f}"
+                            mg_s = f"{med_g:,.0f}" if abs(med_g) >= 10 else f"{med_g:.1f}"
+                            if ratio < 0.70:
+                                r_en = f"typical {col_en} here is much lower ({mb_s} vs {mg_s} in healthy cases)"
+                                r_hi = f"यहाँ औसत {col_hi} बहुत कम है (खराब में {mb_s} बनाम सही में {mg_s})"
+                                h_en = f"improve {col_en} closer to {mg_s}"
+                                h_hi = f"{col_hi} को {mg_s} के आसपास बेहतर करें"
+                            else:
+                                r_en = f"typical {col_en} here is noticeably higher ({mb_s} vs {mg_s} in healthy cases)"
+                                r_hi = f"यहाँ औसत {col_hi} काफ़ी ज़्यादा है (खराब में {mb_s} बनाम सही में {mg_s})"
+                                h_en = f"bring {col_en} closer to the healthy level ({mg_s})"
+                                h_hi = f"{col_hi} को सामान्य स्तर ({mg_s}) के करीब लाएँ"
                         scored_reasons.append((min(1.2, eff * 0.4), col, r_en, r_hi, h_en, h_hi))
             else:
                 # Secondary categorical co-driver concentration (e.g., 82% of bad cases are Price Tier 1 or COD)

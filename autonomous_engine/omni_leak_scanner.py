@@ -192,6 +192,24 @@ class OmniDimensionalLeakScanner:
 
             if is_deterministic_target_leakage(c, self.df[c], self.s_bin, self.target_col):
                 continue
+            # Layer 1 Semantic Guard: Skip immutable geo/ID/high-null (>55%) and near-constant (>=95% single value) dimensions
+            try:
+                try:
+                    from .column_semantic_profiler import is_immutable_or_geo_column, is_identifier_column
+                except ImportError:
+                    from column_semantic_profiler import is_immutable_or_geo_column, is_identifier_column
+                if is_immutable_or_geo_column(c) or is_identifier_column(c, self.df[c]):
+                    continue
+            except Exception:
+                pass
+            if float(self.df[c].isna().mean()) > 0.55:
+                continue
+            try:
+                _top_share = float(self.df[c].dropna().astype(str).value_counts(normalize=True).iloc[0])
+                if _top_share >= 0.95:
+                    continue
+            except Exception:
+                pass
             # Also exclude post-event CSAT/rating columns if rating==1 is 100% target event
             if any(k in cl for k in ("csat", "satisfaction", "rating", "review_score")):
                 min_v = self.df[c].min()
@@ -303,18 +321,42 @@ class OmniDimensionalLeakScanner:
                     if len(grp) <= 20:
                         # Low-cardinality dimensions (e.g. 3 city tiers, 4 regions):
                         # rank by true failure severity / lift so large mediocre cohorts never mask the worst rate.
-                        cand_tuple = (clift, cexcess, float(cand_row["adverse_cost"]), cand_row, ck_w, cn_w, ck_rest, cn_rest, crate_w, crate_rest, cz, cp)
+                        rank_key = (clift, cexcess, float(cand_row["adverse_cost"]))
                     else:
                         # High-cardinality / long-tail dimensions (e.g. 183 vehicle components):
                         # rank by attributable excess impact so major systemic bottlenecks beat tiny tail noise.
                         avg_unit_cost = (float(cand_row["adverse_cost"]) / max(ck_w, 1)) if (self.cost_col and total_adverse_cost > 0) else 1.0
                         c_impact = cexcess * avg_unit_cost if (self.cost_col and total_adverse_cost > 0) else cexcess
-                        cand_tuple = (c_impact, cexcess, clift, cand_row, ck_w, cn_w, ck_rest, cn_rest, crate_w, crate_rest, cz, cp)
-                    if best_sig_candidate is None or cand_tuple[:3] > best_sig_candidate[:3]:
-                        best_sig_candidate = cand_tuple
+                        rank_key = (c_impact, cexcess, clift)
+                    cand_rec = {
+                        "rank_key": rank_key,
+                        "excess_events": cexcess,
+                        "lift": clift,
+                        "worst": cand_row,
+                        "k_w": ck_w,
+                        "n_w": cn_w,
+                        "k_rest": ck_rest,
+                        "n_rest": cn_rest,
+                        "rate_w": crate_w,
+                        "rate_rest": crate_rest,
+                        "z_stat": cz,
+                        "p_two": cp,
+                    }
+                    if best_sig_candidate is None or cand_rec["rank_key"] > best_sig_candidate["rank_key"]:
+                        best_sig_candidate = cand_rec
 
             if best_sig_candidate is not None:
-                _, excess_events, lift, worst, k_w, n_w, k_rest, n_rest, rate_w, rate_rest, z_stat, p_two = best_sig_candidate
+                excess_events = best_sig_candidate["excess_events"]
+                lift = best_sig_candidate["lift"]
+                worst = best_sig_candidate["worst"]
+                k_w = best_sig_candidate["k_w"]
+                n_w = best_sig_candidate["n_w"]
+                k_rest = best_sig_candidate["k_rest"]
+                n_rest = best_sig_candidate["n_rest"]
+                rate_w = best_sig_candidate["rate_w"]
+                rate_rest = best_sig_candidate["rate_rest"]
+                z_stat = best_sig_candidate["z_stat"]
+                p_two = best_sig_candidate["p_two"]
             else:
                 worst = valid.iloc[0]
                 k_w, n_w = int(worst["adverse_events"]), int(worst["volume"])
@@ -357,6 +399,30 @@ class OmniDimensionalLeakScanner:
                 pass
 
         confirmed_leaks.sort(key=lambda x: (x["excess_events"], x["risk_multiplier"]), reverse=True)
+        # Layer 3 1:1 Mirror Collapse: Deduplicate redundant lookup mirrors (e.g. AirportFrom=MDW vs origin_airport_name=Chicago Midway)
+        deduped_leaks: List[Dict[str, Any]] = []
+        accepted_masks: List[Tuple[int, pd.Series, int, float]] = []
+        for lk in confirmed_leaks:
+            d_name = lk["dimension"]
+            w_seg = str(lk["worst_segment"])
+            cur_m = (self.df[d_name].astype(str) == w_seg) if d_name in self.df.columns else None
+            mirror_parent_idx = None
+            for p_idx, p_mask, p_vol, p_exc in accepted_masks:
+                if cur_m is not None and p_mask is not None:
+                    inter = int((cur_m & p_mask).sum())
+                    union = int((cur_m | p_mask).sum())
+                    if union > 0 and (inter / union) >= 0.95:
+                        mirror_parent_idx = p_idx
+                        break
+                elif lk["worst_volume"] == p_vol and abs(lk["excess_events"] - p_exc) <= 0.5:
+                    mirror_parent_idx = p_idx
+                    break
+            if mirror_parent_idx is not None:
+                deduped_leaks[mirror_parent_idx].setdefault("collinear_mirrors", []).append(f"{d_name}={w_seg}")
+            else:
+                accepted_masks.append((len(deduped_leaks), cur_m, lk["worst_volume"], lk["excess_events"]))
+                deduped_leaks.append(lk)
+        confirmed_leaks = deduped_leaks
         return {
             "confirmed_leak_dimensions": confirmed_leaks,
             "uniform_noise_dimensions": uniform_noise_dims,
@@ -1252,8 +1318,9 @@ def render_plain_omni_sections(report: Dict[str, Any]) -> Tuple[str, str]:
 
     if noise:
         noise_names = ", ".join(f"`{n['dimension']}`" for n in noise[:6])
-        en_lines.append(f"- **Safe / Uniform-Noise Dimensions ({sym}0 Extra Targeted Spend Needed)**: Failure rates across {noise_names} show no statistically significant bottleneck — do not waste targeted budget cherry-picking inside these columns.")
-        hi_lines.append(f"- **Safe / Normal Columns (Yahan {sym}0 Extra Kharch Karein)**: {noise_names} ke alag-alag groups mein failure rate lagbhag barabar hai — in par alag se targeted budget waste na karein.")
+        _zero_spend_lbl = f"{sym}0" if sym in ("$", "₹", "€", "£", "¥") else "Zero"
+        en_lines.append(f"- **Safe / Low-Leverage Dimensions ({_zero_spend_lbl} Extra Targeted Spend Needed)**: Failure rates across {noise_names} show no high-leverage bottleneck — do not waste targeted budget cherry-picking inside these columns.")
+        hi_lines.append(f"- **Safe / Normal Columns (Yahan {_zero_spend_lbl} Extra Kharch Karein)**: {noise_names} ke alag-alag groups mein koi bada bottleneck nahi hai — in par alag se targeted budget waste na karein.")
 
     # 2. Secondary Operational Bottlenecks (Warehouse Dispatch & Courier SLA)
     for op in ops[:4]:
@@ -1424,10 +1491,16 @@ def render_dossier_omni_section(report: Dict[str, Any]) -> str:
         md.append("")
 
     if noise:
-        md.append("### 10.2 Verified Uniform-Noise Dimensions (Zero Targeted Spend Advised)")
+        md.append("### 10.2 Verified Low-Leverage / Uniform-Noise Dimensions (Zero Targeted Spend Advised)")
         for n in noise:
+            _p_chi = float(n.get("omnibus_chi2_p", 1.0))
+            _lift_n = float(n.get("risk_multiplier", 1.0))
+            if _p_chi >= 0.05:
+                _stat_reason = f"is within random statistical variation (`Chi-Square p = {_p_chi:.4f} >= 0.05`)"
+            else:
+                _stat_reason = f"is statistically detectable at scale (`Chi-Square p = {_p_chi:.4f}`), but has minor practical effect size (`{_lift_n:.2f}x < 1.15x` action threshold)"
             md.append(
-                f"- **`{n['dimension']}`** ({n['cardinality']} groups): Highest group `'{n['worst_segment']}'` ({n['worst_rate_pct']:.2f}%) vs rest ({n['rest_rate_pct']:.2f}%) is within random variation (`Chi-Square p = {n['omnibus_chi2_p']:.4f}`). **Hold targeted budget at {sym}0.**"
+                f"- **`{n['dimension']}`** ({n['cardinality']} groups): Highest group `'{n['worst_segment']}'` ({n['worst_rate_pct']:.2f}%) vs rest ({n['rest_rate_pct']:.2f}%) {_stat_reason}. **Hold targeted budget at {sym}0.**"
             )
         md.append("")
 

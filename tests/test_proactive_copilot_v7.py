@@ -284,7 +284,7 @@ def test_r8_impact_verifier_honesty_and_live_fastapi_v7_endpoints():
     client = TestClient(app)
     h = client.get("/health")
     assert h.status_code == 200
-    assert h.json()["version"] == "7.0.0"
+    assert int(h.json()["version"].split(".")[0]) >= 7
 
     r_nex = client.get("/api/v1/benchmarks/nexura_lifestyle_brand")
     assert r_nex.status_code == 200

@@ -365,10 +365,28 @@ def generate_actionable_priority_worklist(
         df_prev = df_prev.sort_values(by=["_is_in_flight", "empirical_cohort_risk_pct"], ascending=[False, False])
     df_prev = df_prev.drop(columns=["_is_in_flight"], errors="ignore")
 
+    # Layer 1 Unified Domain Worklist Actions (zero hardcoded D2C WhatsApp copy on Aviation/Healthcare/Banking!)
+    try:
+        try:
+            from .column_semantic_profiler import resolve_unified_domain
+        except ImportError:
+            from column_semantic_profiler import resolve_unified_domain
+        _dom_wl = resolve_unified_domain(
+            columns=list(df_fact.columns),
+            filename=str(blueprint.get("project_title", "")) if isinstance(blueprint, dict) else "",
+            target_col=target_col,
+            is_financial=bool(cost_col),
+        )
+        _wl_prev_action = _dom_wl["worklist_actions"]["preventive_en"]
+        _wl_rec_action = _dom_wl["worklist_actions"]["recovery_en"]
+    except Exception:
+        _wl_prev_action = "Inspect flagged high-risk record and apply preventive operational guardrail before breach"
+        _wl_rec_action = "Audit root cause on breached record to eliminate recurring systemic friction"
+
     df_prev = df_prev.head(max_rows_per_queue)
     df_prev["priority_rank"] = range(1, len(df_prev) + 1)
     df_prev["action_queue"] = "PREVENTIVE_RETENTION_WATCH"
-    df_prev["recommended_next_step"] = "Call or WhatsApp customer now to confirm order & prevent return/cancellation"
+    df_prev["recommended_next_step"] = _wl_prev_action
 
     # 2. Queue B: REALIZED_LOSS_RECOVERY_AUDIT (_is_target_event == 1)
     df_rec = df_work[df_work["_is_target_event"] == 1].copy()
@@ -380,7 +398,7 @@ def generate_actionable_priority_worklist(
     df_rec = df_rec.head(max_rows_per_queue)
     df_rec["priority_rank"] = range(1, len(df_rec) + 1)
     df_rec["action_queue"] = "REALIZED_LOSS_RECOVERY_AUDIT"
-    df_rec["recommended_next_step"] = "Already failed/returned — call customer or check courier to recover money"
+    df_rec["recommended_next_step"] = _wl_rec_action
 
     # Combine Queues
     combined_df = pd.concat([df_prev, df_rec], ignore_index=True)
@@ -774,8 +792,37 @@ def generate_plain_business_summary(
     fail_hi = vocab.get("fail_hi", "समस्या में आ रहे हैं")
 
     # =========================================================================
-    # BLOCK 2: Bottleneck Identification
+    # BLOCK 2: Bottleneck Identification (Confounder-First Single-Truth Alignment!)
     # =========================================================================
+    # If omni_report proves `prim_dim == top_leak_seg` is a confounded proxy (e.g. Uttar Pradesh safe at 7% without COD),
+    # promote the TRUE root-cause driver (e.g. payment_gateway = COD) so Section 2, Section 4 & Section 6 NEVER contradict!
+    _confounder_note_en = ""
+    _confounder_note_hi = ""
+    if omni_report and not is_cb_active and prim_dim and top_leak_seg:
+        for _cf in (omni_report.get("confounder_insights") or []):
+            _app_d = str(_cf.get("apparent_dim") or "")
+            _app_s = str(_cf.get("apparent_segment") or _cf.get("apparent_seg") or "")
+            if _app_d == str(prim_dim) and _app_s == str(top_leak_seg):
+                _true_d = str(_cf.get("confounder_dim") or _cf.get("true_driver_dim") or "")
+                _true_s = str(_cf.get("confounder_segment") or _cf.get("true_driver_seg") or "")
+                if _true_d and _true_s and _true_d in df_fact.columns:
+                    _n_td, _r_td, _ro_td = _compute_seg_vs_rest(_true_d, _true_s)
+                    if _n_td > 0 and _r_td > _ro_td:
+                        _orig_app_seg = top_leak_seg
+                        _safe_abs = float(_cf.get("rate_when_confounder_absent_pct") or _cf.get("safe_baseline_rate_pct") or 0.0)
+                        _confounder_note_en = (
+                            f"\n- **Confounder Shield (Simpson's Paradox Resolved)**: At surface level `{prim_dim} = '{_orig_app_seg}'` looked risky, "
+                            f"but isolating `{_true_d} = '{_true_s}'` proves `{_orig_app_seg}` without `{_true_s}` fails at just **{_safe_abs:.2f}%** (safe!) — fix **`{_true_s}`** directly instead of blocking `{_orig_app_seg}`."
+                        )
+                        _confounder_note_hi = (
+                            f"\n- **असली जड़ (Confounder Shield)**: ऊपर से `{prim_dim} = '{_orig_app_seg}'` खराब दिख रहा था, लेकिन बिना `{_true_s}` के `{_orig_app_seg}` में फेलियर सिर्फ़ **{_safe_abs:.2f}%** (बिल्कुल सुरक्षित) है — इसलिए `{_orig_app_seg}` को बंद करने के बजाय सीधे **`{_true_s}`** को सुधारें।"
+                        )
+                        prim_dim = _true_d
+                        top_leak_seg = _true_s
+                        top_leak_rate = _r_td
+                        rest_rate = _ro_td
+                break
+
     if not is_cb_active and prim_dim and top_leak_seg and top_leak_seg != "N/A" and top_leak_rate > 0.0 and top_leak_rate > rest_rate:
         _bn_seg_en = humanize_segment(prim_dim, top_leak_seg, "en", vocab)
         _bn_seg_hi = humanize_segment(prim_dim, top_leak_seg, "hi", vocab)
@@ -789,11 +836,11 @@ def generate_plain_business_summary(
         bottleneck_en = (
             f"- **Main Bottleneck Identified**: Group `{prim_dim}` = **'{top_leak_seg}'** has the highest failure rate at **{top_leak_rate:.2f}%** (compared to {rest_rate:.2f}% across the rest of the business).\n"
             f"- **In Plain Words**: In **{_bn_seg_en}**, **{_bn_10_en}** {ent_en} {fail_en} — vs only **{_bn_rest_10_en}** in the rest of your business.{_why_bn_en}\n"
-            f"- **What to Focus On First**: Fix **{_bn_seg_en}** first — this single change delivers the fastest improvement for your {vocab.get('action_owner_en', 'team')}."
+            f"- **What to Focus On First**: Fix **{_bn_seg_en}** first — this single change delivers the fastest improvement for your {vocab.get('action_owner_en', 'team')}.{_confounder_note_en}"
         )
         bottleneck_hi = (
             f"- **Sabse Bada Problem Kahan Hai?**: **{_bn_seg_hi}** (`{prim_dim}` = **'{top_leak_seg}'**) mein **{_bn_10_hi}** {ent_hi} {fail_hi} ({top_leak_rate:.2f}% vs baaki business mein sirf {rest_rate:.2f}% · {_bn_rest_10_hi}).{_why_bn_hi}\n"
-            f"- **Team Ka Focus**: Sabse pehle **{_bn_seg_hi}** par dhyan dein — yahin se sabse tez sudhar milega."
+            f"- **Team Ka Focus**: Sabse pehle **{_bn_seg_hi}** par dhyan dein — yahin se sabse tez sudhar milega.{_confounder_note_hi}"
         )
     else:
         dim_name_str = f"`{prim_dim}`" if prim_dim else "sub-segment"
@@ -841,10 +888,26 @@ def generate_plain_business_summary(
         _b_rng_en = humanize_interval(b_range, "en")
         _w_rng_hi = humanize_interval(w_range, "hi")
         _b_rng_hi = humanize_interval(b_range, "hi")
+        try:
+            try:
+                from .column_semantic_profiler import detect_time_encoding, format_semantic_range
+            except ImportError:
+                from column_semantic_profiler import detect_time_encoding, format_semantic_range
+            if col_n in df_fact.columns and detect_time_encoding(col_n, df_fact[col_n]):
+                _sem_w = format_semantic_range(col_n, w_range, df_fact[col_n])
+                _sem_b = format_semantic_range(col_n, b_range, df_fact[col_n])
+                _w_rng_en = f"{_sem_w} ({w_range})"
+                _b_rng_en = f"{_sem_b} ({b_range})"
+                _w_rng_hi = f"{_sem_w} ({w_range})"
+                _b_rng_hi = f"{_sem_b} ({b_range})"
+        except Exception:
+            pass
 
+        _b_rate_phrase_en = rate_out_of_ten_phrase(b_rate, 'en')
+        _vs_prefix_en = "vs" if str(_b_rate_phrase_en).lower().startswith("only ") else "vs only"
         cliff_text_en = (
             f"- **Key Operational Red-Line**: In metric `{col_n}`, when values reach **{w_range}**, failure risk surges abruptly to **{w_rate:.2f}%** (compared to **{b_rate:.2f}%** in range {b_range}).\n"
-            f"- **In Plain Words**: Once **{_col_lbl_en}** crosses **{_w_rng_en}**, **{rate_out_of_ten_phrase(w_rate, 'en')}** {ent_en} {fail_en} — vs only **{rate_out_of_ten_phrase(b_rate, 'en')}** when kept at **{_b_rng_en}**. Set an early alert before {ent_en} cross this line."
+            f"- **In Plain Words**: Once **{_col_lbl_en}** crosses **{_w_rng_en}**, **{rate_out_of_ten_phrase(w_rate, 'en')}** {ent_en} {fail_en} — {_vs_prefix_en} **{_b_rate_phrase_en}** when kept at **{_b_rng_en}**. Set an early alert before {ent_en} cross this line."
         )
         cliff_text_hi = (
             f"- **Khatre Ki Laal Rekha (Danger Limit)**: Jaise hi **{_col_lbl_hi}** (`{col_n}`) **{_w_rng_hi}** pahunchta hai, **{rate_out_of_ten_phrase(w_rate, 'hi')}** {ent_hi} {fail_hi} ({w_rate:.2f}% — jabki **{_b_rng_hi}** mein yeh sirf **{b_rate:.2f}%** rehta hai).\n"
@@ -965,6 +1028,29 @@ def generate_plain_business_summary(
             pass
 
     # =========================================================================
+    # BLOCK 7 & 8: Layer 4 Canonical Evidence Graph + V10.0 Universal Strategist Playbook
+    # =========================================================================
+    causal_sec_en = ""
+    causal_sec_hi = ""
+    try:
+        ceg_path = out_dir / "canonical_evidence_graph.json"
+        if ceg_path.exists():
+            _ceg = json.loads(ceg_path.read_text(encoding="utf-8"))
+            if _ceg.get("causal_narrative_md_en"):
+                causal_sec_en += "\n" + str(_ceg["causal_narrative_md_en"])
+            if _ceg.get("causal_narrative_md_hi"):
+                causal_sec_hi += "\n" + str(_ceg["causal_narrative_md_hi"])
+        v10_path = out_dir / "universal_strategy_playbook.json"
+        if v10_path.exists():
+            _v10 = json.loads(v10_path.read_text(encoding="utf-8"))
+            if _v10.get("strategy_markdown_en"):
+                causal_sec_en += "\n" + str(_v10["strategy_markdown_en"])
+            if _v10.get("strategy_markdown_hi"):
+                causal_sec_hi += "\n" + str(_v10["strategy_markdown_hi"])
+    except Exception:
+        pass
+
+    # =========================================================================
     # Full Document Assembly
     # =========================================================================
     brief_en = f"""## 🇬🇧 Executive Business Summary (Plain English — Zero Jargon)
@@ -983,7 +1069,7 @@ Across **{total_records:,} {ent_en}** audited in your dataset, our system found 
 
 ### 5. Immediate Team Action Worklist (`actionable_priority_worklist.csv`)
 - **Preventive Watch ({n_prev_watch:,} high-risk {ent_en})**: Active {ent_en} that have NOT yet failed but sit in the danger zone. Have your {vocab.get('action_owner_en', 'team')} check these first.
-- **Root-Cause & Recovery Audit ({n_loss_audit:,} {ent_en})**: Already-failed {ent_en} ranked by impact so your team can fix the root cause fast.{omni_sec_en}
+- **Root-Cause & Recovery Audit ({n_loss_audit:,} {ent_en})**: Already-failed {ent_en} ranked by impact so your team can fix the root cause fast.{omni_sec_en}{causal_sec_en}
 """
 
     brief_hi = f"""## 🇮🇳 Business X-Ray Summary (Simple Hinglish — Seedhi Bhasha Mein)
@@ -1002,7 +1088,7 @@ Aapke check kiye gaye **{total_records:,} {ent_hi}** mein se, system ne **{targe
 
 ### 5. Aaj Subah Team Ko Kya Kaam Dein? (`actionable_priority_worklist.csv`)
 - **Bachav Soochi - Preventive Watch ({n_prev_watch:,} {ent_hi})**: Yeh wo {ent_hi} hain jo abhi kharab nahi hue hain, par khatre ke daayre mein hain. Apni {vocab.get('action_owner_hi', 'team')} se inki turant jaanch karwayein.
-- **Root-Cause Audit ({n_loss_audit:,} {ent_hi})**: Yeh wo {ent_hi} hain jahan kharabi pehle hi ho chuki hai — inse asli wajah pakad kar aage ka nuksan rokein.{omni_sec_hi}
+- **Root-Cause Audit ({n_loss_audit:,} {ent_hi})**: Yeh wo {ent_hi} hain jahan kharabi pehle hi ho chuki hai — inse asli wajah pakad kar aage ka nuksan rokein.{omni_sec_hi}{causal_sec_hi}
 """
 
     full_brief_md = brief_en.strip() + "\n\n---\n\n" + brief_hi.strip() + "\n"

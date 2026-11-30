@@ -258,6 +258,7 @@ class ConversationalBusinessQAEngine:
         self.temporal_summary = self._load_json("temporal_trend_summary.json")
         self.questions_200 = self._load_json("universal_200_questions_report.json")
         self.growth_inventory = self._load_json("growth_inventory_report.json")
+        self.profit_loss_mind = self._load_json("profit_loss_human_mind.json")
 
         # Load Parquet fact table and initialize canonical targets
         self.df_fact = pd.read_parquet(self.fact_parquet)
@@ -2126,10 +2127,55 @@ Respond with ONLY JSON."""
             return hi_map.get(low, str(col_name).replace("_", " ").title())
         return en_map.get(low, str(col_name).replace("_", " ").title())
 
+    def _is_fractional_discount_ratio_col(self, col_name: str, val: Optional[float] = None) -> bool:
+        """Detects ratio/percentage discount columns (e.g. avg_discount=0.26 or Discount in [0,1]) so they never get '$'."""
+        low = str(col_name or "").strip().lower()
+        if "discount" not in low:
+            return False
+        if any(m in low for m in ("amount", "inr", "usd", "eur", "gbp", "value", "total_discount", "sum_discount")):
+            return False
+        # Explicitly percentage/rate/average discount aliases
+        if any(k in low for k in ("pct", "percent", "rate", "ratio", "avg_discount", "mean_discount")):
+            return True
+        # Check physical source Discount column range in df_fact
+        for c in self.df_fact.columns:
+            if c.lower() == low or (low == "discount" and c.lower() == "discount"):
+                if pd.api.types.is_numeric_dtype(self.df_fact[c]):
+                    s_nn = pd.to_numeric(self.df_fact[c], errors="coerce").dropna()
+                    if len(s_nn) > 0 and float(s_nn.min()) >= 0.0 and float(s_nn.max()) <= 1.0:
+                        return True
+        if val is not None and 0.0 <= float(val) <= 1.0:
+            # Check if any Discount column in df_fact is fractional [0, 1]
+            for c in self.df_fact.columns:
+                if "discount" in c.lower() and pd.api.types.is_numeric_dtype(self.df_fact[c]):
+                    s_nn = pd.to_numeric(self.df_fact[c], errors="coerce").dropna()
+                    if len(s_nn) > 0 and float(s_nn.min()) >= 0.0 and float(s_nn.max()) <= 1.0:
+                        return True
+        return False
+
+    def _format_pct_or_ratio_val(self, col_name: str, val: float) -> str:
+        """Formats percentage/rate/fractional-discount columns cleanly as XX.XX% (multiplying [0,1] fractions by 100)."""
+        v = float(val)
+        low = str(col_name or "").strip().lower()
+        # Convert [0, 1] fractional discount ratios (e.g. Superstore avg_discount=0.26 -> 26.00%)
+        if "discount" in low and "pct" not in low and "percent" not in low and 0.0 <= v <= 1.0:
+            is_frac_src = False
+            for c in self.df_fact.columns:
+                if "discount" in c.lower() and pd.api.types.is_numeric_dtype(self.df_fact[c]):
+                    s_nn = pd.to_numeric(self.df_fact[c], errors="coerce").dropna()
+                    if len(s_nn) > 0 and float(s_nn.min()) >= 0.0 and float(s_nn.max()) <= 1.0:
+                        is_frac_src = True
+                        break
+            if is_frac_src:
+                return f"**{v * 100.0:.2f}%**"
+        return f"**{v:.2f}%**"
+
     def _is_money_column(self, col_name: str) -> bool:
         low = str(col_name or "").strip().lower()
-        if any(k in low for k in ("rate", "pct", "percent", "count", "orders", "events", "records", "days", "rank", "roas", "multiplier")):
-            if not any(m in low for m in ("amount", "value", "drag", "loss", "margin", "profit", "revenue", "cost", "aov", "discount", "inr", "usd")):
+        if self._is_fractional_discount_ratio_col(col_name):
+            return False
+        if any(k in low for k in ("rate", "pct", "percent", "ratio", "count", "orders", "events", "records", "days", "rank", "roas", "multiplier")):
+            if not any(m in low for m in ("amount", "value", "drag", "loss", "margin", "profit", "revenue", "cost", "aov", "inr", "usd")):
                 return False
         if self.cost_col and low == str(self.cost_col).lower():
             return True
@@ -2298,6 +2344,68 @@ Respond with ONLY JSON."""
         except Exception:
             return ""
 
+    def _build_prescriptive_pnl_note(self, question: str, lang: str) -> str:
+        """
+        Enriches compound multi-intent questions (e.g. 'Which sub-category loses the most money
+        and what discount cap fixes it?') with grounded V13 Counterfactual Profit & Loss levers.
+        """
+        pl = self.profit_loss_mind
+        if not isinstance(pl, dict):
+            return ""
+        q_low = str(question or "").lower()
+        wants_action = any(
+            re.search(pat, q_low)
+            for pat in (
+                r"\bfix(?:es|ing)?\b", r"\bcap\b", r"\bceiling\b", r"\bstop\b", r"\bcut\b",
+                r"\bhow\s+to\b", r"\brecommend", r"\bstrategy\b", r"\baction\b", r"\breprice\b",
+                r"\bincrease\s+profit\b", r"\bgrow\s+profit\b", r"\breduce\s+loss\b",
+                r"\bkaise\b", r"\brok(?:e|na|ein)\b", r"\bsudhar", r"\bupay\b", r"\bbadhaye",
+            )
+        )
+        if not wants_action:
+            return ""
+
+        loss_levers = pl.get("loss_cutting_levers") or []
+        profit_levers = pl.get("profit_creation_levers") or []
+        wants_profit_growth = any(k in q_low for k in ("increase profit", "grow profit", "make profit", "new profit", "badhaye", "munafa badha"))
+        pool = (profit_levers + loss_levers) if wants_profit_growth else (loss_levers + profit_levers)
+        if not pool:
+            return ""
+
+        # Rank lever matching keywords in the question first (e.g. 'discount' -> Discount Cap lever)
+        q_words = set(re.findall(r"[a-z0-9]+", q_low))
+        def _match_score(lv: Dict[str, Any]) -> Tuple[int, int]:
+            blob = f"{lv.get('target_dimension','')} {lv.get('target_label','')} {lv.get('title_en','')}".lower()
+            ov = sum(1 for w in q_words if len(w) >= 3 and w in blob)
+            return (ov, int(lv.get("lever_survival_score") or 0))
+
+        ranked = sorted(pool, key=_match_score, reverse=True)
+        top_lv = ranked[0]
+        sc = top_lv.get("lever_survival_score")
+        sc_txt = f" (Battle Score {sc}/100)" if sc is not None else ""
+        if lang == "english":
+            title = top_lv.get("title_en") or ""
+            act = top_lv.get("monday_morning_action_en") or top_lv.get("test_14_days_en") or ""
+            gain = top_lv.get("realistic_net_gain_fmt") or top_lv.get("realistic_upside_fmt") or ""
+            be = top_lv.get("breakeven_rule") or top_lv.get("honest_risk_and_guardrail") or ""
+            return (
+                f"\n\n⚔️ **Verified Fix / Action Plan (V13 Profit & Loss Mind{sc_txt}):**\n"
+                f"- **{title}**: {act}\n"
+                f"- **Counterfactual Impact**: {gain}"
+                + (f"\n- **Break-Even / Guardrail**: {be}" if be else "")
+            )
+        else:
+            title = top_lv.get("title_hi") or top_lv.get("title_en") or ""
+            act = top_lv.get("monday_morning_action_hi") or top_lv.get("test_14_days_hi") or top_lv.get("monday_morning_action_en") or ""
+            gain = top_lv.get("realistic_net_gain_fmt_hi") or top_lv.get("realistic_upside_fmt_hi") or top_lv.get("realistic_net_gain_fmt") or ""
+            be = top_lv.get("breakeven_rule_hi") or top_lv.get("breakeven_rule") or ""
+            return (
+                f"\n\n⚔️ **प्रमाणित समाधान व एक्शन प्लान (V13 Profit & Loss Mind{sc_txt}):**\n"
+                f"- **{title}**: {act}\n"
+                f"- **अनुमानित असर**: {gain}"
+                + (f"\n- **ब्रेक-ईवन नियम**: {be}" if be else "")
+            )
+
     def _format_grounded_answer(
         self,
         question: str,
@@ -2323,6 +2431,9 @@ Respond with ONLY JSON."""
             )
 
         takeaway = self._build_doctor_takeaway(df, lang)
+        action_note = self._build_prescriptive_pnl_note(question, lang)
+        if action_note:
+            takeaway = (takeaway or "") + action_note
 
         # Single Aggregate Row
         if len(df) == 1 and len(df.columns) <= 10:
@@ -2335,8 +2446,8 @@ Respond with ONLY JSON."""
                 elif isinstance(val, (int, np.integer)):
                     val_str = f"**{val:,}**"
                 elif isinstance(val, (float, np.floating)):
-                    if "pct" in col_name.lower() or "rate" in col_name.lower():
-                        val_str = f"**{val:.2f}%**"
+                    if "pct" in col_name.lower() or "rate" in col_name.lower() or self._is_fractional_discount_ratio_col(col_name, float(val)):
+                        val_str = self._format_pct_or_ratio_val(col_name, float(val))
                     elif self._is_money_column(col_name):
                         val_str = self._format_money_val(float(val))
                     elif float(val).is_integer():
@@ -2399,8 +2510,8 @@ Respond with ONLY JSON."""
                 if isinstance(val, (int, np.integer)):
                     parts.append(f"{lbl}: **{int(val):,}**")
                 elif isinstance(val, (float, np.floating)):
-                    if "pct" in col_name.lower() or "rate" in col_name.lower():
-                        parts.append(f"{lbl}: **{float(val):.2f}%**")
+                    if "pct" in col_name.lower() or "rate" in col_name.lower() or self._is_fractional_discount_ratio_col(col_name, float(val)):
+                        parts.append(f"{lbl}: {self._format_pct_or_ratio_val(col_name, float(val))}")
                     elif self._is_money_column(col_name):
                         parts.append(f"{lbl}: {self._format_money_val(float(val), sym_override=row_sym_override, numbering_override=row_num_override)}")
                     elif float(val).is_integer():

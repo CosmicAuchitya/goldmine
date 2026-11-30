@@ -1,0 +1,124 @@
+[
+  {
+    "case": "05_us_superstore_profitability",
+    "sec": 29.4,
+    "target": "Profit",
+    "auc": 0.9837,
+    "mastermind_conf": 100,
+    "pl_mode": "HUMAN_FOUNDER_MIND_GEMINI_GROUNDED",
+    "verdict_en": "Listen, your top-line revenue numbers are lying to you because 1,393 heavily discounted orders are actively bleeding $138,515 in negative profit. Meanwhile, your real cash is sitting locked in high-margin categories like Labels and Paper that you are starving of ad budget. Your immediate Monday move is to lock down all discounts at 20% and redirect traffic to your high-margin catalog.",
+    "verdict_hi": "देखिए भाई, आपकी सेल (टॉप-लाइन रेवेन्यू) देखकर खुश होने की ज़रूरत नहीं है क्योंकि 20% से ज़्यादा डिस्काउंट वाले 1,393 ऑर्डर मिलकर सीधा $138,515 का चूना लगा रहे हैं। असली मुनाफ़ा Labels और Paper जैसी कैटेगरी में छुपा है जहाँ आप बजट नहीं लगा रहे। सोमवार सुबह सबसे पहला काम यह करें कि चेकआउट पर 20% का हार्ड लॉक लगाएँ और सारा फोकस हाई-मार्जिन चीज़ों पर शिफ्ट करें।",
+    "loss_levers": [
+      {
+        "title": "Enforce Hard 20% Discount Ceiling (Stop Direct Cash Bleed)",
+        "net_gain": "+$158,296 net profit swing",
+        "breakeven": "Even if 100% of `Discount > 20%` buyers walked away, total company profit STILL jumps by +$135,376 (current profit $286,397 -> $421,773)!"
+      },
+      {
+        "title": "Reprice or Prune Net-Negative Segments (Tables)",
+        "net_gain": "+$15,671 annual profit recovery (at 70% turnaround)",
+        "breakeven": "Minimum +8.6% net realized price (via list price lift or supplier rebate) brings `Tables` to $0 break-even."
+      },
+      {
+        "title": "Plug #1 Operational Bleed in `Discount > 0.2`",
+        "net_gain": "+$101,564 net after ~18% intervention/friction allowance",
+        "breakeven": "As long as intervention cost per saved order stays below $245.26 (break-even ceiling), every saved case adds net profit."
+      }
+    ],
+    "profit_engines": [
+      {
+        "title": "Scale Under-Invested High-Margin Stars (Labels)",
+        "upside": "+$11,641 net profit from +25% volume shift into top 3 stars"
+      },
+      {
+        "title": "Capture Unused Pricing Power (Trim Unnecessary Small Discounts)",
+        "upside": "+$50,513 pure bottom-line profit (by trimming 25% of unnecessary giveaways)"
+      },
+      {
+        "title": "Monetize & Clone Your Proven Winner `Sub-Category = Paper`",
+        "upside": "Shifting 15% of non-winning volume (1,294 orders) into `Sub-Category = Paper` blueprint prevents ~281 adverse orders (~$72,294 retained value)"
+      }
+    ],
+    "guard": "100.0% VERIFIED TRUTH",
+    "violations": []
+  },
+  {
+    "case": "03_bank_customer_churn",
+    "sec": 18.9,
+    "target": "Exited",
+    "auc": 0.8285,
+    "mastermind_conf": 83,
+    "pl_mode": "HUMAN_FOUNDER_MIND_GEMINI_GROUNDED",
+    "verdict_en": "Listen up: your entire business is leaking cash because 3,215 accounts in the `Age > 41` segment are failing at a brutal 39.9% rate. Meanwhile, your healthy 79.6% baseline is subsidizing this silent bleed, and your `NumOfProducts = 2` cohort is sitting there quietly proving how winning retention is done with just a 7.6% adverse rate. Stop wasting capital on blanket changes for the whole base; on Monday morning, we surgically lock down the Top-10% high-risk queue and immediately start migrating customers into that proven two-product blueprint.",
+    "verdict_hi": "सुनिए: आपका बिज़नेस चुपचाप पैसा गंवा रहा है क्योंकि `Age > 41` वाले 3,215 खाते 39.9% की खतरनाक असफलता दर से बैठ रहे हैं। दूसरी तरफ, आपका `NumOfProducts = 2` वाला सेगमेंट सिर्फ 7.6% फेलियर रेट के साथ चुपचाप जीत रहा है और असली प्रॉफिट का रास्ता दिखा रहा है। पूरे बिज़नेस पर एक जैसी नीतियां बनाना बंद कीजिए; सोमवार सुबह सबसे पहले सिर्फ़ Top-10% हाई-रिस्क वाले खातों पर शिकंजा कसिए और ग्राहकों को दो-उत्पाद वाले सफल मॉडल में माइग्रेट करना शुरू करिए।",
+    "loss_levers": [
+      {
+        "title": "Plug #1 Operational Bleed in `Age > 41`",
+        "net_gain": "+$30.83M net after ~18% intervention/friction allowance",
+        "breakeven": "As long as intervention cost per saved account stays below $101,619 (break-even ceiling), every saved case adds net profit."
+      }
+    ],
+    "profit_engines": [
+      {
+        "title": "Monetize & Clone Your Proven Winner `NumOfProducts = 2`",
+        "upside": "Shifting 15% of non-winning volume (812 accounts) into `NumOfProducts = 2` blueprint prevents ~192 adverse accounts (~$19.16M retained value)"
+      }
+    ],
+    "guard": "100.0% VERIFIED TRUTH",
+    "violations": []
+  },
+  {
+    "case": "04_telco_customer_churn",
+    "sec": 23.0,
+    "target": "Churn",
+    "auc": 0.8435,
+    "mastermind_conf": 81,
+    "pl_mode": "HUMAN_FOUNDER_MIND_GEMINI_GROUNDED",
+    "verdict_en": "Listen, right now your business is leaking cash because new customers inside 'tenure <= 69' are jumping ship at a brutal 28.9% rate compared to just 3.5% in the rest of the operation. Meanwhile, you're sitting on a massive goldmine in your 'Contract = Two year' segment, which naturally runs at an ultra-low 2.8% failure rate. Your immediate Monday-morning move is to stop wasting money on blanket discounts or chasing fake traps like 'OnlineBackup = No', and instead focus your defensive energy strictly on the high-risk 'tenure <= 69' queue.",
+    "verdict_hi": "सुनिए, अभी आपका बिज़नेस खून के आंसू रो रहा है क्योंकि 'tenure <= 69' वाले नए ग्राहक 28.9% की भयानक रफ्तार से भाग रहे हैं, जबकि बाकी बिज़नेस में ये सिर्फ 3.5% है। दूसरी तरफ, आपके पास 'Contract = Two year' में छिपा हुआ सोना है जो सिर्फ 2.8% फेल होता है। सोमवार सुबह आपका पहला काम यह होना चाहिए कि पूरे बिज़नेस पर छूट बांटना बंद करें और 'OnlineBackup = No' जैसी फर्जी आग बुझाने के बजाय सिर्फ 'tenure <= 69' वाले हाई-रिस्क ग्राहकों को बचाएं।",
+    "loss_levers": [
+      {
+        "title": "Plug #1 Operational Bleed in `tenure <= 69`",
+        "net_gain": "+$39,407 net after ~18% intervention/friction allowance",
+        "breakeven": "As long as intervention cost per saved subscriber stays below $74.16 (break-even ceiling), every saved case adds net profit."
+      }
+    ],
+    "profit_engines": [
+      {
+        "title": "Shift Acquisition & Mix Toward Proven Winner `Contract = Two year`",
+        "upside": "+424 healthy subscribers added at 2.8% risk (25% mix expansion)"
+      },
+      {
+        "title": "Monetize & Clone Your Proven Winner `Contract = Two year`",
+        "upside": "Shifting 15% of non-winning volume (802 subscribers) into `Contract = Two year` blueprint prevents ~250 adverse subscribers (~$16,507 retained value)"
+      }
+    ],
+    "guard": "100.0% VERIFIED TRUTH",
+    "violations": []
+  },
+  {
+    "case": "07_ecommerce_shipping_logistics",
+    "sec": 18.4,
+    "target": "Reached.on.Time_Y.N",
+    "auc": 0.7336,
+    "mastermind_conf": 55,
+    "pl_mode": "HUMAN_FOUNDER_MIND_GEMINI_GROUNDED",
+    "verdict_en": "Listen, you are hemorrhaging $156,673 right now because shipments inside `Weight_in_gms <= 4149` are failing at a brutal 76.7% rate. You are bleeding cash by treating all freight the same instead of protecting your margins on heavy vs light loads. Your #1 Monday move is to stop blanket discounts and deploy a surgical fix strictly to the Top-10% high-risk queue.",
+    "verdict_hi": "सुनो, तुम्हारे बिज़नेस में अभी `Weight_in_gms <= 4149` वाले शिपमेंट 76.7% फेल हो रहे हैं जिससे सीधा नुकसान हो रहा है। तुम हर ऑर्डर पर एक जैसा डिस्काउंट देकर अपना पैसा पानी में बहा रहे हो। सोमवार सुबह तुम्हारा सबसे पहला कदम यह होना चाहिए कि पूरे बिज़नेस को छेड़े बिना सिर्फ़ Top-10% हाई-रिस्क ऑर्डर्स पर सख्ती से रोक लगाओ।",
+    "loss_levers": [
+      {
+        "title": "Plug #1 Operational Bleed in `Weight_in_gms <= 4149`",
+        "net_gain": "+$128,472 net after ~18% intervention/friction allowance",
+        "breakeven": "As long as intervention cost per saved shipment stays below $209.18 (break-even ceiling), every saved case adds net profit."
+      }
+    ],
+    "profit_engines": [
+      {
+        "title": "Monetize & Clone Your Proven Winner `Prior_purchases = 5`",
+        "upside": "Shifting 15% of non-winning volume (1,457 shipments) into `Prior_purchases = 5` blueprint prevents ~162 adverse shipments (~$33,694 retained value)"
+      }
+    ],
+    "guard": "100.0% VERIFIED TRUTH",
+    "violations": []
+  }
+]

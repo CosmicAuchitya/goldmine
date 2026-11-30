@@ -124,17 +124,26 @@ def scrub_sample_values(col_name: str, samples: List[Any]) -> List[Any]:
     """
     Anonymizes sample values locally:
     1. Masks all values if column name matches multilingual PII / remarks taxonomy.
-    2. Masks unstructured free-text prose (>45 chars with >=3 spaces) to prevent leaked names/notes.
-    3. Scrubs regex PII patterns across all remaining string samples.
+    2. Never corrupts pure numeric floats/GPS coordinates (e.g. 40.7128392, -116.453219) with phone/Aadhaar regexes.
+    3. Masks unstructured free-text prose (>45 chars with >=3 spaces) to prevent leaked names/notes.
+    4. Scrubs regex PII patterns across all remaining string samples.
     """
     col_lower = str(col_name).lower().strip()
-    is_sensitive_name = is_sensitive_column_name(col_name)
+    is_geo_or_numeric_col = any(
+        k in col_lower
+        for k in ("latitude", "longitude", "_lat", "_lon", "elevation", "heading", "threshold", "length_ft", "width_ft", "amount", "price", "salary", "distance")
+    )
+    is_sensitive_name = is_sensitive_column_name(col_name) and not is_geo_or_numeric_col
+    _pure_number_re = re.compile(r"^-?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?$")
 
     scrubbed = []
     for s in samples:
         s_str = str(s).strip()
         if is_sensitive_name:
             scrubbed.append(f"[MASKED_{re.sub(r'[^A-Z0-9]+', '_', col_lower.upper()).strip('_')}]")
+        elif is_geo_or_numeric_col or _pure_number_re.match(s_str):
+            # Preserve pure numeric measurements & coordinates (never mis-redact decimal digits as phone/Aadhaar)
+            scrubbed.append(_sanitize_header_str(s_str, max_len=60))
         elif len(s_str) > 45 and s_str.count(" ") >= 3:
             scrubbed.append(f"[MASKED_FREETEXT_LEN_{len(s_str)}]")
         else:

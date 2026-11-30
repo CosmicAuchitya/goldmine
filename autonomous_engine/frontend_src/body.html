@@ -161,16 +161,37 @@
 
         <div id="dropzone" class="dropzone-box" onclick="document.getElementById('fileInput').click()">
           <input id="fileInput" type="file" multiple accept=".csv,.tsv,.xlsx,.xls,.parquet,.pdf,.zip" class="hidden" onchange="handleFileSelection(event)" />
+          <input id="folderInput" type="file" webkitdirectory directory multiple class="hidden" onchange="handleFileSelection(event)" />
           <div class="dropzone-icon">
             <svg width="24" height="24" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
               <path stroke-linecap="round" stroke-linejoin="round" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-8l-4-4m0 0L8 8m4-4v12" />
             </svg>
           </div>
-          <div class="dropzone-title" data-i18n="dropTitle">Drop your Excel or CSV file here, or click to pick</div>
-          <div class="dropzone-sub" data-i18n="dropSub">Supports single files or multiple linked sheets (Orders + Customers). 100% private.</div>
-          <button type="button" class="btn btn-primary" onclick="event.stopPropagation(); document.getElementById('fileInput').click();">
-            <span data-i18n="btnPickFile">Choose File from Computer</span>
-          </button>
+          <div class="dropzone-title" data-i18n="dropTitle">Drop Excel, CSV, Parquet files or a whole Folder here</div>
+          <div class="dropzone-sub" data-i18n="dropSub">Supports single files, multiple Excel sheets, or entire Parquet / project folders. 100% private.</div>
+          <div style="display: flex; gap: 10px; justify-content: center; flex-wrap: wrap;">
+            <button type="button" class="btn btn-primary" onclick="event.stopPropagation(); document.getElementById('fileInput').click();">
+              <span data-i18n="btnPickFile">Choose Files from Computer</span>
+            </button>
+            <button id="btnPickFolder" type="button" class="btn btn-secondary" onclick="event.stopPropagation(); document.getElementById('folderInput').click();">
+              📁 Upload Folder (Parquet / Multi-Sheet)
+            </button>
+          </div>
+        </div>
+
+        <!-- V8.0 MESSY MULTI-SHEET EXCEL AUTO-MERGER & CLEANER -->
+        <div class="v8-excel-cleaner-bar">
+          <div style="display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap;">
+            <div style="flex: 1 1 220px; min-width: 0;">
+              <div style="font-size: 12.5px; font-weight: 800; color: var(--text-primary);" id="v8ExcelCleanerTitle">🔄 Messy Multi-Sheet Excel (.xlsx)? Auto-Merge &amp; Clean Tabs</div>
+              <div style="font-size: 11.5px; color: var(--text-secondary);" id="v8ExcelCleanerSub">Merges Jan/Feb/Mar sheets, removes Tally subtotal rows &amp; duplicates, and fixes shorthand headers.</div>
+            </div>
+            <input id="v8ExcelCleanInput" type="file" accept=".xlsx,.xls" style="display: none;" onchange="runV8ExcelAutoCleaner(this.files)" />
+            <button id="btnV8ExcelClean" type="button" class="btn btn-secondary btn-sm" onclick="document.getElementById('v8ExcelCleanInput').click()">
+              🧹 Clean &amp; Merge Excel
+            </button>
+          </div>
+          <div id="v8ExcelReceiptCard" class="v8-excel-receipt hidden"></div>
         </div>
 
         <div class="simple-benefits">
@@ -342,6 +363,14 @@
             <option value="hi">Simple Hinglish Only</option>
           </select>
         </div>
+        <div class="form-field">
+          <label for="confirmUnitCostInput">6. Avg Cost per Failure (Optional)</label>
+          <input id="confirmUnitCostInput" type="number" min="0" step="any" placeholder="e.g. 1800 per delayed flight / breakdown" />
+        </div>
+        <div class="form-field" style="grid-column: 1 / -1;">
+          <label for="confirmBusinessContextInput">7. Business Context &amp; Key Constraint (Optional — helps Universal Strategist tailor advice to ANY industry)</label>
+          <input id="confirmBusinessContextInput" type="text" maxlength="400" placeholder="e.g. Regional low-cost airline trying to cut evening delays without buying new aircraft" />
+        </div>
       </div>
     </section>
 
@@ -500,6 +529,50 @@
           <span id="v7ImpactVerdictBadge" class="v7-level-pill">VERIFIED</span>
           <span id="v7ImpactHeadline" style="font-size: 13px; font-weight: 600; color: var(--text-primary); flex: 1 1 240px;"></span>
           <span id="v7ImpactMeta" style="font-size: 12px; color: var(--text-muted);" class="tabular-nums"></span>
+        </section>
+
+        <!-- V10.0 NEURO-SYMBOLIC UNIVERSAL BUSINESS STRATEGIST & MULTIVARIATE CAUSAL CHAIN -->
+        <section id="v10UniversalStrategistSection" class="v10-strategist-card hidden" aria-label="Universal Principal Business Strategist">
+          <div class="v10-head-row">
+            <div style="flex: 1 1 320px; min-width: 0;">
+              <div class="section-eyebrow" style="margin-bottom: 4px; color: var(--accent-sky);">
+                <span id="v10Eyebrow">V10 UNIVERSAL BUSINESS STRATEGIST · MULTIVARIATE CAUSAL BRAIN</span>
+                <span id="v10ModeBadge" class="topbar-lang-badge">100% Grounded</span>
+              </div>
+              <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
+                <span id="v10PhysicsBadge" class="v10-physics-pill">Operational Physics</span>
+                <h3 id="v10IndustryTitle" style="font-size: 16px; font-weight: 800; margin: 0; color: var(--text-primary);">Universal Strategy Playbook</h3>
+              </div>
+            </div>
+            <div id="v10Top10Pill" class="v10-t10-pill hidden"></div>
+          </div>
+
+          <p id="v10DiagnosisText" class="v10-diagnosis"></p>
+          <div id="v10ConfounderRuleBox" class="v10-confounder-box hidden"></div>
+          <div id="v10CausalChainBox" class="v10-chain-box hidden"></div>
+          <div id="v10RoadmapGrid" class="v10-roadmap-grid"></div>
+
+          <div id="v10UnitRoiBar" class="v10-unit-roi-bar hidden">
+            <div style="flex: 1 1 260px;">
+              <strong id="v10UnitRoiLabel" style="font-size: 12.5px; color: var(--text-primary);">Interactive Unit-Cost ROI Estimator (No Fake Defaults)</strong>
+              <div id="v10UnitRoiOutput" style="font-size: 12.5px; color: var(--text-secondary); margin-top: 3px;"></div>
+            </div>
+            <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
+              <input id="v10LiveUnitCostInput" type="number" min="0" step="any" placeholder="Cost per failure (e.g. 1800)" oninput="recalcV10UnitCostRoi()" />
+            </div>
+          </div>
+
+          <div id="v10MissingDataRow" class="v10-missing-row hidden"></div>
+
+          <!-- V12.0 HUMAN PROFIT & LOSS MIND (GENUINE LOSS-CUTTING & NEW PROFIT ENGINES) -->
+          <div id="v12HumanProfitLossBox" class="hidden" style="margin-top: 16px; padding-top: 16px; border-top: 1px dashed var(--border-subtle);">
+            <div class="section-eyebrow" style="margin-bottom: 6px; color: var(--accent-emerald);">
+              <span id="v12PlEyebrow">V12 HUMAN PROFIT &amp; LOSS MIND · GENUINE LOSS-CUTTING &amp; NEW PROFIT ENGINES</span>
+            </div>
+            <p id="v12PlVerdict" class="v10-diagnosis" style="margin-bottom: 12px;"></p>
+            <div id="v12PlGrid" style="display: grid; grid-template-columns: repeat(auto-fit, minmax(290px, 1fr)); gap: 12px;"></div>
+            <div id="v12PlTraps" class="v10-confounder-box hidden" style="margin-top: 10px;"></div>
+          </div>
         </section>
 
         <!-- V8 LIVE VISUAL CHARTS ROW (AT-A-GLANCE BARS + QUICK ACTION ROADMAP) -->
@@ -791,6 +864,20 @@
           </button>
         </div>
 
+        <!-- V8.0 UDHAAR / RECEIVABLES & CASHFLOW RECOVERY RADAR (LAZY-LOADED) -->
+        <section id="v8CashflowUdhaarSection" class="panel-card v8-cashflow-card hidden" style="margin-bottom: 18px;">
+          <div style="display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin-bottom: 12px;">
+            <div>
+              <div class="section-eyebrow" style="color: var(--accent-amber); margin-bottom: 3px;" id="v8CashflowEyebrow">UDHAAR &amp; CASHFLOW RECOVERY RADAR · 30 / 60 / 90+ DAYS</div>
+              <h2 id="v8CashflowTitle" style="font-size: 18px; font-weight: 800; margin: 0;">Stuck Cash Aging &amp; 1-Click WhatsApp Payment Follow-Ups</h2>
+              <p id="v8CashflowHeadline" style="font-size: 13px; color: var(--text-secondary); margin: 4px 0 0;"></p>
+            </div>
+            <span id="v8CashflowQuickReleaseBadge" class="v7-level-pill">35% Quick Release</span>
+          </div>
+          <div id="v8AgingBucketsGrid" class="v8-aging-grid"></div>
+          <div id="v8OverduePartiesWrap" class="table-scroll" style="margin-top: 12px; max-height: 310px;"></div>
+        </section>
+
         <!-- Actionable Priority Table -->
         <section class="worklist-panel">
           <div class="worklist-toolbar">
@@ -832,8 +919,22 @@
         </section>
       </div>
 
-      <!-- TAB 3: SAVINGS CALCULATOR & SEGMENT BREAKDOWN -->
+      <!-- TAB 3: SAVINGS CALCULATOR, SIDE-BY-SIDE COMPARE & TARGET PACE METER -->
       <div id="tabPanel-calculator" class="tab-panel hidden">
+        <!-- V8.0 Zero-Lag Sub-Tool Switcher (Zero Topbar Crowding!) -->
+        <div class="v8-subtab-bar" role="tablist" aria-label="Calculator and Planning Tools">
+          <button type="button" class="v8-subtab-btn active" data-v8sub="sim" onclick="switchV8CalcSubTab('sim', this)">
+            🧮 <span id="lblV8SubSim">Savings Simulator</span>
+          </button>
+          <button type="button" class="v8-subtab-btn" data-v8sub="compare" onclick="switchV8CalcSubTab('compare', this)">
+            ⚖️ <span id="lblV8SubCompare">Side-by-Side Compare</span>
+          </button>
+          <button type="button" class="v8-subtab-btn" data-v8sub="goals" onclick="switchV8CalcSubTab('goals', this)">
+            🎯 <span id="lblV8SubGoals">Target &amp; Pace Meter</span>
+          </button>
+        </div>
+
+        <div id="v8SubPanel-sim">
         <!-- Interactive What-If Profit Simulator -->
         <div class="panel-card" style="margin-bottom: 22px;">
           <div class="section-eyebrow">
@@ -912,6 +1013,97 @@
             </table>
           </div>
         </section>
+        </div>
+
+        <!-- V8.0 SUB-PANEL 2: SIDE-BY-SIDE PERIOD & BRANCH COMPARATOR -->
+        <div id="v8SubPanel-compare" class="hidden">
+          <section class="panel-card">
+            <div class="section-eyebrow">
+              <span id="v8CmpEyebrow">SIDE-BY-SIDE STATISTICAL DIFF</span>
+              <span>TWO-PROPORTION Z-TEST VERIFIED</span>
+            </div>
+            <h2 id="v8CmpTitle" style="font-size: 19px; font-weight: 800; margin-bottom: 4px;">Compare Any Two Months or Business Groups</h2>
+            <p id="v8CmpLead" style="font-size: 13px; color: var(--text-secondary); margin-bottom: 14px;">
+              Compare Month A vs Month B or Branch/Partner A vs B side-by-side with exact statistical proof.
+            </p>
+            <div class="v8-cmp-controls">
+              <div class="v8-ctrl-field">
+                <label for="v8CmpModeSelect" id="v8CmpModeLbl">Compare By</label>
+                <select id="v8CmpModeSelect" class="form-control" onchange="onV8CompareModeChange()">
+                  <option value="segment">Group / Branch / Partner</option>
+                  <option value="period">Time Period (Month / Week)</option>
+                </select>
+              </div>
+              <div class="v8-ctrl-field" id="v8CmpDimWrap">
+                <label for="v8CmpDimSelect" id="v8CmpDimLbl">Dimension</label>
+                <select id="v8CmpDimSelect" class="form-control" onchange="onV8CompareDimChange()"></select>
+              </div>
+              <div class="v8-ctrl-field">
+                <label for="v8CmpValASelect" id="v8CmpValALbl">Side A (Baseline)</label>
+                <select id="v8CmpValASelect" class="form-control"></select>
+              </div>
+              <div class="v8-ctrl-field">
+                <label for="v8CmpValBSelect" id="v8CmpValBLbl">Side B (Compare Against)</label>
+                <select id="v8CmpValBSelect" class="form-control"></select>
+              </div>
+              <div class="v8-ctrl-field" style="align-self: flex-end;">
+                <button id="btnV8RunCompare" type="button" class="btn btn-primary" onclick="runV8SideBySideCompare()">
+                  ⚖️ Compare Now
+                </button>
+              </div>
+            </div>
+            <div id="v8CmpResultBox" class="hidden" style="margin-top: 16px;">
+              <div id="v8CmpVerdictBanner" class="v7-impact-banner" style="margin-bottom: 12px;"></div>
+              <div class="table-scroll">
+                <table class="data-table">
+                  <thead>
+                    <tr>
+                      <th id="v8CmpThMetric">Metric</th>
+                      <th id="v8CmpThA">Side A</th>
+                      <th id="v8CmpThB">Side B</th>
+                      <th id="v8CmpThDelta">Exact Difference</th>
+                    </tr>
+                  </thead>
+                  <tbody id="v8CmpTableBody"></tbody>
+                </table>
+              </div>
+            </div>
+          </section>
+        </div>
+
+        <!-- V8.0 SUB-PANEL 3: MONTHLY TARGET & RUN-RATE PACE METER -->
+        <div id="v8SubPanel-goals" class="hidden">
+          <section class="panel-card">
+            <div class="section-eyebrow">
+              <span id="v8GoalEyebrow">CUSTOM TARGET &amp; DAILY PACE METER</span>
+              <span id="v8GoalPeriodTag" class="tabular-nums">30-DAY RUN-RATE</span>
+            </div>
+            <h2 id="v8GoalTitle" style="font-size: 19px; font-weight: 800; margin-bottom: 4px;">Set Your Business Goals &amp; Track Live Pace</h2>
+            <p id="v8GoalLead" style="font-size: 13px; color: var(--text-secondary); margin-bottom: 14px;">
+              Set your target sales, maximum acceptable problem rate, or at-risk cash ceiling — see exact daily run-rate needed.
+            </p>
+            <div class="v8-cmp-controls" style="margin-bottom: 16px;">
+              <div class="v8-ctrl-field" id="v8GoalSalesField">
+                <label for="v8GoalSalesInput" id="v8GoalSalesLbl">30-Day Sales Target</label>
+                <input id="v8GoalSalesInput" type="number" min="0" step="1000" class="form-control" placeholder="e.g. 2500000" />
+              </div>
+              <div class="v8-ctrl-field">
+                <label for="v8GoalRateInput" id="v8GoalRateLbl">Max Problem Rate (%)</label>
+                <input id="v8GoalRateInput" type="number" min="0.5" max="100" step="0.5" class="form-control" placeholder="e.g. 8.0" />
+              </div>
+              <div class="v8-ctrl-field" id="v8GoalDragField">
+                <label for="v8GoalDragInput" id="v8GoalDragLbl">Max At-Risk Cash Cap</label>
+                <input id="v8GoalDragInput" type="number" min="0" step="1000" class="form-control" placeholder="e.g. 1500000" />
+              </div>
+              <div class="v8-ctrl-field" style="align-self: flex-end;">
+                <button id="btnV8SaveGoals" type="button" class="btn btn-primary" onclick="saveV8GoalTargets()">
+                  🎯 Save &amp; Update Pace
+                </button>
+              </div>
+            </div>
+            <div id="v8GoalGaugesGrid" class="v8-goal-grid"></div>
+          </section>
+        </div>
       </div>
 
       <!-- TAB 4: ASK QUESTIONS IN PLAIN LANGUAGE -->

@@ -223,12 +223,23 @@ class MicroLevelForensicInquiryEngine:
 
         coord_cols = {'longitude', 'latitude', 'lat', 'lon', 'alt', 'tz', 'tzone'}
         bookkeeping_cols = {'order_year', 'order_month', 'cogs_inr', 'gross_order_value_inr', 'return_reverse_shipping_inr'}
+        try:
+            try:
+                from .column_semantic_profiler import is_immutable_or_geo_column as _is_geo_col, is_identifier_column as _is_id_col
+            except ImportError:
+                from column_semantic_profiler import is_immutable_or_geo_column as _is_geo_col, is_identifier_column as _is_id_col
+        except Exception:
+            _is_geo_col = lambda c: False
+            _is_id_col = lambda c, s=None: False
         num_candidates = [
             c for c in self.df.select_dtypes(include=[np.number]).columns
             if c not in [self.target_col, self.cost_col, 'Id', 'id']
             and not c.lower().endswith(('_id', '_key'))
             and c.lower() not in coord_cols
             and not any(k in c.lower() for k in ['longitude', 'latitude'])
+            and not _is_geo_col(c)
+            and not _is_id_col(c, self.df[c])
+            and float(self.df[c].isna().mean()) <= 0.55
             and not is_index_artifact(c, self.df[c])
             and not is_pseudo_numeric_identifier(c, self.df[c])
             and not is_deterministic_target_leakage(c, self.df[c], self.target_series, self.target_col)
@@ -1532,8 +1543,13 @@ class StrategicDecisionEngine:
                     z_cand, p_cand = calculate_two_proportion_z_test(sum_v, cnt_v, k0_cand, n0_cand)
                     r0_pct = (k0_cand / n0_cand) * 100.0
                     is_sig_cand = (p_cand < 0.05) and (col_omnibus_p < 0.05) and (r_pct > r0_pct * 1.10)
+                    val_disp = (
+                        f"{round(float(val), 4):g}"
+                        if isinstance(val, (float, np.floating)) and np.isfinite(float(val))
+                        else str(val)
+                    )
                     candidates.append({
-                        "segment": f"{col} = {val}",
+                        "segment": f"{col} = {val_disp}",
                         "col": col,
                         "val": val,
                         "is_quantile": False,
@@ -1715,39 +1731,56 @@ class StrategicDecisionEngine:
                 proj_b = f"{path_b_reduction:,} {unit} prevented (60% Excess-Risk Compression)"
                 proj_c = f"{path_c_reduction:,} {unit} prevented (100% Baseline Parity)"
 
+            # Layer 5 Domain-Native Playbooks & Honest Effort Tiers (zero fake $5k-$15k / blind ₹5,000-₹15,000 templates!)
+            try:
+                try:
+                    from .column_semantic_profiler import resolve_unified_domain
+                except ImportError:
+                    from column_semantic_profiler import resolve_unified_domain
+                _dom_pb = resolve_unified_domain(
+                    columns=list(self.df.columns),
+                    target_col=self.target_col,
+                    is_financial=is_fin,
+                ).get("pathway_playbooks", {})
+            except Exception:
+                _dom_pb = {}
+            _pb_a = str(_dom_pb.get("A_en", "Deploy lightweight early-warning triage alerts on {cohort}")).format(cohort=f"`{high_risk_segment}`")
+            _pb_b = str(_dom_pb.get("B_en", "Execute targeted operational & SLA controls directly on {cohort}")).format(cohort=f"`{high_risk_segment}`")
+            _pb_c = str(_dom_pb.get("C_en", "Implement structural workflow & capacity redesign across {cohort}")).format(cohort=f"`{high_risk_segment}`")
+
             pathways = [
                 {
                     "path_name": "Pathway A: Conservative (25% Excess-Risk Compression via Early Warning Triage)",
-                    "strategy_type": "Low CapEx / Immediate Operational Triage",
-                    "implementation_cost": f"{fin_sym}5,000 - {fin_sym}15,000" if is_fin else "Internal Staff Hours (No CapEx)",
+                    "strategy_type": "Low Effort / Immediate Operational Pilot",
+                    "implementation_cost": "Low / Internal Ops Workflow (Budget TBD by Finance)" if is_fin else "Internal Staff Hours (No CapEx)",
                     "time_to_impact": "1 - 2 Weeks",
                     "projected_friction_reduction": proj_a,
                     "statistical_confidence_interval": ci_a_str,
-                    "fayda_pros": f"Zero organizational disruption; captures initial 25% of the {excess_events:.1f} attributable excess events in `{high_risk_segment}` via lightweight queue alerts.",
+                    "fayda_pros": f"Zero organizational disruption; {_pb_a} to capture the first 25% of the {excess_events:.1f} attributable excess events.",
                     "nuksan_cons": f"Leaves 75% of cohort excess risk ({max(0, int(round(excess_events)) - path_a_reduction):,} excess events) and baseline systemic friction unaddressed.",
-                    "collateral_friction": "Minor alert-fatigue among frontline staff if threshold rules are too sensitive."
+                    "collateral_friction": "Minor alert-fatigue if screening thresholds are set too broad; start with Top 10% highest-risk queue."
                 },
                 {
                     "path_name": "Pathway B: Surgical (60% Excess-Risk Compression in Bottleneck Cohort)",
-                    "strategy_type": "Moderate CapEx / Targeted Clinical or Operational Protocol",
-                    "implementation_cost": f"{fin_sym}25,000 - {fin_sym}50,000" if is_fin else "Dedicated Protocol Buffer & Daily Monitoring",
+                    "strategy_type": "Moderate Effort / Targeted Operational Protocol",
+                    "implementation_cost": "Moderate / Targeted Process & SLA Program (Finance Sign-Off)" if is_fin else "Dedicated Protocol Buffer & Daily Monitoring",
                     "time_to_impact": "30 - 45 Days",
                     "projected_friction_reduction": proj_b,
                     "statistical_confidence_interval": ci_b_str,
-                    "fayda_pros": f"Highest Return on Invested Effort; directly targets the statistically verified `{high_risk_segment}` bottleneck ({high_risk_rate}% vs {rest_rate}% rest-of-system, p = {p_val:.4e}, +{excess_rate_pct}% attributable excess risk).",
-                    "nuksan_cons": "Does not reduce the rest-of-system baseline failure rate; requires training frontline staff on cohort-specific triage.",
-                    "collateral_friction": "Requires cross-departmental coordination; minor initial resistance during protocol adoption."
+                    "fayda_pros": f"Highest Return on Invested Effort; {_pb_b} ({high_risk_rate}% vs {rest_rate}% rest-of-system, p = {p_val:.4e}, +{excess_rate_pct}% attributable excess risk).",
+                    "nuksan_cons": "Does not reduce the rest-of-system baseline failure rate; requires frontline coordination on cohort-specific controls.",
+                    "collateral_friction": "Requires cross-team capacity alignment and monitored transition during rollout."
                 },
                 {
                     "path_name": "Pathway C: Structural (100% Excess-Risk Elimination — Full Cohort Parity with Baseline)",
-                    "strategy_type": "High CapEx / Infrastructure & Automated Remediation",
-                    "implementation_cost": f"{fin_sym}100,000 - {fin_sym}250,000" if is_fin else "Dedicated Telemetry / Automated Infrastructure Revamp",
+                    "strategy_type": "Structural CapEx / Process & Capacity Redesign",
+                    "implementation_cost": "Structural Program / CapEx (CFO Budget Sign-Off Required)" if is_fin else "Dedicated Structural / Infrastructure Capacity Program",
                     "time_to_impact": "90 - 180 Days",
                     "projected_friction_reduction": proj_c,
                     "statistical_confidence_interval": ci_c_str,
-                    "fayda_pros": f"Brings `{high_risk_segment}` from {high_risk_rate}% down to exact statistical parity with the rest-of-population baseline ({rest_rate}%), eliminating all {path_c_reduction:,} attributable excess failures.",
-                    "nuksan_cons": "High upfront capital expenditure and 90-180 day payback horizon; cannot push failure rates below the rest-of-system baseline without global re-engineering.",
-                    "collateral_friction": "Heavy operational friction during system migration; requires ongoing engineering maintenance."
+                    "fayda_pros": f"{_pb_c} — brings `{high_risk_segment}` from {high_risk_rate}% down to exact statistical parity with the rest-of-population baseline ({rest_rate}%), eliminating all {path_c_reduction:,} attributable excess failures.",
+                    "nuksan_cons": "Higher upfront capital & operational commitment with a 90-180 day payback horizon; cannot push failure rates below the rest-of-system baseline without global re-engineering.",
+                    "collateral_friction": "Significant transition friction during structural migration; requires ongoing executive sponsorship."
                 }
             ]
         else:

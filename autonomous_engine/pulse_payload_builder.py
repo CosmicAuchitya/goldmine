@@ -822,6 +822,23 @@ def _extract_executive_pulse(
             voice_brief_data = None
 
     pulse_dict["voice_brief"] = voice_brief_data
+
+    # V9.0 Canonical Evidence Graph, V10/V11 Universal Strategist & Mastermind Brain, V12 Human Profit & Loss Mind
+    for _v10_key, _v10_fname in (
+        ("canonical_evidence_graph", "canonical_evidence_graph.json"),
+        ("universal_strategy", "universal_strategy_playbook.json"),
+        ("mastermind_cognitive_graph", "mastermind_cognitive_graph.json"),
+        ("profit_loss_human_mind", "profit_loss_human_mind.json"),
+    ):
+        _p10 = staging_out / _v10_fname
+        _val10 = None
+        if _p10.exists():
+            try:
+                _val10 = json.loads(_p10.read_text(encoding="utf-8"))
+            except Exception:
+                _val10 = None
+        pulse_dict[_v10_key] = _val10
+
     return pulse_dict
 
 
@@ -893,9 +910,16 @@ def build_preview_intent_response(
 
     candidate_costs = []
     for c in cols:
-        c_low = c.lower()
         if pd.api.types.is_numeric_dtype(df_sample[c]) and c != target_col:
-            if not any(k in c_low for k in ("id", "key", "code", "year", "month", "day", "hour", "age", "latitude", "longitude", "zip")):
+            try:
+                try:
+                    from .column_semantic_profiler import is_valid_monetary_column
+                except ImportError:
+                    from column_semantic_profiler import is_valid_monetary_column
+                _is_mon_ok = is_valid_monetary_column(str(c), df_sample[c])
+            except Exception:
+                _is_mon_ok = True
+            if _is_mon_ok or c == cost_col:
                 s_valid = pd.to_numeric(df_sample[c], errors="coerce").dropna()
                 if len(s_valid) > 0 and (s_valid > 0).mean() > 0.5:
                     candidate_costs.append({
@@ -953,3 +977,133 @@ def build_preview_intent_response(
         "candidate_targets": candidate_targets,
         "candidate_costs": candidate_costs,
     }
+
+
+_IGNORABLE_FOLDER_EXACT = {
+    "_success", "_committed", "_started", ".ds_store", "thumbs.db", "desktop.ini",
+    "readme", "readme.txt", "readme.md", "license", "license.txt",
+}
+_IGNORABLE_FOLDER_EXTS = {
+    ".crc", ".md", ".json", ".yaml", ".yml", ".xml", ".png", ".jpg", ".jpeg",
+    ".gif", ".svg", ".ico", ".log", ".ini", ".py", ".ipynb", ".sh", ".bat", ".tmp", ".bak",
+}
+
+
+def is_ignorable_folder_junk(raw_name: str, allowed_exts: set) -> bool:
+    """Returns True for OS/Spark/Hadoop metadata files inside uploaded folders that should be skipped cleanly."""
+    p = Path(str(raw_name or "").replace("\\", "/"))
+    base = p.name.strip()
+    low = base.lower()
+    ext = p.suffix.lower()
+    if not base or base.startswith(".") or base.startswith("~$") or low in _IGNORABLE_FOLDER_EXACT:
+        return True
+    if any(part.startswith(".") or part == "__MACOSX" for part in p.parts):
+        return True
+    if ext in _IGNORABLE_FOLDER_EXTS:
+        return True
+    if ext == "" or ext not in allowed_exts:
+        return True
+    return False
+
+
+def safe_unique_staged_filename(raw_name: str, used_names: set) -> str:
+    """
+    Preserves partition subfolder context (e.g. 'year=2024/part-00000.parquet' ->
+    'year_2024__part-00000.parquet') and guarantees zero overwrite collisions.
+    """
+    norm_path = str(raw_name or "upload.csv").replace("\\", "/").strip("/")
+    parts = [re.sub(r"[^A-Za-z0-9._-]", "_", seg) for seg in norm_path.split("/") if seg and seg not in (".", "..")]
+    if not parts:
+        base = "upload.csv"
+    elif len(parts) >= 2:
+        parent_hint = re.sub(r"[^A-Za-z0-9_-]", "_", parts[-2])[:36].strip("_")
+        leaf = parts[-1]
+        base = f"{parent_hint}__{leaf}" if parent_hint and not leaf.lower().startswith(parent_hint.lower()) else leaf
+    else:
+        base = parts[0]
+
+    cand = base
+    stem = Path(base).stem
+    ext = Path(base).suffix
+    idx = 2
+    while cand.lower() in used_names:
+        cand = f"{stem}__{idx}{ext}"
+        idx += 1
+    used_names.add(cand.lower())
+    return cand
+
+
+def parse_preview_sample_from_path(
+    file_path: Path,
+    ext: str,
+    max_zip_uncompressed_bytes: int = 25 * 1024 * 1024,
+) -> Any:
+    """
+    Reads up to 500 sample rows safely from a complete staged file on disk without
+    truncating binary footers (.parquet PAR1 footer, .xlsx/.zip central directory).
+    Uses PyArrow streaming batch read so 200MB Parquet files preview in < 20ms.
+    """
+    import shutil
+    import zipfile
+    import pandas as pd
+    try:
+        from .robust_csv_sniffer import smart_read_csv, normalize_european_decimal_columns
+        from .stage1_topology_profiler import get_best_excel_sheet
+        from .robust_excel_scanner import detect_optimal_header_row
+    except ImportError:
+        from robust_csv_sniffer import smart_read_csv, normalize_european_decimal_columns
+        from stage1_topology_profiler import get_best_excel_sheet
+        from robust_excel_scanner import detect_optimal_header_row
+
+    ext = str(ext or file_path.suffix).lower()
+    if ext in (".csv", ".tsv", ".txt"):
+        if ext == ".tsv":
+            return smart_read_csv(file_path, sep="\t", nrows=500)
+        return smart_read_csv(file_path, nrows=500)
+    if ext == ".parquet":
+        import pyarrow.parquet as pq
+        pf = pq.ParquetFile(file_path)
+        for batch in pf.iter_batches(batch_size=500):
+            return batch.to_pandas().head(500)
+        return pd.read_parquet(file_path).head(500)
+    if ext in (".xlsx", ".xls"):
+        best_sheet, _ = get_best_excel_sheet(file_path)
+        hdr_row = detect_optimal_header_row(file_path, sheet_name=best_sheet)
+        df_xl = pd.read_excel(file_path, sheet_name=best_sheet, header=hdr_row, nrows=500)
+        return normalize_european_decimal_columns(df_xl)
+    if ext == ".pdf":
+        try:
+            from .tally_pdf_ingestion import extract_table_from_pdf
+        except ImportError:
+            from tally_pdf_ingestion import extract_table_from_pdf
+        return extract_table_from_pdf(file_path).head(500)
+    if ext == ".zip":
+        import tempfile
+        with zipfile.ZipFile(file_path) as z:
+            valid_entries = [
+                n for n in z.namelist()
+                if not n.startswith("__MACOSX")
+                and ".." not in Path(n).parts
+                and not Path(n).is_absolute()
+                and Path(n).suffix.lower() in (".csv", ".parquet", ".xlsx", ".xls", ".pdf")
+            ]
+            if not valid_entries:
+                raise ValueError("ZIP archive contains no readable CSV, Excel, Parquet, or PDF files.")
+            # Prefer largest valid tabular file inside ZIP (skips tiny Data_Dictionary files!)
+            valid_entries.sort(key=lambda n: (1 if "dictionary" in n.lower() else 0, -z.getinfo(n).file_size))
+            first_name = valid_entries[0]
+            info = z.getinfo(first_name)
+            inner_ext = Path(first_name).suffix.lower()
+            if info.file_size > max_zip_uncompressed_bytes:
+                raise OverflowError(
+                    f"Archive entry exceeds {max_zip_uncompressed_bytes // (1024 * 1024)} MB preview ceiling (zip-bomb guard)."
+                )
+            with tempfile.NamedTemporaryFile(suffix=inner_ext, delete=False) as tf:
+                tmp_inner = Path(tf.name)
+                with z.open(first_name) as zf:
+                    shutil.copyfileobj(zf, tf)
+            try:
+                return parse_preview_sample_from_path(tmp_inner, inner_ext, max_zip_uncompressed_bytes)
+            finally:
+                tmp_inner.unlink(missing_ok=True)
+    return pd.DataFrame()

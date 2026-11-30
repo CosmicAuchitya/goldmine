@@ -598,7 +598,7 @@ def _run_anti_hallucination_audit_body(
                                 AND SUBSTR(CAST(w.{q_pk} AS VARCHAR), 2, 1) IN ('=', '+', '-', '@', CHR(9), CHR(13))
                             )
                         )
-                        WHERE f.{q_pk} IS NULL
+                        WHERE w.{q_pk} IS NOT NULL AND f.{q_pk} IS NULL
                     """).fetchall()[0][0])
                     if unmatched_keys > 0:
                         physics_violations.append(
@@ -1043,6 +1043,228 @@ def _run_anti_hallucination_audit_body(
                         )
         except Exception as vb_err:
             physics_violations.append(f"Voice Brief Audit Error: {vb_err}")
+
+    # -------------------------------------------------------------------------
+    # 14. V8.0 Udhaar / Cashflow Recovery Physical Truth Audit (Check 14)
+    # -------------------------------------------------------------------------
+    cf_file = out_path / "cashflow_udhaar_report.json"
+    if cf_file.exists():
+        try:
+            cf_j = json.loads(cf_file.read_text(encoding="utf-8"))
+            cf_rows = int(cf_j.get("audited_fact_records", -1))
+            if cf_rows >= 0 and cf_rows != total_records:
+                physics_violations.append(
+                    f"Cashflow Udhaar Row Drift: audited_fact_records={cf_rows:,} != physical Parquet rows={total_records:,}!"
+                )
+            cf_is_fin = bool(cf_j.get("is_financial", False))
+            if not cf_is_fin and bool(cf_j.get("is_applicable", False)):
+                physics_violations.append("Cashflow Udhaar Fake Currency Violation: Non-monetary dataset marked applicable!")
+            b_sum = sum(int(b.get("count", 0)) for b in cf_j.get("aging_buckets", []))
+            if b_sum > total_records:
+                physics_violations.append(
+                    f"Cashflow Udhaar Aging Sum Breach: aging bucket count sum={b_sum:,} > total_records={total_records:,}!"
+                )
+            for b in cf_j.get("aging_buckets", []):
+                if not math.isfinite(float(b.get("amount", 0.0))):
+                    physics_violations.append(f"Cashflow Udhaar Non-Finite Bucket Amount in '{b.get('id')}'!")
+        except Exception as cf_err:
+            physics_violations.append(f"Cashflow Udhaar Audit Error: {cf_err}")
+
+    # -------------------------------------------------------------------------
+    # 15-20. V9.0 PRINCIPAL REVIEWER CRITIC GATE (Semantic, Join, Ratio, Actionability & Honesty)
+    # -------------------------------------------------------------------------
+    try:
+        try:
+            from .column_semantic_profiler import (
+                is_valid_monetary_column,
+                is_immutable_or_geo_column,
+                resolve_unified_domain,
+            )
+        except ImportError:
+            from column_semantic_profiler import (
+                is_valid_monetary_column,
+                is_immutable_or_geo_column,
+                resolve_unified_domain,
+            )
+
+        # Check 15: Semantic Money Gate (Blocks Flight numbers, IDs, Time, Coordinates masquerading as $)
+        omni_p = out_path / "omni_leak_report.json"
+        omni_j = {}
+        if omni_p.exists():
+            try:
+                omni_j = json.loads(omni_p.read_text(encoding="utf-8"))
+            except Exception:
+                omni_j = {}
+        _omni_cost = omni_j.get("cost_col")
+        if _omni_cost and not is_valid_monetary_column(str(_omni_cost)):
+            physics_violations.append(
+                f"Check 15 Semantic Money Violation: Non-monetary column '{_omni_cost}' treated as currency ledger!"
+            )
+
+        # Check 16: Join Coverage & Garbage-Join Gate
+        ja_p = out_path / "join_audit_report.json"
+        if ja_p.exists():
+            try:
+                ja_j = json.loads(ja_p.read_text(encoding="utf-8"))
+                for jrec in (ja_j.get("joins") or []):
+                    if jrec.get("status") == "VERIFIED" and float(jrec.get("match_rate_pct", 0.0)) < 20.0:
+                        physics_violations.append(
+                            f"Check 16 Garbage Join Violation: Table '{jrec.get('table')}' marked VERIFIED with only {jrec.get('match_rate_pct')}% match!"
+                        )
+            except Exception as ja_err:
+                physics_violations.append(f"Check 16 Join Audit Parse Error: {ja_err}")
+
+        # Check 17: Risk Multiplier Arithmetic Sanity Gate (Kills tuple-swap bugs like 433,027,548x forever!)
+        for lk in (omni_j.get("confirmed_leak_dimensions") or []):
+            wr = float(lk.get("worst_rate_pct", 0.0))
+            rr = float(lk.get("rest_rate_pct", 0.0))
+            rep_mult = float(lk.get("risk_multiplier", 1.0))
+            if rr >= 0.5:
+                exp_mult = round(wr / max(rr, 0.01), 2)
+                if abs(rep_mult - exp_mult) > max(0.20, exp_mult * 0.15):
+                    physics_violations.append(
+                        f"Check 17 Multiplier Arithmetic Violation on '{lk.get('dimension')}': reported {rep_mult}x != expected {exp_mult}x ({wr}% / {rr}%)!"
+                    )
+
+        # Check 18: Controllability & Domain Actionability Gate
+        rl_p = out_path / "ranked_leaks_report.json"
+        if rl_p.exists():
+            try:
+                rl_j = json.loads(rl_p.read_text(encoding="utf-8"))
+                for item in (rl_j.get("abnormal_deviations") or []):
+                    fx_en = str(item.get("fix_action_en") or "").lower()
+                    if any(bad_geo in fx_en for bad_geo in ("longitude", "latitude", "heading deg", "displaced threshold", "airport ref")):
+                        physics_violations.append(
+                            f"Check 18 Uncontrollable Advice Violation in '{item.get('leak_id')}': recommends altering immutable geo/physical attribute!"
+                        )
+                    if str(item.get("leak_id", "")).startswith("LEAK_DIM_"):
+                        rm_v = float(item.get("risk_multiplier") or 1.0)
+                        nr_v = float(item.get("normal_rate_pct") or 0.0)
+                        hr_v = float(item.get("here_rate_pct") or 0.0)
+                        if nr_v >= 1.0:
+                            exp_m2 = round(hr_v / max(nr_v, 0.01), 2)
+                            if abs(rm_v - exp_m2) > max(0.35, exp_m2 * 0.25):
+                                physics_violations.append(
+                                    f"Check 17 Ranked Leak Multiplier Violation in '{item.get('leak_id')}': {rm_v}x != expected ~{exp_m2}x!"
+                                )
+            except Exception:
+                pass
+
+        _dom_chk = resolve_unified_domain(columns=list(fact_cols), target_col=target_col)
+        _wl_p = out_path / "actionable_priority_worklist.csv"
+        if _wl_p.exists() and _dom_chk.get("domain_key") not in ("d2c_ecommerce", "general_operations"):
+            try:
+                _wl_head = _wl_p.read_text(encoding="utf-8", errors="ignore")[:3000].lower()
+                if "whatsapp customer now to confirm order" in _wl_head:
+                    physics_violations.append(
+                        f"Check 18 Wrong-Domain Worklist Copy: Hardcoded D2C WhatsApp order copy leaked onto '{_dom_chk.get('domain_key')}' dataset!"
+                    )
+            except Exception:
+                pass
+
+        # Check 19: Cross-Artifact Single-Truth Consistency Gate
+        ceg_p = out_path / "canonical_evidence_graph.json"
+        if ceg_p.exists():
+            try:
+                ceg_j = json.loads(ceg_p.read_text(encoding="utf-8"))
+                ceg_rows = int((ceg_j.get("dataset_scope") or {}).get("total_rows", -1))
+                if ceg_rows >= 0 and ceg_rows != total_records:
+                    physics_violations.append(
+                        f"Check 19 Canonical Evidence Graph Row Drift: {ceg_rows:,} != {total_records:,}!"
+                    )
+            except Exception as ceg_err:
+                physics_violations.append(f"Check 19 Canonical Evidence Graph Parse Error: {ceg_err}")
+
+        bp_s7_p = out_path / "dashboard_design_blueprint.json"
+        if bp_s7_p.exists() and _dom_chk.get("domain_key") == "aviation":
+            try:
+                bp_s7 = json.loads(bp_s7_p.read_text(encoding="utf-8"))
+                ont_k = str((bp_s7.get("matched_ontology") or {}).get("ontology_key", ""))
+                if ont_k == "b2d_developer_tools":
+                    physics_violations.append(
+                        "Check 19 Domain Split-Brain Violation: Aviation dataset misclassified as 'b2d_developer_tools' in Stage 7!"
+                    )
+            except Exception:
+                pass
+
+        # Check 20: Big-Data Statistical Honesty Gate (Never call p = 0.0000 "within random variation"!)
+        if dossier_file.exists():
+            _d_txt = dossier_file.read_text(encoding="utf-8", errors="ignore")
+            if "within random variation (`Chi-Square p = 0.0000`)" in _d_txt:
+                physics_violations.append(
+                    "Check 20 Statistical Honesty Violation: Dossier falsely labeled Chi-Square p = 0.0000 as 'within random variation'!"
+                )
+
+        # Check 21: V10.0 Universal Business Strategist Claim & Hallucination Lock
+        v10_p = out_path / "universal_strategy_playbook.json"
+        if v10_p.exists():
+            try:
+                try:
+                    from .universal_business_strategist import verify_strategy_grounding
+                except ImportError:
+                    from universal_business_strategist import verify_strategy_grounding
+                v10_j = json.loads(v10_p.read_text(encoding="utf-8"))
+                ceg_for_v10 = json.loads(ceg_p.read_text(encoding="utf-8")) if ceg_p.exists() else {
+                    "dataset_scope": {"total_rows": total_records, "is_financial": bool(_omni_cost)},
+                    "unified_domain": _dom_chk,
+                }
+                _uc_sim = (v10_j.get("unit_cost_roi_simulation") or {}).get("user_supplied_unit_cost")
+                v10_ok, v10_viols = verify_strategy_grounding(v10_j, ceg_for_v10, unit_failure_cost=_uc_sim)
+                if not v10_ok:
+                    for _vv in v10_viols:
+                        physics_violations.append(f"Check 21 V10/V11 Strategist Grounding Violation: {_vv}")
+            except Exception as v10_err:
+                physics_violations.append(f"Check 21 V10/V11 Strategist Audit Error: {v10_err}")
+
+        # Check 22: V11.0 Principal Mastermind Cognitive Graph Integrity Audit
+        mm_p = out_path / "mastermind_cognitive_graph.json"
+        if mm_p.exists():
+            try:
+                mm_j = json.loads(mm_p.read_text(encoding="utf-8"))
+                mm_rows = int(mm_j.get("audited_fact_records", -1))
+                if mm_rows >= 0 and mm_rows != total_records:
+                    physics_violations.append(
+                        f"Check 22 Mastermind Cognitive Graph Row Drift: {mm_rows:,} != {total_records:,}!"
+                    )
+                mm_hyps = mm_j.get("mind_3_data_scientist_hypotheses") or []
+                if len(mm_hyps) < 5:
+                    physics_violations.append(
+                        f"Check 22 Mastermind Incomplete Hypotheses: expected 5 empirical hypotheses (H1-H5), got {len(mm_hyps)}!"
+                    )
+                if not bool(mm_j.get("is_financial", False)):
+                    _mm_txt = str(mm_j.get("mastermind_markdown_en") or "")
+                    if re.search(r"(?:\$|₹|€|£)\s*\d[\d,\.]*", _mm_txt):
+                        physics_violations.append(
+                            "Check 22 Mastermind Fake Currency Leak: Non-monetary dataset emitted currency in Mastermind cognitive narrative!"
+                        )
+            except Exception as mm_err:
+                physics_violations.append(f"Check 22 Mastermind Cognitive Graph Audit Error: {mm_err}")
+
+        # Check 23: V12.0 Human Profit & Loss Mind Counterfactual Grounding Audit
+        pl_p = out_path / "profit_loss_human_mind.json"
+        if pl_p.exists():
+            try:
+                try:
+                    from .profit_loss_human_mind import verify_profit_loss_grounding
+                except ImportError:
+                    from profit_loss_human_mind import verify_profit_loss_grounding
+                pl_j = json.loads(pl_p.read_text(encoding="utf-8"))
+                ceg_for_pl = json.loads(ceg_p.read_text(encoding="utf-8")) if ceg_p.exists() else {
+                    "dataset_scope": {"total_rows": total_records, "is_financial": bool(_omni_cost)},
+                }
+                _uc_pl = (
+                    (json.loads(v10_p.read_text(encoding="utf-8")).get("unit_cost_roi_simulation") or {}).get("user_supplied_unit_cost")
+                    if v10_p.exists()
+                    else None
+                )
+                pl_ok, pl_viols = verify_profit_loss_grounding(pl_j, ceg_for_pl, unit_failure_cost=_uc_pl)
+                if not pl_ok:
+                    for _pv in pl_viols:
+                        physics_violations.append(f"Check 23 V12 Human Profit & Loss Mind Violation: {_pv}")
+            except Exception as pl_err:
+                physics_violations.append(f"Check 23 V12 Human Profit & Loss Mind Audit Error: {pl_err}")
+    except Exception as prc_err:
+        physics_violations.append(f"Principal Reviewer Critic Gate Error: {prc_err}")
 
     # DuckDB connection is deterministically closed in outer run_anti_hallucination_audit() finally block.
 

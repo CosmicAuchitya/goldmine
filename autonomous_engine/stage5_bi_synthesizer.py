@@ -119,6 +119,24 @@ def detect_key_columns(df: pd.DataFrame, blueprint: Optional[dict] = None) -> Tu
             continue
         if any(b in c_low for b in ['link', 'url', 'poster', 'image', 'photo', 'path', 'href']):
             continue
+        # Layer 1 Guard: Skip immutable geo/ID, >55% NULL, and near-constant (>=95% single value like 99.6% US) dims
+        try:
+            try:
+                from .column_semantic_profiler import is_immutable_or_geo_column as _s5_geo, is_identifier_column as _s5_id
+            except ImportError:
+                from column_semantic_profiler import is_immutable_or_geo_column as _s5_geo, is_identifier_column as _s5_id
+            if _s5_geo(c) or _s5_id(c, df[c]):
+                continue
+        except Exception:
+            pass
+        if float(df[c].isna().mean()) > 0.55:
+            continue
+        try:
+            _s_nn_vc = df[c].dropna().astype(str).value_counts(normalize=True)
+            if len(_s_nn_vc) > 0 and float(_s_nn_vc.iloc[0]) >= 0.95:
+                continue
+        except Exception:
+            pass
         nunique = df[c].nunique()
         if any(b in c_low for b in ['overview', 'description', 'desc', 'summary', 'text', 'comment', 'review']):
             # Only drop free-text narrative prose, NOT short categorical codes like COMPDESC (<= 80 categories)
@@ -795,6 +813,83 @@ System Reliability Rate % =
 
         wl_path = generate_actionable_priority_worklist(df_fact, out, blueprint=blueprint)
         temp_sum = analyze_temporal_trends(df_fact, out, blueprint=blueprint)
+
+        canon = canonical
+        unit_symbol = canonical.get("unit_symbol") or "$"
+        is_financial = bool(canonical.get("is_financial", False))
+
+        # Layer 4 Canonical Evidence Graph (Single Source of Truth: Semantics + Join Audit + Multivariate Causal Chain + Top-K Triage)
+        try:
+            try:
+                from .canonical_evidence_graph import build_and_persist_canonical_evidence_graph
+            except ImportError:
+                from canonical_evidence_graph import build_and_persist_canonical_evidence_graph
+            ceg = build_and_persist_canonical_evidence_graph(
+                df_fact,
+                binary_target=df_fact["_is_target_event"],
+                out_dir=out,
+                target_col=target_col,
+                cost_col=cost_col,
+                unit_symbol=unit_symbol,
+                blueprint=blueprint,
+                omni_report=omni_report,
+                strat_dossier=strat_dossier,
+                temporal_summary=temp_sum,
+            )
+            if ceg.get("causal_narrative_md_en") and dossier_md_path.exists():
+                with open(dossier_md_path, "a", encoding="utf-8") as _df_app:
+                    _df_app.write("\n---\n" + str(ceg["causal_narrative_md_en"]) + "\n")
+
+            # V10.0 Neuro-Symbolic Universal Business Strategist (6 Operational Physics Archetypes + Math-Locked LLM + Guard)
+            try:
+                try:
+                    from .universal_business_strategist import build_and_persist_universal_strategy
+                except ImportError:
+                    from universal_business_strategist import build_and_persist_universal_strategy
+                strat_v10 = build_and_persist_universal_strategy(
+                    evidence_graph=ceg,
+                    out_dir=out,
+                    strat_dossier=strat_dossier,
+                    omni_report=omni_report,
+                    cliffs=cliffs_data,
+                    blueprint=blueprint,
+                    use_llm=True,
+                )
+                if strat_v10.get("mastermind_markdown_en") and dossier_md_path.exists():
+                    with open(dossier_md_path, "a", encoding="utf-8") as _df_app_mm:
+                        _df_app_mm.write("\n---\n" + str(strat_v10["mastermind_markdown_en"]) + "\n")
+                if strat_v10.get("strategy_markdown_en") and dossier_md_path.exists():
+                    with open(dossier_md_path, "a", encoding="utf-8") as _df_app2:
+                        _df_app2.write("\n---\n" + str(strat_v10["strategy_markdown_en"]) + "\n")
+
+                # V12.0 Human Profit & Loss Mind (Counterfactual Loss Cutting + Hidden New Profit Engines)
+                try:
+                    try:
+                        from .profit_loss_human_mind import build_and_persist_human_profit_loss_mind
+                    except ImportError:
+                        from profit_loss_human_mind import build_and_persist_human_profit_loss_mind
+                    _mm_path = out / "mastermind_cognitive_graph.json"
+                    _mm_g = json.loads(_mm_path.read_text(encoding="utf-8")) if _mm_path.exists() else None
+                    _uc_val = (strat_v10.get("unit_cost_roi_simulation") or {}).get("user_supplied_unit_cost")
+                    pl_v12 = build_and_persist_human_profit_loss_mind(
+                        df_fact=df_fact,
+                        binary_target=df_fact["_is_target_event"],
+                        evidence_graph=ceg,
+                        out_dir=out,
+                        mastermind_graph=_mm_g,
+                        business_context=strat_v10.get("business_context_supplied"),
+                        unit_failure_cost=_uc_val,
+                        use_llm=True,
+                    )
+                    if pl_v12.get("markdown_en") and dossier_md_path.exists():
+                        with open(dossier_md_path, "a", encoding="utf-8") as _df_app_pl:
+                            _df_app_pl.write("\n---\n" + str(pl_v12["markdown_en"]) + "\n")
+                except Exception as pl_err:
+                    print(f"[-] V12.0 Human Profit & Loss Mind warning: {pl_err}")
+            except Exception as ubs_err:
+                print(f"[-] V10.0 Universal Business Strategist warning: {ubs_err}")
+        except Exception as ceg_err:
+            print(f"[-] Canonical Evidence Graph warning: {ceg_err}")
         
         # Determine highest failure-rate segment from prim_summary (must exceed global baseline rate!)
         min_cohort_size = max(5, int(total_records * 0.02))
@@ -905,6 +1000,26 @@ System Reliability Rate % =
             )
         except Exception as rad_err:
             print(f"[-] Proactive Anomaly Radar warning: {rad_err}")
+
+        # V8.0 Udhaar / Receivables & Cashflow Recovery Radar (Sandboxed)
+        try:
+            try:
+                from .cashflow_udhaar_engine import run_cashflow_udhaar_radar
+            except ImportError:
+                from cashflow_udhaar_engine import run_cashflow_udhaar_radar
+            cf_report = run_cashflow_udhaar_radar(
+                df_fact,
+                output_dir=out,
+                canonical_target=canon,
+                currency_symbol=unit_symbol,
+                is_financial=bool(is_financial),
+            )
+            print(
+                f"[+] V8.0 Cashflow/Udhaar Radar generated: applicable={cf_report.get('is_applicable')}, "
+                f"parties={len(cf_report.get('top_overdue_parties', []))} in {cf_report.get('runtime_ms', 0)}ms."
+            )
+        except Exception as cf_err:
+            print(f"[-] Cashflow/Udhaar Radar warning: {cf_err}")
     except Exception as bpe:
         print(f"[-] Business action exporter warning: {bpe}")
 
