@@ -206,8 +206,33 @@ def build_and_persist_canonical_evidence_graph(
                 f"- **ईमानदार वित्तीय दायरा**: इस डेटा में कोई प्रमाणित रुपया/डॉलर कॉलम नहीं है (ID या फ्लाइट नंबर को नकली पैसा नहीं बनाया गया)। पूरा असर असली **{domain_contract['vocab']['entity_hi']}** में है — सटीक ROI के लिए इसे अपनी प्रति-{domain_contract['vocab']['entity_sg_hi']} औसत लागत से गुणा करें।"
             )
 
+    # V15.0 Domain Causal World-Model (Entity Grain, Channel Reality, 4-Stage Timeline & Domain Paradoxes)
+    domain_world_model: Dict[str, Any] = {}
+    try:
+        try:
+            from .domain_causal_world_model import build_domain_world_model
+        except ImportError:
+            from domain_causal_world_model import build_domain_world_model
+        domain_world_model = build_domain_world_model(
+            df_fact,
+            binary_target=binary_target,
+            target_col=target_col,
+            target_polarity=resolved_polarity,
+            cost_col=cost_col if is_financial else None,
+        )
+    except Exception:
+        domain_world_model = {}
+    if domain_world_model:
+        if domain_world_model.get("channel_guardrail_en"):
+            md_en_lines.append(f"- **Channel & Entity Reality (`{domain_world_model.get('entity_grain')}`)**: {domain_world_model['channel_guardrail_en']}")
+        if domain_world_model.get("channel_guardrail_hi"):
+            md_hi_lines.append(f"- **चैनल व डेटा वास्तविकता (`{domain_world_model.get('entity_grain')}`)**: {domain_world_model['channel_guardrail_hi']}")
+        for _px in (domain_world_model.get("domain_paradoxes") or [])[:2]:
+            md_en_lines.append(f"- **Domain Veteran Guard (`{_px.get('paradox_id')}`)**: {_px.get('sahi_veteran_diagnosis_en')}")
+            md_hi_lines.append(f"- **डोमेन एक्सपर्ट नियम (`{_px.get('paradox_id')}`)**: {_px.get('sahi_veteran_diagnosis_hi') or _px.get('sahi_veteran_diagnosis_en')}")
+
     graph = {
-        "schema_version": "14.0",
+        "schema_version": "15.0",
         "single_source_of_truth": True,
         "dataset_scope": {
             "total_rows": total_rows,
@@ -222,6 +247,7 @@ def build_and_persist_canonical_evidence_graph(
         },
         "campaign_unit_economics": campaign_econ,
         "data_hygiene_anomalies": hygiene_radar,
+        "domain_world_model": domain_world_model,
         "unified_domain": {
             "domain_key": domain_contract["domain_key"],
             "domain_name": domain_contract["domain_name"],

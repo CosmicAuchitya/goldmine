@@ -113,7 +113,13 @@ class OmniDimensionalLeakScanner:
         self.total_records = len(self.df)
         self.canonical = resolve_canonical_target_and_cost(self.df, self.blueprint)
         self.target_col = self.canonical.get("target_col")
+        self.target_polarity = str(self.canonical.get("target_polarity") or "ADVERSE_FAILURE").upper()
         self.cost_col = self.canonical.get("cost_col")
+        _cc_n = re.sub(r"[^a-z0-9]+", "_", str(self.cost_col or "").lower()).strip("_")
+        _has_hr = any(k in " ".join(c.lower() for c in self.df.columns) for k in ("attrition", "jobrole", "overtime", "department"))
+        self.is_customer_income_col = bool(
+            self.cost_col and _cc_n in ("income", "annual_income", "customer_income", "estimatedsalary", "estimated_salary", "household_income") and not _has_hr
+        )
         self.s_bin = self.canonical.get("binary_target")
         if self.s_bin is None or len(self.s_bin) != self.total_records:
             self.s_bin = pd.Series(0, index=self.df.index)
@@ -1231,6 +1237,8 @@ class OmniDimensionalLeakScanner:
         report = {
             "total_records": self.total_records,
             "target_col": self.target_col,
+            "target_polarity": self.target_polarity,
+            "is_customer_income_col": self.is_customer_income_col,
             "cost_col": self.cost_col,
             "unit_symbol": self.unit_symbol,
             "total_events": self.total_events,
@@ -1264,6 +1272,9 @@ def render_plain_omni_sections(report: Dict[str, Any]) -> Tuple[str, str]:
     sections for `PLAIN_BUSINESS_SUMMARY.md` (with zero scientific p-value notation).
     """
     sym = report.get("unit_symbol") or "$"
+    is_pos_conv = str(report.get("target_polarity") or "ADVERSE_FAILURE").upper() == "POSITIVE_CONVERSION"
+    is_cust_inc = bool(report.get("is_customer_income_col", False))
+    tot_rec = max(1, int(report.get("total_records", 1)))
     leaks = report.get("confirmed_leak_dimensions", [])
     noise = report.get("uniform_noise_dimensions", [])
     ops = report.get("operational_sla_and_delay_findings", [])
@@ -1273,8 +1284,12 @@ def render_plain_omni_sections(report: Dict[str, Any]) -> Tuple[str, str]:
     ent = report.get("entities_and_skus", {}) or {}
     seas = report.get("seasonal_regimes", {}) or {}
 
-    en_lines: List[str] = ["### 6. 360° Complete Hidden Leakage & Profit Audit (A-to-Z Deep Scan)"]
-    hi_lines: List[str] = ["### 6. 360° Chhupe Hue Nuksan Aur Munafe Ka Poora X-Ray (A-to-Z Deep Scan)"]
+    if is_pos_conv:
+        en_lines: List[str] = ["### 6. 360° Complete Conversion & Growth Audit (A-to-Z Deep Scan)"]
+        hi_lines: List[str] = ["### 6. 360° कन्वर्ज़न और ग्रोथ अवसरों का पूरा X-Ray (A-to-Z Deep Scan)"]
+    else:
+        en_lines = ["### 6. 360° Complete Hidden Leakage & Profit Audit (A-to-Z Deep Scan)"]
+        hi_lines = ["### 6. 360° Chhupe Hue Nuksan Aur Munafe Ka Poora X-Ray (A-to-Z Deep Scan)"]
 
     # 1. All Confirmed Dimension Leaks (deduplicate identical collinear mirror cohorts)
     dedup_leaks = []
@@ -1297,10 +1312,15 @@ def render_plain_omni_sections(report: Dict[str, Any]) -> Tuple[str, str]:
             rate_out_of_ten_phrase = lambda r, l="en": f"{r:.0f}%"
             multiplier_human_phrase = lambda m, l="en": f"{m:.1f}x higher"
 
-        en_lines.append(f"- **All {len(dedup_leaks)} Confirmed Problem Areas (Out of {report.get('audited_dimensions_count', 0)} Checked Factors)**:")
-        hi_lines.append(f"- **Sabhi {len(dedup_leaks)} Asli Samasya Wale Hisse ({report.get('audited_dimensions_count', 0)} check kiye gaye columns mein se)**:")
+        if is_pos_conv:
+            en_lines.append(f"- **All {len(dedup_leaks)} Confirmed High-Conversion Drivers (Out of {report.get('audited_dimensions_count', 0)} Checked Factors)**:")
+            hi_lines.append(f"- **सभी {len(dedup_leaks)} प्रमाणित हाई-कन्वर्ज़न सेगमेंट ({report.get('audited_dimensions_count', 0)} जाँचे गए कॉलम में से)**:")
+        else:
+            en_lines.append(f"- **All {len(dedup_leaks)} Confirmed Problem Areas (Out of {report.get('audited_dimensions_count', 0)} Checked Factors)**:")
+            hi_lines.append(f"- **Sabhi {len(dedup_leaks)} Asli Samasya Wale Hisse ({report.get('audited_dimensions_count', 0)} check kiye gaye columns mein se)**:")
         for lk in dedup_leaks[:6]:
-            cost_str = f", **{sym}{lk['worst_adverse_cost']:,.2f}** at risk" if lk.get("worst_adverse_cost", 0) > 0 else ""
+            show_cost = lk.get("worst_adverse_cost", 0) > 0 and (not is_pos_conv) and (not is_cust_inc)
+            cost_str = f", **{sym}{lk['worst_adverse_cost']:,.2f}** at risk" if show_cost else ""
             seg_en = humanize_segment(lk["dimension"], lk["worst_segment"], "en")
             seg_hi = humanize_segment(lk["dimension"], lk["worst_segment"], "hi")
             here_en = rate_out_of_ten_phrase(lk["worst_rate_pct"], "en")
@@ -1309,18 +1329,30 @@ def render_plain_omni_sections(report: Dict[str, Any]) -> Tuple[str, str]:
             rest_hi = rate_out_of_ten_phrase(lk["rest_rate_pct"], "hi")
             mult_en = multiplier_human_phrase(lk["risk_multiplier"], "en")
             mult_hi = multiplier_human_phrase(lk["risk_multiplier"], "hi")
-            en_lines.append(
-                f"  - **{seg_en}**: **{here_en}** run into problems vs {rest_en} normally (**{mult_en}**, ~{lk['excess_events']:,.0f} avoidable cases across {lk['worst_volume']:,} checked{cost_str})."
-            )
-            hi_lines.append(
-                f"  - **{seg_hi}**: **{here_hi}** mein samasya aa rahi hai jabki baaki jagah {rest_hi} hai (**{mult_hi}**, {lk['worst_volume']:,} mein se ~{lk['excess_events']:,.0f} cases bachaye ja sakte hain{cost_str})."
-            )
+            if is_pos_conv:
+                en_lines.append(
+                    f"  - **{seg_en}**: **{here_en}** convert vs {rest_en} across remaining segments (**{mult_en}**, ~{lk['excess_events']:,.0f} incremental wins across {lk['worst_volume']:,} records)."
+                )
+                hi_lines.append(
+                    f"  - **{seg_hi}**: **{here_hi}** कन्वर्ट होते हैं जबकि बाकी में {rest_hi} (**{mult_hi}**, {lk['worst_volume']:,} में से ~{lk['excess_events']:,.0f} अतिरिक्त खरीदार)।"
+                )
+            else:
+                en_lines.append(
+                    f"  - **{seg_en}**: **{here_en}** run into problems vs {rest_en} normally (**{mult_en}**, ~{lk['excess_events']:,.0f} avoidable cases across {lk['worst_volume']:,} checked{cost_str})."
+                )
+                hi_lines.append(
+                    f"  - **{seg_hi}**: **{here_hi}** mein samasya aa rahi hai jabki baaki jagah {rest_hi} hai (**{mult_hi}**, {lk['worst_volume']:,} mein se ~{lk['excess_events']:,.0f} cases bachaye ja sakte hain{cost_str})."
+                )
 
     if noise:
         noise_names = ", ".join(f"`{n['dimension']}`" for n in noise[:6])
         _zero_spend_lbl = f"{sym}0" if sym in ("$", "₹", "€", "£", "¥") else "Zero"
-        en_lines.append(f"- **Safe / Low-Leverage Dimensions ({_zero_spend_lbl} Extra Targeted Spend Needed)**: Failure rates across {noise_names} show no high-leverage bottleneck — do not waste targeted budget cherry-picking inside these columns.")
-        hi_lines.append(f"- **Safe / Normal Columns (Yahan {_zero_spend_lbl} Extra Kharch Karein)**: {noise_names} ke alag-alag groups mein koi bada bottleneck nahi hai — in par alag se targeted budget waste na karein.")
+        if is_pos_conv:
+            en_lines.append(f"- **Neutral / Uniform Dimensions ({_zero_spend_lbl} Extra Segmentation Spend Needed)**: Conversion rates across {noise_names} show no statistically strong split — do not waste ad/campaign budget splitting inside these columns.")
+            hi_lines.append(f"- **सामान्य कॉलम (यहाँ {_zero_spend_lbl} अतिरिक्त सेगमेंट खर्च करें)**: {noise_names} के अलग-अलग ग्रुप में कन्वर्ज़न लगभग समान है — इन पर अलग बजट बर्बाद न करें।")
+        else:
+            en_lines.append(f"- **Safe / Low-Leverage Dimensions ({_zero_spend_lbl} Extra Targeted Spend Needed)**: Failure rates across {noise_names} show no high-leverage bottleneck — do not waste targeted budget cherry-picking inside these columns.")
+            hi_lines.append(f"- **Safe / Normal Columns (Yahan {_zero_spend_lbl} Extra Kharch Karein)**: {noise_names} ke alag-alag groups mein koi bada bottleneck nahi hai — in par alag se targeted budget waste na karein.")
 
     # 2. Secondary Operational Bottlenecks (Warehouse Dispatch & Courier SLA)
     for op in ops[:4]:
@@ -1333,17 +1365,31 @@ def render_plain_omni_sections(report: Dict[str, Any]) -> Tuple[str, str]:
         hi_lines.append(f"- {cf['explanation_en']}")
 
     if hotspots:
-        top_h = hotspots[:3]
-        hs_en = "; ".join(
-            f"`{h['dim_a']}={h['val_a']}` + `{h['dim_b']}={h['val_b']}` (**{h['rate_pct']:.2f}%** failure across {h['volume']:,} records, {h['lift_vs_baseline']}x baseline)"
-            for h in top_h
-        )
-        hs_hi = "; ".join(
-            f"`{h['dim_a']}={h['val_a']}` + `{h['dim_b']}={h['val_b']}` (**{h['rate_pct']:.2f}%** failure, {h['volume']:,} records, {h['lift_vs_baseline']}x khatra)"
-            for h in top_h
-        )
-        en_lines.append(f"- **Deadliest 2-Factor Combinations (2x2 Hotspots)**: {hs_en}.")
-        hi_lines.append(f"- **Sabse Khatarnak Double Combinations (2x2 Hotspots)**: {hs_hi}.")
+        min_mat_vol = max(50, int(tot_rec * 0.01))
+        mat_hotspots = [h for h in hotspots if int(h.get("volume", 0)) >= min_mat_vol]
+        top_h = (mat_hotspots if mat_hotspots else hotspots)[:3]
+        if is_pos_conv:
+            hs_en = "; ".join(
+                f"`{h['dim_a']}={h['val_a']}` + `{h['dim_b']}={h['val_b']}` (**{h['rate_pct']:.2f}%** conversion across {h['volume']:,} records, {h['lift_vs_baseline']}x baseline)"
+                for h in top_h
+            )
+            hs_hi = "; ".join(
+                f"`{h['dim_a']}={h['val_a']}` + `{h['dim_b']}={h['val_b']}` (**{h['rate_pct']:.2f}%** कन्वर्ज़न, {h['volume']:,} रिकॉर्ड्स, {h['lift_vs_baseline']}x लिफ़्ट)"
+                for h in top_h
+            )
+            en_lines.append(f"- **Highest-Yield 2-Factor Conversion Hotspots (2x2 Sweet-Spots)**: {hs_en}.")
+            hi_lines.append(f"- **सबसे मज़बूत डबल कन्वर्ज़न हॉटस्पॉट्स (2x2 Sweet-Spots)**: {hs_hi}.")
+        else:
+            hs_en = "; ".join(
+                f"`{h['dim_a']}={h['val_a']}` + `{h['dim_b']}={h['val_b']}` (**{h['rate_pct']:.2f}%** failure across {h['volume']:,} records, {h['lift_vs_baseline']}x baseline)"
+                for h in top_h
+            )
+            hs_hi = "; ".join(
+                f"`{h['dim_a']}={h['val_a']}` + `{h['dim_b']}={h['val_b']}` (**{h['rate_pct']:.2f}%** failure, {h['volume']:,} records, {h['lift_vs_baseline']}x khatra)"
+                for h in top_h
+            )
+            en_lines.append(f"- **Deadliest 2-Factor Combinations (2x2 Hotspots)**: {hs_en}.")
+            hi_lines.append(f"- **Sabse Khatarnak Double Combinations (2x2 Hotspots)**: {hs_hi}.")
 
     # 4. P&L Net Margin, Profitless Segments, Reverse Shipping & Toxic Coupons
     if pnl.get("has_margin_ledger"):

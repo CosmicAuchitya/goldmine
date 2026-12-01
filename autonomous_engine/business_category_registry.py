@@ -178,18 +178,24 @@ BUSINESS_CATEGORY_REGISTRY: Dict[str, Dict[str, Any]] = {
             {"id": "d2c_brand", "name_en": "D2C Brand Website (Shopify/Woo)", "name_hi": "D2C ब्रांड वेबसाइट"},
             {"id": "marketplace_seller", "name_en": "Amazon / Flipkart / Meesho Seller", "name_hi": "मार्केटप्लेस सेलर"},
             {"id": "omnichannel_retail", "name_en": "Omnichannel D2C + Stores", "name_hi": "ओम्नीचैनल D2C + स्टोर"},
+            {"id": "web_cro_funnel", "name_en": "Web / App Conversion Funnel (CRO)", "name_hi": "वेबसाइट / ऐप कन्वर्ज़न फ़नल"},
+            {"id": "crm_growth_marketing", "name_en": "CRM & Growth Marketing Campaigns", "name_hi": "CRM व ग्रोथ मार्केटिंग कैंपेन"},
         ],
         "ontology_keys": ["d2c_brands", "ecommerce_retail", "two_sided_marketplace"],
         "strong_signals": [
             "rto", "is_rto", "cod", "is_cod", "courier", "courier_partner", "awb", "shipping_provider",
             "fulfillment_warehouse", "fulfillment_partner", "fulfillment_hub", "dispatch_delay",
             "reverse_shipping", "coupon_code", "promo_code", "ad_spend", "roas", "cac",
-            "payment_gateway", "payment_mode", "unboxing", "shopify", "delivery_sla"
+            "payment_gateway", "payment_mode", "unboxing", "shopify", "delivery_sla",
+            "bounce_rates", "bouncerates", "exit_rates", "exitrates", "page_values", "pagevalues",
+            "product_related", "productrelated", "visitor_type", "visitortype", "cart_abandonment",
+            "z_costcontact", "z_revenue", "acceptedcmp1", "acceptedcmp5", "numwebpurchases", "numcatalogpurchases"
         ],
         "medium_signals": [
             "order_id", "order_status", "net_billed_amount", "city_tier", "customer_state",
             "shipping_cost", "discount_pct", "acquisition_channel", "transit_days", "delivery_days",
-            "return", "cancelled", "cancelled_flag", "sku"
+            "return", "cancelled", "cancelled_flag", "sku", "traffic_type", "traffictype",
+            "browser", "recency", "numwebvisitsmonth", "mntwines", "mntmeatproducts"
         ],
         "value_signals": ["cod", "cash on delivery", "prepaid", "upi", "delhivery", "bluedart", "rto", "delivered"],
         "target_priority_keywords": [
@@ -830,21 +836,30 @@ def detect_business_category(
         score = 0.0
         hits: List[str] = []
 
+        def _sig_matches_cols(sig_norm: str) -> bool:
+            if not sig_norm:
+                return False
+            # Exact column match or full phrase underscore boundary match (NEVER match 'rating' inside 'operating_systems'!)
+            for nc in norm_cols:
+                if sig_norm == nc:
+                    return True
+                if "_" in sig_norm and sig_norm in nc:
+                    return True
+                nc_toks = set(nc.split("_"))
+                if "_" not in sig_norm and sig_norm in nc_toks:
+                    return True
+            if "_" not in sig_norm and len(sig_norm) >= 3 and sig_norm in col_tokens:
+                return True
+            return False
+
         for sig in spec.get("strong_signals", []):
             sig_n = _normalize_identifier(sig)
             if not sig_n:
                 continue
-            hit = False
-            for nc in norm_cols:
-                if sig_n == nc or (len(sig_n) >= 4 and sig_n in nc):
-                    hit = True
-                    break
-            if not hit and "_" not in sig_n and len(sig_n) >= 3 and sig_n in col_tokens:
-                hit = True
-            if hit:
+            if _sig_matches_cols(sig_n):
                 score += 3.0
                 hits.append(sig)
-            elif fname_norm and len(sig_n) >= 4 and sig_n in fname_norm:
+            elif fname_norm and len(sig_n) >= 4 and (sig_n == fname_norm or sig_n in fname_norm.split("_")):
                 score += 1.25
                 hits.append(f"file:{sig}")
 
@@ -852,15 +867,10 @@ def detect_business_category(
             sig_n = _normalize_identifier(sig)
             if not sig_n:
                 continue
-            hit = False
-            for nc in norm_cols:
-                if sig_n == nc or (len(sig_n) >= 4 and sig_n in nc):
-                    hit = True
-                    break
-            if not hit and "_" not in sig_n and len(sig_n) >= 3 and sig_n in col_tokens:
-                hit = True
-            if hit:
-                score += 1.15
+            if _sig_matches_cols(sig_n):
+                # Generic calendar/size tokens ('day', 'time', 'size') receive light tie-breaker weight so they cannot trigger Hospitality on their own!
+                w_med = 0.35 if sig_n in ("day", "time", "size", "hour") else 1.15
+                score += w_med
                 hits.append(sig)
 
         if sample_val_blob:
@@ -906,6 +916,10 @@ def detect_business_category(
             sub_cat_guess = subs[0]["id"]
             if detected_cat == "hospitality_fnb" and any(k in col_tokens for k in ("kot", "cuisine", "cuisines", "restaurant", "menu", "smoker", "tip")):
                 sub_cat_guess = "restaurant_qsr"
+            elif detected_cat == "d2c_ecommerce" and any(k in col_tokens or k in norm_cols for k in ("bouncerates", "bounce_rates", "exitrates", "exit_rates", "pagevalues", "page_values", "visitortype", "visitor_type")):
+                sub_cat_guess = "web_cro_funnel"
+            elif detected_cat == "d2c_ecommerce" and any(k in col_tokens or k in norm_cols for k in ("z_costcontact", "z_cost_contact", "acceptedcmp1", "accepted_cmp1", "acceptedcmp5", "accepted_cmp5", "numcatalogpurchases", "num_catalog_purchases")):
+                sub_cat_guess = "crm_growth_marketing"
             elif detected_cat == "real_estate_edtech" and any(k in col_tokens for k in ("student", "course", "enrollment", "dropout")):
                 sub_cat_guess = "edtech_coaching"
             elif detected_cat == "fintech_lending" and any(k in col_tokens for k in ("claim", "claims", "policy", "premium")):

@@ -641,6 +641,7 @@ def resolve_canonical_target_and_cost(
         is_bool_bp = bool(pd.api.types.is_bool_dtype(df[bp_cand]) or (df[bp_cand].nunique(dropna=True) == 2 and set(df[bp_cand].dropna().astype(str).str.lower().str.strip()).issubset({'true', 'false', '0', '1', 'yes', 'no'})))
         is_monetary = (not is_bool_bp) and any(k in c_low for k in ['amount', 'price', 'cost', 'revenue', 'sales', 'billing', 'charge', 'balance', 'salary', 'income', 'fare', 'value']) and pd.api.types.is_numeric_dtype(df[bp_cand]) and df[bp_cand].nunique() > 50
         is_continuous_delay_driver = any(k in c_low for k in ['delay_days', 'transit_days', 'delivery_days', 'dispatch_delay', 'lead_time_days', 'sla_days']) and pd.api.types.is_numeric_dtype(df[bp_cand]) and df[bp_cand].nunique() > 10
+        is_historical_counter = bool(re.search(r'(?:^|_)(?:previous|prior|past|no_of|num_of|number_of|count_of)_', re.sub(r'[.\-\s]+', '_', c_low)))
         is_demographic = is_demographic_attribute(bp_cand)
         is_high_card_non_outcome = (
             (not pd.api.types.is_numeric_dtype(df[bp_cand]))
@@ -648,23 +649,27 @@ def resolve_canonical_target_and_cost(
             and not any(_matches_target_kw(bp_cand, k) for k in target_keywords)
         )
         has_discrete_targets = any(
-            any(_matches_target_kw(c, k) for k in target_keywords) and (df[c].nunique() <= 10) and not c.lower().endswith(('_id', '_key', '_code', '_num')) and not is_index_artifact(c)
+            any(_matches_target_kw(c, k) for k in target_keywords)
+            and not bool(re.search(r'(?:^|_)(?:previous|prior|past|no_of|num_of|number_of|count_of)_', re.sub(r'[.\-\s]+', '_', c.lower())))
+            and (df[c].nunique() <= 10)
+            and not c.lower().endswith(('_id', '_key', '_code', '_num'))
+            and not is_index_artifact(c)
             for c in cols
         )
-        if not is_bad_bp and not is_artifact and not is_spatial and not (is_monetary and has_discrete_targets) and not (is_continuous_delay_driver and has_discrete_targets) and not (is_demographic and has_discrete_targets) and not (is_high_card_non_outcome and has_discrete_targets):
+        if not is_bad_bp and not is_artifact and not is_spatial and not (is_monetary and has_discrete_targets) and not (is_continuous_delay_driver and has_discrete_targets) and not (is_historical_counter and has_discrete_targets) and not (is_demographic and has_discrete_targets) and not (is_high_card_non_outcome and has_discrete_targets):
             target_col = bp_cand
             _from_blueprint_hint = True
     if not target_col:
         has_spatial = 'x' in [col.lower() for col in cols] and 'y' in [col.lower() for col in cols]
         if has_spatial:
             canonical_targets = [
-                'dep_delay', 'arr_delay', 'delay', 'mpg', 'is_canceled', 'churn', 'death_event', 'crash', 'survived', 'survival', 'cut', 'outcome',
+                'dep_delay', 'arr_delay', 'delay', 'mpg', 'is_canceled', 'booking_status', 'churn', 'death_event', 'crash', 'survived', 'survival', 'cut', 'outcome',
                 'deposit', 'subscribed', 'smoker', 'default', 'fraud', 'customer stratification rating',
                 'median_house_value', 'payment', 'target', 'response', 'label'
             ]
         else:
             canonical_targets = [
-                'dep_delay', 'arr_delay', 'delay', 'mpg', 'y', 'target', 'response', 'label', 'deposit', 'subscribed', 'is_canceled', 'is_returned', 'churn',
+                'dep_delay', 'arr_delay', 'delay', 'mpg', 'y', 'target', 'response', 'label', 'deposit', 'subscribed', 'is_canceled', 'booking_status', 'is_returned', 'churn',
                 'death_event', 'crash', 'smoker', 'survived', 'survival', 'cut', 'outcome', 'default', 'fraud',
                 'customer stratification rating', 'median_house_value', 'payment'
             ]
@@ -709,6 +714,8 @@ def resolve_canonical_target_and_cost(
                 continue
             c_low = c.lower()
             c_norm = re.sub(r'[.\-\s]+', '_', c_low)
+            if bool(re.search(r'(?:^|_)(?:previous|prior|past|no_of|num_of|number_of|count_of)_', c_norm)):
+                continue
             is_rating_scale = any(_matches_target_kw(c, k) for k in ['rating', 'quality', 'score', 'grade']) and pd.api.types.is_numeric_dtype(df[c]) and (df[c].nunique() <= 100 or (df[c].min() >= 0 and df[c].max() <= 10.5))
             is_multi_status = (_matches_target_kw(c, 'status') or _matches_target_kw(c, 'outcome')) and (not pd.api.types.is_numeric_dtype(df[c])) and (2 <= df[c].nunique() <= 25)
             if (any(_matches_target_kw(c, k) for k in target_keywords)) and (df[c].nunique() <= 10 or is_rating_scale or is_multi_status) and not c_norm.endswith(('_id', '_key', '_code', '_num')):
@@ -909,8 +916,14 @@ def resolve_canonical_target_and_cost(
     elif not is_num:
         s_str = s_raw.astype(str).str.lower().str.strip()
         # Normalize ERP snake_case / kebab-case / slash codes (e.g. Delayed_SLA_Breach -> delayed sla breach)
+        # Neutralize negated healthy statuses ('Not_Canceled', 'Non_Default', 'No_Return') BEFORE matching adverse tokens!
         s_str_norm = s_str.str.replace(r'[_\-/]+', ' ', regex=True).str.replace(r'\s+', ' ', regex=True).str.strip()
-        is_adv = s_str_norm.str.contains(unconditional_adverse, regex=True)
+        s_str_unneg = s_str_norm.str.replace(
+            r'\b(?:not|non|no|never|without)\s+(?:cancel\w*|default\w*|fraud\w*|return\w*|delay\w*|fail\w*|defect\w*|churn\w*|damage\w*|late|bad|abnormal|disput\w*|overdue)\b',
+            'healthy_non_adverse',
+            regex=True,
+        )
+        is_adv = s_str_unneg.str.contains(unconditional_adverse, regex=True)
         # Also match non-Latin global adverse status terms (Devanagari Hindi, Japanese, Chinese, Arabic, Korean)
         non_latin_adverse_tokens = (
             'वापस', 'वापसी', 'रिटर्न', 'रद्द', 'कैंसल', 'खराब', 'फेल', 'विफल', 'नुकसान', 'देरी', 'डिफ़ॉल्ट', 'टूटा',

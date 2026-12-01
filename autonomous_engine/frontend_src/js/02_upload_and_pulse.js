@@ -610,6 +610,17 @@
                 qaArr.map(q => `<div><strong>${escapeHtml(q.q_id || '')} (${escapeHtml(String(q.points))}/${escapeHtml(String(q.max_points))}):</strong> ${fmtChips(q.answer || '')}</div>`).join('') +
                 `</div></details>`;
             };
+            const renderReaction = (arc) => {
+              if (!arc) return '';
+              const secTxt = isHi ? (arc.second_order_reaction_hi || arc.second_order_reaction_en || '') : (arc.second_order_reaction_en || '');
+              const outTxt = isHi ? (arc.net_equilibrium_output_hi || arc.net_equilibrium_output_en || '') : (arc.net_equilibrium_output_en || '');
+              const ksTxt = arc.kill_switch_kpi_en || '';
+              return `<div class="v10-phase-meta" style="margin-top:6px;padding:6px 8px;border-radius:6px;background:rgba(148,163,184,0.08);">` +
+                `<div><strong>⚡ ${isHi ? '2nd-Order रिएक्शन:' : '2nd-Order Market Reaction:'}</strong> ${fmtChips(secTxt)}</div>` +
+                `<div style="margin-top:3px;"><strong>🎯 ${isHi ? 'नेट नतीजा (Net Output):' : 'Net Equilibrium Output:'}</strong> ${fmtChips(outTxt)}</div>` +
+                (ksTxt ? `<div style="margin-top:3px;"><strong>🛑 Kill-Switch KPI:</strong> <code>${escapeHtml(ksTxt)}</code></div>` : '') +
+                `</div>`;
+            };
             const lossHtml = (pl.loss_cutting_levers || []).map(lv => `
               <article class="v10-phase-card" style="border-left: 3px solid var(--accent-crimson);">
                 <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;flex-wrap:wrap;">
@@ -620,6 +631,7 @@
                 <p class="v10-phase-action">${fmtChips(isHi ? (lv.monday_morning_action_hi || lv.monday_morning_action_en || '') : (lv.monday_morning_action_en || ''))}</p>
                 <div class="v10-phase-impact">💰 ${fmtChips(isHi ? (lv.realistic_net_gain_fmt_hi || lv.realistic_net_gain_fmt || '') : (lv.realistic_net_gain_fmt || ''))}</div>
                 <div class="v10-phase-meta"><strong>${isHi ? 'असली रिस्क / ब्रेक-ईवन:' : 'Honest Friction & Break-Even:'}</strong> ${fmtChips(isHi ? (lv.breakeven_rule_hi || lv.breakeven_rule || lv.honest_friction_cost || '') : (lv.breakeven_rule || lv.honest_friction_cost || ''))}</div>
+                ${renderReaction(lv.action_reaction_chain)}
                 ${renderQa(lv.per_lever_counter_qa)}
               </article>
             `).join('');
@@ -630,9 +642,10 @@
                   ${pv.lever_survival_score != null ? `<span class="topbar-lang-badge" style="font-size:10.5px;">⚔️ ${escapeHtml(String(pv.lever_survival_score))}/100</span>` : ''}
                 </div>
                 <h4>${fmtChips(isHi ? (pv.title_hi || pv.title_en || '') : (pv.title_en || ''))}</h4>
-                <p class="v10-phase-action">${fmtChips(isHi ? (pv.test_14_days_hi || pv.test_14_days_en || '') : (pv.test_14_days_en || ''))}</p>
+                <p class="v10-phase-action">${fmtChips(isHi ? (pv.test_in_14_days_hi || pv.test_14_days_en || pv.test_14_days_en || '') : (pv.test_in_14_days_en || pv.test_14_days_en || ''))}</p>
                 <div class="v10-phase-impact" style="color: var(--accent-emerald);">🚀 ${fmtChips(isHi ? (pv.realistic_upside_fmt_hi || pv.realistic_upside_fmt || '') : (pv.realistic_upside_fmt || ''))}</div>
                 <div class="v10-phase-meta"><strong>${isHi ? 'क्यों काम करेगा:' : 'Why It Works:'}</strong> ${fmtChips(isHi ? (pv.why_customers_buy_hi || pv.why_customers_buy || '') : (pv.why_customers_buy || ''))}</div>
+                ${renderReaction(pv.action_reaction_chain)}
                 ${renderQa(pv.per_lever_counter_qa)}
               </article>
             `).join('');

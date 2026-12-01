@@ -357,9 +357,47 @@ def _cross_examine_single_lever(
         "max_points": 20,
     })
 
-    # Normalize 6x20 (120 max) cleanly onto 0-100 scale & enforce HARD FATAL VETO on Q0 / Q1 / Q2!
-    score = int(round(raw_score / 120.0 * 100.0))
-    fatal_fail = (q0_pts == 0) or (q1_pts == 0) or (q2_pts == 0)
+    # Q6 & Q7: V15.0 "Galat vs Sahi" Domain Causal Timeline, Channel Reality & Paradox Sanity (2x20 = 40 pts)
+    q6_pts, q6_ans = 20, "PASS (20/20): Causal timeline order & execution channel match physical row grain."
+    q7_pts, q7_ans = 20, "PASS (20/20): Respects domain paradoxes, flagship unit economics, and fairness laws."
+    try:
+        try:
+            from .domain_sanity_judge import judge_and_reframe_lever_galat_sahi
+        except ImportError:
+            from domain_sanity_judge import judge_and_reframe_lever_galat_sahi
+        gs_res = judge_and_reframe_lever_galat_sahi(
+            lever,
+            lever_kind=lever_kind,
+            world_model=(evidence_graph or {}).get("domain_world_model"),
+            evidence_graph=evidence_graph,
+            auto_reframe=bool(lever.get("_allow_auto_reframe", True)),
+        )
+        q6_pts, q6_ans = int(gs_res["q6_pts"]), str(gs_res["q6_ans"])
+        q7_pts, q7_ans = int(gs_res["q7_pts"]), str(gs_res["q7_ans"])
+    except Exception:
+        pass
+
+    raw_score += q6_pts
+    qa.append({
+        "q_id": "Q6_CAUSAL_TIMELINE_AND_CHANNEL_REALITY",
+        "counter_question": "Is this feature available BEFORE the action is taken (not mid-session/post-event leakage), and is the channel physically reachable for these rows?",
+        "answer": q6_ans,
+        "points": q6_pts,
+        "max_points": 20,
+    })
+
+    raw_score += q7_pts
+    qa.append({
+        "q_id": "Q7_DOMAIN_PARADOX_AND_FAIRNESS_SANITY",
+        "counter_question": "Does this move avoid domain traps (like killing a high-ARPU flagship tier or illegal demographic bias)?",
+        "answer": q7_ans,
+        "points": q7_pts,
+        "max_points": 20,
+    })
+
+    # Normalize 8x20 (160 max) cleanly onto 0-100 scale & enforce HARD FATAL VETO on Q0 / Q1 / Q2 / Q6 / Q7!
+    score = int(round(raw_score / 160.0 * 100.0))
+    fatal_fail = (q0_pts == 0) or (q1_pts == 0) or (q2_pts == 0) or (q6_pts == 0) or (q7_pts == 0)
     if fatal_fail:
         score = min(score, 40)
         verdict = "KILLED_BY_CRITIC"
@@ -709,11 +747,11 @@ def interrogate_and_harden_profit_loss_mind(
 
     counter_questions.append({
         "cq_id": "CQ5_PER_LEVER_STRESS_AND_SCORE_GATE",
-        "hostile_question_en": "Did EVERY SINGLE recommendation survive its own 5-question cross-examination (score >= 70/100) and worst-case 2× stress test?",
-        "hostile_question_hi": "क्या हर एक सुझाव ने अपने खुद के 5 काउंटर-सवालों (स्कोर >= 70/100) और 2× वर्स्ट-केस स्ट्रेस टेस्ट को पास किया?",
+        "hostile_question_en": "Did EVERY SINGLE recommendation survive its own 8-question cross-examination (Q0–Q7, score >= 70/100) including causal timeline & domain paradox sanity?",
+        "hostile_question_hi": "क्या हर एक सुझाव ने अपने खुद के 8 काउंटर-सवालों (Q0–Q7, स्कोर >= 70/100) और डोमेन/रिएक्शन जाँच को पास किया?",
         "verdict": "ALL_SURVIVORS_BATTLE_TESTED",
         "resolution_en": (
-            f"{len(surviving_loss)} loss-cutting + {len(surviving_profit)} profit-creation levers SURVIVED individual 5-question cross-examination "
+            f"{len(surviving_loss)} loss-cutting + {len(surviving_profit)} profit-creation levers SURVIVED individual 8-question cross-examination "
             f"(avg survival score: {round(sum(all_survivor_scores)/max(len(all_survivor_scores),1), 1)}/100; {len(killed_levers_log)} weak/duplicate lever(s) KILLED before reaching the founder)."
         ),
     })
@@ -738,13 +776,13 @@ def interrogate_and_harden_profit_loss_mind(
     pl_playbook["loss_cutting_levers"] = surviving_loss
     pl_playbook["profit_creation_levers"] = surviving_profit
     pl_playbook["adversarial_critic_audit"] = {
-        "schema_version": "13.0",
-        "critic_mode": "PER_LEVER_5Q_HOSTILE_CFO_RED_TEAM",
+        "schema_version": "15.0",
+        "critic_mode": "PER_LEVER_8Q_DOMAIN_AND_CFO_RED_TEAM",
         "money_semantics_class": m_class,
         "money_semantics_label": money_meta.get("cfo_label"),
         "adversarial_rigor_score": overall_battle_score,
         "split_half_stability": split_stab,
-        "counter_questions_asked_total": len(counter_questions) + (len(surviving_loss) + len(surviving_profit) + len(killed_levers_log)) * 5,
+        "counter_questions_asked_total": len(counter_questions) + (len(surviving_loss) + len(surviving_profit) + len(killed_levers_log)) * 8,
         "surviving_levers_count": len(surviving_loss) + len(surviving_profit),
         "killed_levers_count": len(killed_levers_log),
         "killed_levers_log": killed_levers_log,

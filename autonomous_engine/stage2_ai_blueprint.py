@@ -157,6 +157,7 @@ def build_deterministic_blueprint_from_topology(topology: dict) -> dict:
         if not any(b in c.lower() for b in BAD_TARGET_KEYWORDS)
         and c.lower() not in ('age', 'sex', 'gender', 'dob')
         and not c.lower().endswith(('_id', '_key', '_uuid', '_code'))
+        and not bool(re.search(r'(?:^|_)(?:previous|prior|past|no_of|num_of|number_of|count_of)_', re.sub(r'[.\-\s]+', '_', c.lower())))
     ]
     if has_spatial:
         clean_cols = [c for c in clean_cols if c.lower() not in ('x', 'y', 'z')]
@@ -165,7 +166,7 @@ def build_deterministic_blueprint_from_topology(topology: dict) -> dict:
     # Priority 0: Exact canonical response / outcome columns (e.g. 'dep_delay', 'mpg', 'y', 'cut', 'customer stratification rating', 'ocean_proximity', 'payment')
     if has_spatial:
         canonical_response = [
-            'dep_delay', 'delay', 'mpg', 'is_canceled', 'is_returned', 'is_rto_cancelled', 'is_rto_or_cancelled',
+            'dep_delay', 'delay', 'mpg', 'is_canceled', 'booking_status', 'is_returned', 'is_rto_cancelled', 'is_rto_or_cancelled',
             'is_overdue_or_bad', 'is_payment_failed_or_refunded', 'churn', 'death_event', 'event_type', 'adverse_event',
             'survived', 'survival', 'cut', 'outcome',
             'deposit', 'subscribed', 'smoker', 'default', 'fraud', 'customer stratification rating',
@@ -173,7 +174,7 @@ def build_deterministic_blueprint_from_topology(topology: dict) -> dict:
         ]
     else:
         canonical_response = [
-            'dep_delay', 'delay', 'mpg', 'not.fully.paid', 'not_fully_paid', 'y', 'target', 'response', 'is_canceled', 'is_returned', 'is_rto_cancelled',
+            'dep_delay', 'delay', 'mpg', 'not.fully.paid', 'not_fully_paid', 'y', 'target', 'response', 'is_canceled', 'booking_status', 'is_returned', 'is_rto_cancelled',
             'is_rto_or_cancelled', 'is_overdue_or_bad', 'is_payment_failed_or_refunded', 'churn', 'death_event', 'event_type', 'adverse_event',
             'deposit', 'subscribed', 'smoker', 'survived', 'survival', 'cut', 'outcome', 'default',
             'fraud', 'customer stratification rating', 'median_house_value', 'payment'

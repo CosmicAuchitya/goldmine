@@ -1069,6 +1069,10 @@ def _try_llm_human_owner_refinement(
         "target_col": scope.get("target_col"),
         "target_polarity": scope.get("target_polarity", "ADVERSE_FAILURE"),
         "campaign_unit_economics": base_pl.get("campaign_unit_economics"),
+        "domain_world_model": {
+            k: (evidence_graph.get("domain_world_model") or {}).get(k)
+            for k in ("entity_grain", "channel_guardrail_en", "in_flight_behavioral_columns", "domain_paradoxes")
+        },
         "is_financial": base_pl["is_financial"],
         "money_semantics": base_pl.get("money_semantics"),
         "currency_symbol": base_pl.get("currency_symbol"),
@@ -1084,14 +1088,15 @@ def _try_llm_human_owner_refinement(
 
     sys_instr = (
         "You are a seasoned, street-smart Human Business Owner and Turnaround CFO sitting across from a founder. "
-        "Every lever in the packet has ALREADY survived a 6-question Hostile CFO Cross-Examination (including Q0 Target-Polarity Sanity, scored 0-100). "
+        "Every lever in the packet has ALREADY survived an 8-question Hostile CFO & Domain Sanity Cross-Examination (Q0-Q7, scored 0-100). "
         "STRICT RULES:\n"
         "1. NEVER use vague MBA buzzwords ('leverage synergies', 'enhance holistic experience'). Speak like a sharp practical entrepreneur.\n"
-        "2. Check `target_polarity`: when `POSITIVE_CONVERSION` (e.g., Response=1, Subscribed=yes), 1 is a SALE/WIN and 0 is wasted outreach — NEVER confuse high-converting segments with 'bleed'!\n"
-        "3. NEVER invent a single number or dollar figure not in the JSON packet, and NEVER double-count overlapping levers.\n"
-        "4. If `is_financial` is false OR `money_semantics.money_class` is `CUSTOMER_PERSONAL_INCOME`, NEVER write ANY currency symbol ($/₹/€/£) — speak strictly in physical accounts/units saved or gained!\n"
-        "5. Respect every Controllability Guard: NEVER recommend discriminating on Age/Gender, changing physical product weight, or forcing unrelated category buyers to switch products.\n"
-        "6. Return ONLY valid JSON with the exact requested keys."
+        "2. Check `target_polarity`: when `POSITIVE_CONVERSION` (e.g., Response=1, Subscribed=yes, Revenue=True), 1 is a SALE/WIN and 0 is non-conversion — NEVER confuse high-converting segments with 'bleed'!\n"
+        "3. Respect `domain_world_model`: if `entity_grain == ANONYMOUS_WEB_SESSION`, NEVER say 'outbound outreach', 'manual calls', or 'outbound capacity' — speak in paid-media ad spend, live on-site UX, and cart-rescue triggers! Honor every `domain_paradoxes` rule (never recommend stopping sales of high-ARPU flagship tiers like Fiber Optic).\n"
+        "4. NEVER invent a single number or dollar figure not in the JSON packet, and NEVER double-count overlapping levers.\n"
+        "5. If `is_financial` is false OR `money_semantics.money_class` is `CUSTOMER_PERSONAL_INCOME`, NEVER write ANY currency symbol ($/₹/€/£) — speak strictly in physical accounts/units saved or gained!\n"
+        "6. Respect every Controllability Guard: NEVER recommend discriminating on Age/Gender, changing physical product weight, or forcing unrelated category buyers to switch products.\n"
+        "7. Return ONLY valid JSON with the exact requested keys."
     )
 
     user_prompt = (
@@ -1167,14 +1172,17 @@ def render_profit_loss_markdown(pl: Dict[str, Any]) -> Tuple[str, str]:
 
     for lv in (pl.get("loss_cutting_levers") or []):
         sc_badge = f" `[Score: {lv['lever_survival_score']}/100 · {lv['stress_test_status']}]`" if lv.get("lever_survival_score") is not None else ""
+        arc = lv.get("action_reaction_chain") or {}
+        rx_en = f" *2nd-Order Reaction*: {arc['second_order_reaction_en']} *Kill-Switch*: `{arc['kill_switch_kpi_en']}`." if arc.get("second_order_reaction_en") else ""
+        rx_hi = f" *रिएक्शन*: {arc['second_order_reaction_hi']}" if arc.get("second_order_reaction_hi") else ""
         en.append(
             f"  - **{lv['title_en']}**{sc_badge}: {lv['where_bleeding']} -> **Net Gain**: {lv['realistic_net_gain_fmt']}. "
             f"*Monday Move*: {lv['monday_morning_action_en']} "
-            f"*Honest Friction & Break-Even*: {lv['honest_friction_cost']} {lv['breakeven_rule']}"
+            f"*Honest Friction & Break-Even*: {lv['honest_friction_cost']} {lv['breakeven_rule']}{rx_en}"
         )
         hi.append(
             f"  - **{lv['title_hi']}**{sc_badge}: **अनुमानित नेट फ़ायदा**: {lv['realistic_net_gain_fmt']}. "
-            f"*सोमवार का एक्शन*: {lv['monday_morning_action_hi']}"
+            f"*सोमवार का एक्शन*: {lv['monday_morning_action_hi']}{rx_hi}"
         )
 
     if pl.get("profit_creation_levers"):
@@ -1182,14 +1190,17 @@ def render_profit_loss_markdown(pl: Dict[str, Any]) -> Tuple[str, str]:
         hi.append("- **हिस्सा B — नया मुनाफ़ा (Profit) निकालने के काउंटर-टेस्टेड रास्ते**:")
         for pv in pl["profit_creation_levers"]:
             sc_badge = f" `[Score: {pv['lever_survival_score']}/100 · {pv['stress_test_status']}]`" if pv.get("lever_survival_score") is not None else ""
+            arc = pv.get("action_reaction_chain") or {}
+            rx_en = f" *2nd-Order Reaction*: {arc['second_order_reaction_en']} *Kill-Switch*: `{arc['kill_switch_kpi_en']}`." if arc.get("second_order_reaction_en") else ""
+            rx_hi = f" *रिएक्शन*: {arc['second_order_reaction_hi']}" if arc.get("second_order_reaction_hi") else ""
             en.append(
                 f"  - **{pv['title_en']}**{sc_badge}: {pv['where_hidden_gold']} -> **Upside**: {pv['realistic_upside_fmt']}. "
                 f"*Why It Works*: {pv['why_customers_buy']} *14-Day Test*: {pv['test_in_14_days_en']} "
-                f"*Guardrail*: {pv['honest_risk_and_guardrail']}"
+                f"*Guardrail*: {pv['honest_risk_and_guardrail']}{rx_en}"
             )
             hi.append(
                 f"  - **{pv['title_hi']}**{sc_badge}: **अनुमानित ग्रोथ**: {pv['realistic_upside_fmt']}. "
-                f"*14-दिन का टेस्ट*: {pv['test_in_14_days_hi']}"
+                f"*14-दिन का टेस्ट*: {pv['test_in_14_days_hi']}{rx_hi}"
             )
 
     if adv.get("counter_questions"):
@@ -1260,6 +1271,21 @@ def build_and_persist_human_profit_loss_mind(
         )
     except Exception as crit_err:
         print(f"    [-] V13.0 Adversarial Profit Critic warning: {crit_err}")
+
+    # V15.0 ACTION -> REACTION -> NET EQUILIBRIUM OUTPUT SIMULATOR
+    try:
+        try:
+            from .action_reaction_simulator import enrich_playbook_with_action_reactions
+        except ImportError:
+            from action_reaction_simulator import enrich_playbook_with_action_reactions
+        base_pl = enrich_playbook_with_action_reactions(
+            pl_playbook=base_pl,
+            df_fact=df_fact,
+            binary_target=binary_target,
+            evidence_graph=evidence_graph,
+        )
+    except Exception as ar_err:
+        print(f"    [-] V15.0 Action-Reaction Simulator warning: {ar_err}")
 
     l0 = base_pl["loss_cutting_levers"][0] if base_pl["loss_cutting_levers"] else None
     p0 = base_pl["profit_creation_levers"][0] if base_pl["profit_creation_levers"] else None

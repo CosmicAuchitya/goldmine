@@ -21,6 +21,7 @@ actionable business deliverables for non-technical stakeholders:
 """
 
 import json
+import re
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple, Set
 
@@ -631,12 +632,63 @@ def generate_plain_business_summary(
     elif strat_dossier and strat_dossier.get("is_statistically_significant") is False:
         is_cb_active = True
 
-    # Financial Exposure vs Defect Event Volume
+    # Financial Exposure vs Defect / Conversion Event Volume (with Customer-Income & Campaign-Economics Guard!)
     has_cost = (cost_col is not None)
     unit_sym = canonical.get("unit_symbol") or "$"
     multi_curr_warn_en = ""
     multi_curr_warn_hi = ""
-    if has_cost:
+
+    # Detect Campaign Unit Economics (`Z_CostContact` / `Z_Revenue`) and Customer Personal Income (`Income`/`EstimatedSalary`)
+    _camp_econ_sum: Dict[str, Any] = {}
+    _is_cust_income_col = False
+    try:
+        try:
+            from .campaign_unit_economics import detect_campaign_unit_economics
+        except ImportError:
+            from campaign_unit_economics import detect_campaign_unit_economics
+        if is_pos_conv:
+            _camp_econ_sum = detect_campaign_unit_economics(df_fact, s_bin, target_col=target_col) or {}
+    except Exception:
+        _camp_econ_sum = {}
+    if cost_col:
+        _cc_norm = re.sub(r"[^a-z0-9]+", "_", str(cost_col).lower()).strip("_")
+        # In customer/marketing/banking tables (non-HR), customer `Income` / `EstimatedSalary` is NOT company cash liability!
+        _has_hr_cols = any(k in " ".join(c.lower() for c in df_fact.columns) for k in ("attrition", "jobrole", "overtime", "department", "yearscompanies"))
+        if _cc_norm in ("income", "annual_income", "customer_income", "estimatedsalary", "estimated_salary", "household_income") and not _has_hr_cols:
+            _is_cust_income_col = True
+
+    if is_pos_conv and _camp_econ_sum.get("has_unit_economics"):
+        _p_net = float(_camp_econ_sum.get("pilot_net_profit", 0.0))
+        _p_cost = float(_camp_econ_sum.get("pilot_total_cost", 0.0))
+        _p_rev = float(_camp_econ_sum.get("pilot_total_revenue", 0.0))
+        _be_pct = float(_camp_econ_sum.get("breakeven_conversion_rate_pct", 0.0))
+        _best_p = _camp_econ_sum.get("best_propensity_policy") or {}
+        _opt_net = float(_best_p.get("net_profit", 0.0))
+        cost_drag_en = (
+            f"**{unit_sym}{_p_net:,.2f} pilot campaign net P&L** ({unit_sym}{_p_rev:,.2f} conversion revenue vs "
+            f"{unit_sym}{_p_cost:,.2f} outreach cost; exact break-even conversion: **{_be_pct:.2f}%**; "
+            f"propensity targeting unlocks **+{unit_sym}{_opt_net:,.2f}** net profit)"
+        )
+        cost_drag_hi = (
+            f"**{unit_sym}{_p_net:,.2f} पायलट कैंपेन शुद्ध P&L** ({unit_sym}{_p_rev:,.2f} कमाई बनाम "
+            f"{unit_sym}{_p_cost:,.2f} संपर्क खर्च; सटीक ब्रेक-ईवन: **{_be_pct:.2f}%**; "
+            f"सही टारगेटिंग से **+{unit_sym}{_opt_net:,.2f}** शुद्ध मुनाफ़ा संभव)"
+        )
+    elif is_pos_conv:
+        cost_drag_en = f"**{target_count:,} positive conversions** ({target_rate_pct}% conversion rate)"
+        cost_drag_hi = f"कुल **{target_count:,} सफल कन्वर्ज़न** ({target_rate_pct}% कन्वर्ज़न दर)"
+    elif has_cost and _is_cust_income_col:
+        adverse_cost = float(pd.to_numeric(df_fact.loc[s_bin == 1, cost_col], errors='coerce').fillna(0.0).sum())
+        total_portfolio = float(pd.to_numeric(df_fact[cost_col], errors='coerce').fillna(0.0).sum())
+        cost_drag_en = (
+            f"**{target_count:,} affected accounts** ({target_rate_pct}% rate; note: `{cost_col}` totals {unit_sym}{adverse_cost:,.2f} "
+            f"of customer personal income out of {unit_sym}{total_portfolio:,.2f} — NOT company cash loss)"
+        )
+        cost_drag_hi = (
+            f"कुल **{target_count:,} प्रभावित खाते** ({target_rate_pct}% दर; ध्यान दें: `{cost_col}` ग्राहकों की निजी आय "
+            f"{unit_sym}{adverse_cost:,.2f} है, कंपनी का सीधा नकद घाटा नहीं)"
+        )
+    elif has_cost:
         adverse_cost = float(pd.to_numeric(df_fact.loc[s_bin == 1, cost_col], errors='coerce').fillna(0.0).sum())
         total_portfolio = float(pd.to_numeric(df_fact[cost_col], errors='coerce').fillna(0.0).sum())
         cost_drag_en = f"**{unit_sym}{adverse_cost:,.2f}** in direct financial liability / capital at risk (out of {unit_sym}{total_portfolio:,.2f} total monitored portfolio volume)"
@@ -658,12 +710,8 @@ def generate_plain_business_summary(
                 f"Upar diya gaya total bina FX rate ke nominal sum hai — pakke CFO hisaab ke liye `{curr_col}` ke hisaab se alag-alag dekhein ya exchange rate lagayein."
             )
     else:
-        if is_pos_conv:
-            cost_drag_en = f"**{target_count:,} positive conversions** ({target_rate_pct}% conversion rate)"
-            cost_drag_hi = f"कुल **{target_count:,} सफल कन्वर्ज़न** ({target_rate_pct}% कन्वर्ज़न दर)"
-        else:
-            cost_drag_en = f"**{target_count:,} critical quality/failure events** ({target_rate_pct}% defect rate)"
-            cost_drag_hi = f"kul **{target_count:,} critical failure/defect events** ({target_rate_pct}% defect rate)"
+        cost_drag_en = f"**{target_count:,} critical quality/failure events** ({target_rate_pct}% defect rate)"
+        cost_drag_hi = f"kul **{target_count:,} critical failure/defect events** ({target_rate_pct}% defect rate)"
 
     # Resolve Primary Dimension & Bottleneck Cohort
     prim_dim = prim_dim_info.get("prim_dim") if prim_dim_info else None
@@ -922,32 +970,81 @@ def generate_plain_business_summary(
 
         _b_rate_phrase_en = rate_out_of_ten_phrase(b_rate, 'en')
         _vs_prefix_en = "vs" if str(_b_rate_phrase_en).lower().startswith("only ") else "vs only"
-        cliff_text_en = (
-            f"- **Key Operational Red-Line**: In metric `{col_n}`, when values reach **{w_range}**, failure risk surges abruptly to **{w_rate:.2f}%** (compared to **{b_rate:.2f}%** in range {b_range}).\n"
-            f"- **In Plain Words**: Once **{_col_lbl_en}** crosses **{_w_rng_en}**, **{rate_out_of_ten_phrase(w_rate, 'en')}** {ent_en} {fail_en} — {_vs_prefix_en} **{_b_rate_phrase_en}** when kept at **{_b_rng_en}**. Set an early alert before {ent_en} cross this line."
-        )
-        cliff_text_hi = (
-            f"- **Khatre Ki Laal Rekha (Danger Limit)**: Jaise hi **{_col_lbl_hi}** (`{col_n}`) **{_w_rng_hi}** pahunchta hai, **{rate_out_of_ten_phrase(w_rate, 'hi')}** {ent_hi} {fail_hi} ({w_rate:.2f}% — jabki **{_b_rng_hi}** mein yeh sirf **{b_rate:.2f}%** rehta hai).\n"
-            f"- **Bachav Ka Tarika**: {ent_hi} ko is **{_col_lbl_hi}** seema se upar jaane se pehle hi alert lagayein."
-        )
+        if is_pos_conv:
+            _in_sess_cols = {"pagevalues", "page_values", "exitrates", "exit_rates", "bouncerates", "bounce_rates", "productrelated_duration", "product_related_duration"}
+            _in_sess_note_en = (
+                f" *(Causal Timeline Guard: `{col_n}` is an in-session behavioral signal — use it for live on-site cart/exit triggers, NOT pre-click paid ad targeting.)*"
+                if str(col_n).lower().strip() in _in_sess_cols else ""
+            )
+            _in_sess_note_hi = (
+                f" *(ध्यान दें: `{col_n}` लाइव वेबसाइट सेशन के दौरान बनता है — इसे लाइव कार्ट/एग्ज़िट पॉपअप में इस्तेमाल करें, प्री-क्लिक विज्ञापन टारगेटिंग में नहीं।)*"
+                if str(col_n).lower().strip() in _in_sess_cols else ""
+            )
+            cliff_text_en = (
+                f"- **Key Conversion Sweet-Spot**: In metric `{col_n}`, when values reach **{w_range}**, conversion rate surges to **{w_rate:.2f}%** (compared to **{b_rate:.2f}%** in range {b_range}).\n"
+                f"- **In Plain Words**: Once **{_col_lbl_en}** reaches **{_w_rng_en}**, **{rate_out_of_ten_phrase(w_rate, 'en')}** {ent_en} convert — {_vs_prefix_en} **{_b_rate_phrase_en}** in **{_b_rng_en}**. Prioritize high-intent triggers in this zone.{_in_sess_note_en}"
+            )
+            cliff_text_hi = (
+                f"- **खरीदारी का गोल्डन ज़ोन (Conversion Sweet-Spot)**: जैसे ही **{_col_lbl_hi}** (`{col_n}`) **{_w_rng_hi}** पहुँचता है, कन्वर्ज़न उछलकर **{w_rate:.2f}%** (**{rate_out_of_ten_phrase(w_rate, 'hi')}**) हो जाता है (जबकि **{_b_rng_hi}** में सिर्फ़ **{b_rate:.2f}%** रहता है)।\n"
+                f"- **सही एक्शन**: इस **{_col_lbl_hi}** ज़ोन में आने वाले हाई-इंटेंट {ent_hi} को तुरंत कन्वर्ज़न ऑफ़र/प्राथमिकता दें।{_in_sess_note_hi}"
+            )
+        else:
+            cliff_text_en = (
+                f"- **Key Operational Red-Line**: In metric `{col_n}`, when values reach **{w_range}**, failure risk surges abruptly to **{w_rate:.2f}%** (compared to **{b_rate:.2f}%** in range {b_range}).\n"
+                f"- **In Plain Words**: Once **{_col_lbl_en}** crosses **{_w_rng_en}**, **{rate_out_of_ten_phrase(w_rate, 'en')}** {ent_en} {fail_en} — {_vs_prefix_en} **{_b_rate_phrase_en}** when kept at **{_b_rng_en}**. Set an early alert before {ent_en} cross this line."
+            )
+            cliff_text_hi = (
+                f"- **Khatre Ki Laal Rekha (Danger Limit)**: Jaise hi **{_col_lbl_hi}** (`{col_n}`) **{_w_rng_hi}** pahunchta hai, **{rate_out_of_ten_phrase(w_rate, 'hi')}** {ent_hi} {fail_hi} ({w_rate:.2f}% — jabki **{_b_rng_hi}** mein yeh sirf **{b_rate:.2f}%** rehta hai).\n"
+                f"- **Bachav Ka Tarika**: {ent_hi} ko is **{_col_lbl_hi}** seema se upar jaane se pehle hi alert lagayein."
+            )
     else:
-        cliff_text_en = "- **No Sudden Danger Limit**: No single numeric reading breaks abruptly at one cliff — keep steady daily monitoring."
-        cliff_text_hi = "- **Koi Achanak Khatre Ki Seema Nahi**: Kisi ek number par achanak nuksan nahi badhta — rozana nigrani rakhein."
+        cliff_text_en = "- **No Sudden Threshold Cliff**: Rates shift smoothly across numeric ranges — focus on multivariate propensity scoring." if is_pos_conv else "- **No Sudden Danger Limit**: No single numeric reading breaks abruptly at one cliff — keep steady daily monitoring."
+        cliff_text_hi = "- **कोई अचानक उछाल सीमा नहीं**: संख्या के साथ कन्वर्ज़न धीरे-धीरे बदलता है — संयुक्त प्रॉपेंसिटी स्कोर का उपयोग करें।" if is_pos_conv else "- **Koi Achanak Khatre Ki Seema Nahi**: Kisi ek number par achanak nuksan nahi badhta — rozana nigrani rakhein."
 
     # =========================================================================
     # BLOCK 4: 3 Strategic Choices (Pathways A, B, C)
     # =========================================================================
     if is_cb_active:
         pathways_en = (
-            "- **Pathway A (Capital Preservation & Freeze — $0 CapEx)**: $0.00 targeted spend advised. Statistical Circuit-Breaker confirms failure rates across cohorts are random sampling noise. Freeze targeted budget to prevent wasting capital on phantom patterns.\n"
-            "- **Pathway B (Data & Telemetry Audit)**: $0.00 cohort spend. Audit upstream operational data collection to capture missing operational drivers that truly separate failure vs success.\n"
+            "- **Pathway A (Capital Preservation & Freeze — $0 CapEx)**: $0.00 targeted spend advised. Statistical Circuit-Breaker confirms rates across cohorts are random sampling noise. Freeze targeted budget to prevent wasting capital on phantom patterns.\n"
+            "- **Pathway B (Data & Telemetry Audit)**: $0.00 cohort spend. Audit upstream operational data collection to capture missing operational drivers that truly separate outcomes.\n"
             "- **Pathway C (Global System Hygiene)**: Implement global standard operating procedure upgrades across all accounts equally, rather than cherry-picking statistically uniform cohorts."
         )
         pathways_hi = (
             "- **Pathway A (Paisa Bachao / Budget Freeze — $0 CapEx)**: $0 targeted kharch ki salah. Statistical Circuit-Breaker ne confirm kiya hai ki alag-alag groups ka farak sirf random chance hai. Targeted budget freeze rakhein taaki bekar kharch na ho.\n"
-            "- **Pathway B (Data Telemetry Audit)**: $0 cohort kharch. Apne data collection system ko audit karein taaki wo missing variables capture ho sakein jo sach mein risk decide karte hain.\n"
+            "- **Pathway B (Data Telemetry Audit)**: $0 cohort kharch. Apne data collection system ko audit karein taaki wo missing variables capture ho sakein jo sach mein asar dalte hain.\n"
             "- **Pathway C (Global Process Sudhar)**: Kisi ek group ko target karne ke bajay poori company ke basic process ko ek sath sudharein."
         )
+    elif is_pos_conv:
+        _win_lbl = f"{prim_dim} = {top_leak_seg}" if (prim_dim and top_leak_seg) else "high-propensity buyers"
+        if _camp_econ_sum.get("has_unit_economics"):
+            _pols = {p.get("policy", ""): p for p in (_camp_econ_sum.get("all_propensity_policies") or [])}
+            _t10p = next((v for k, v in _pols.items() if "Top-10%" in k), _camp_econ_sum.get("best_propensity_policy") or {})
+            _optp = _camp_econ_sum.get("best_propensity_policy") or _t10p
+            _t30p = next((v for k, v in _pols.items() if "Top-30%" in k), _optp)
+            _be_r = float(_camp_econ_sum.get("breakeven_conversion_rate_pct", 27.27))
+            pathways_en = (
+                f"- **Pathway A (Conservative Cherry-Pick — Top-10% Queue)**: **+{unit_sym}{float(_t10p.get('net_profit', 0.0)):,.2f} net profit** ({int(_t10p.get('contacts_sent', 0)):,} contacts, {float(_t10p.get('conversion_rate_pct', 0.0)):.1f}% conversion). Timeline: 1 - 2 Weeks. *Advantage*: Lowest outreach spend ({unit_sym}{float(_t10p.get('campaign_cost', 0.0)):,.2f}) with highest per-contact ROI. *2nd-Order Reaction Trade-Off*: Captures {float(_t10p.get('capture_recall_pct', 0.0)):.1f}% of buyers while leaving mid-propensity buyers untouched.\n"
+                f"- **Pathway B (Profit-Maximizing Break-Even Cutoff `p >= {_be_r:.1f}%` — Recommended)**: **+{unit_sym}{float(_optp.get('net_profit', 0.0)):,.2f} net profit** (+{unit_sym}{float(_optp.get('net_profit_swing_vs_pilot', 0.0)):,.2f} swing vs pilot loss across {int(_optp.get('contacts_sent', 0)):,} contacts at {float(_optp.get('conversion_rate_pct', 0.0)):.1f}% conversion). Timeline: 14 - 30 Days. *Advantage*: Mathematically maximizes net cash by contacting every cohort above `{_be_r:.2f}%` break-even and halting sub-break-even burn. *2nd-Order Reaction Trade-Off*: Reduces gross reach by {100.0 - float(_optp.get('contacts_pct', 0.0)):.1f}% to protect bottom-line profit.\n"
+                f"- **Pathway C (Expanded Reach + Funnel Conversion Lift — Top-30% + CRM Nurture)**: **+{unit_sym}{float(_t30p.get('net_profit', 0.0)):,.2f} net profit** ({int(_t30p.get('contacts_sent', 0)):,} contacts, capturing **{float(_t30p.get('capture_recall_pct', 0.0)):.1f}%** of all responders). Timeline: 60 - 90 Days. *Advantage*: Preserves brand reach while staying cash-positive, pairing paid outreach on `{_win_lbl}` with zero-cost digital nurture on cold segments. *2nd-Order Reaction Trade-Off*: Lower marginal ROI on the 20%–30% tier."
+            )
+            pathways_hi = (
+                f"- **Pathway A (सुरक्षित शुरुआत — केवल Top-10% हाई-प्रॉपेंसिटी ग्राहक)**: **+{unit_sym}{float(_t10p.get('net_profit', 0.0)):,.2f} शुद्ध मुनाफ़ा** ({int(_t10p.get('contacts_sent', 0)):,} संपर्क, {float(_t10p.get('conversion_rate_pct', 0.0)):.1f}% कन्वर्ज़न)। समय: 1 - 2 हफ़्ते। *फ़ायदा*: सबसे कम खर्च में सबसे ऊँचा ROI। *रिएक्शन ट्रेड-ऑफ़*: बाकी संभावित खरीदारों तक पहुँच सीमित रहती है।\n"
+                f"- **Pathway B (अधिकतम मुनाफ़ा — ब्रेक-ईवन कटऑफ़ `p >= {_be_r:.1f}%` — सर्वोत्तम)**: **+{unit_sym}{float(_optp.get('net_profit', 0.0)):,.2f} शुद्ध मुनाफ़ा** (पायलट घाटे के मुकाबले +{unit_sym}{float(_optp.get('net_profit_swing_vs_pilot', 0.0)):,.2f} का सुधार, {int(_optp.get('contacts_sent', 0)):,} संपर्क)। समय: 14 - 30 दिन। *फ़ायदा*: `{_be_r:.2f}%` ब्रेक-ईवन से नीचे का सारा फालतू खर्च रोककर अधिकतम नेट कैश देता है। *रिएक्शन ट्रेड-ऑफ़*: कुल रीच {100.0 - float(_optp.get('contacts_pct', 0.0)):.1f}% कम होती है लेकिन हर संपर्क मुनाफ़ा देता है।\n"
+                f"- **Pathway C (विस्तारित रीच + डिजिटल नर्चर — Top-30%)**: **+{unit_sym}{float(_t30p.get('net_profit', 0.0)):,.2f} शुद्ध मुनाफ़ा** ({int(_t30p.get('contacts_sent', 0)):,} संपर्क, कुल खरीदारों का **{float(_t30p.get('capture_recall_pct', 0.0)):.1f}%** कैप्चर)। समय: 60 - 90 दिन। *फ़ायदा*: ज़्यादा मार्केट रीच के साथ मुनाफ़ा बरकरार रखता है। *रिएक्शन ट्रेड-ऑफ़*: निचले टियर पर मार्जिन थोड़ा कम मिलता है।"
+            )
+        else:
+            _t10_n = max(1, int(round(total_records * 0.10)))
+            pathways_en = (
+                f"- **Pathway A (Focused Top-10% Conversion Queue)**: Prioritize top **{_t10_n:,} high-intent {ent_en}** first (1 - 2 Weeks, Low Ops Effort). *Advantage*: Concentrates conversion incentives and UX nudges strictly where purchase intent is multi-fold above the {target_rate_pct:.2f}% baseline, avoiding blanket discount dilution. *2nd-Order Reaction Trade-Off*: Avoid giving coupons to users already at >70% organic intent — gate incentives on exit/hesitation signals to prevent margin cannibalization.\n"
+                f"- **Pathway B (Scale Winning Segment `{_win_lbl}` & Cut Dead Spend)**: Reallocate acquisition/retargeting budget toward `{_win_lbl}` (**{top_leak_rate:.2f}%** conversion vs {rest_rate:.2f}% rest) over 30 - 45 Days. *Advantage*: Shifts spend out of sub-baseline cohorts without raising total budget. *2nd-Order Reaction Trade-Off*: Monitor CPA inflation and saturation if bid intensity rises too fast in one segment.\n"
+                f"- **Pathway C (Full-Funnel UX & Friction Removal)**: Lift mid-funnel visitors across key engagement thresholds over 90 - 180 Days (Product & CRO Engineering). *Advantage*: Compounds baseline {target_rate_pct:.2f}% conversion structurally without recurring promo giveaways. *2nd-Order Reaction Trade-Off*: Requires A/B holdout testing and instrumentation."
+            )
+            pathways_hi = (
+                f"- **Pathway A (Top-10% हाई-इंटेंट फोकस)**: सबसे ज़्यादा खरीदारी संभावना वाले **{_t10_n:,} {ent_hi}** को प्राथमिकता दें (1 - 2 हफ़्ते)। *फ़ायदा*: पूरे ट्रैफ़िक पर अंधाधुंध छूट बाँटने से बचाव। *रिएक्शन ट्रेड-ऑफ़*: जो ग्राहक पहले से खरीदने को तैयार हैं उन्हें बेवजह कूपन न दें, वरना मार्जिन घटेगा।\n"
+                f"- **Pathway B (`{_win_lbl}` पर बजट शिफ़्ट और कमज़ोर सेगमेंट में कटौती)**: 30 - 45 दिनों में कम कन्वर्ज़न वाले हिस्सों से बजट हटाकर `{_win_lbl}` (**{top_leak_rate:.2f}%** कन्वर्ज़न बनाम बाकी {rest_rate:.2f}%) में लगाएँ। *फ़ायदा*: बिना अतिरिक्त खर्च के ज़्यादा बिक्री। *रिएक्शन ट्रेड-ऑफ़*: एक ही सेगमेंट में अचानक बोली बढ़ाने से एड कॉस्ट (CPA) पर नज़र रखें।\n"
+                f"- **Pathway C (फनल व वेबसाइट अनुभव सुधार)**: 90 - 180 दिनों में चेकआउट और नेविगेशन की रुकावटें हटाकर कुल {target_rate_pct:.2f}% बेसलाइन कन्वर्ज़न को स्थायी रूप से बढ़ाएँ। *रिएक्शन ट्रेड-ऑफ़*: इसके लिए प्रोडक्ट/UX बदलाव और A/B टेस्टिंग ज़रूरी है।"
+            )
     else:
         pathways = strat_dossier.get("pathways", []) if strat_dossier else []
         p_a = pathways[0] if len(pathways) > 0 else {}

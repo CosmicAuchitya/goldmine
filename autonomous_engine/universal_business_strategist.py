@@ -952,6 +952,13 @@ def _try_llm_universal_synthesis(
         "target_polarity": scope.get("target_polarity", "ADVERSE_FAILURE"),
         "campaign_unit_economics": evidence_graph.get("campaign_unit_economics"),
         "data_hygiene_anomalies": evidence_graph.get("data_hygiene_anomalies"),
+        "domain_world_model": {
+            k: (evidence_graph.get("domain_world_model") or {}).get(k)
+            for k in (
+                "entity_grain", "allowed_action_channels", "forbidden_action_channels",
+                "channel_guardrail_en", "in_flight_behavioral_columns", "domain_paradoxes",
+            )
+        },
         "founder_business_context": business_context or "Not provided — infer business model from verified column semantics.",
     }
 
@@ -961,11 +968,12 @@ def _try_llm_universal_synthesis(
         "STRICT RULES:\n"
         "1. NEVER invent any number, percentage, or multiplier not in the JSON packet.\n"
         "2. Check `target_polarity` FIRST: if `target_polarity == POSITIVE_CONVERSION` (e.g. Response=1, Subscribed=yes, Purchased=1), high-rate segments are WINNERS to target/scale and low-rate segments (`protective_benchmarks`) are DEAD cohorts to stop blasting — NEVER invert them! If `campaign_unit_economics.has_unit_economics` is true, cite exact break-even conversion rate (`C/R`) and pilot vs targeted net profit.\n"
-        "3. ALWAYS weave together BOTH categorical independent drivers AND continuous numeric cliffs AND non-linear paradoxes.\n"
-        "4. NEVER request a column in `missing_data_unlocks` that ALREADY EXISTS in `existing_columns_ALREADY_IN_DATASET` (or is a synonym of one)!\n"
-        "5. If dataset_scope.is_financial is false AND unit_cost_roi_simulation is null AND campaign_unit_economics.has_unit_economics is not true, NEVER write any currency symbol ($/₹/€/£) or dollar estimates.\n"
-        "6. NEVER recommend changing immutable geographic coordinates (latitude/longitude/heading) or IDs, and NEVER mix wrong-domain jargon (no SaaS CSM/NRR on HR; no OTP intake on customer churn).\n"
-        "7. Return ONLY valid JSON matching the exact requested keys — no markdown fences, no commentary."
+        "3. Check `domain_world_model`: (a) NEVER recommend `forbidden_action_channels` (e.g. NO manual/outbound call queues on `ANONYMOUS_WEB_SESSION`!); (b) For `in_flight_behavioral_columns` (`PageValues`, `ExitRates`), explicitly separate Track A (Pre-Click Acquisition) from Track B (Live In-Session UX Trigger) and warn against blanket coupon cannibalization on organic buyers; (c) Honor every `domain_paradoxes` rule (NEVER say 'stop selling' a high-ARPU flagship tier like `Fiber optic` — fix QoS & annual contract retention instead!).\n"
+        "4. ALWAYS weave together BOTH categorical independent drivers AND continuous numeric cliffs AND non-linear paradoxes.\n"
+        "5. NEVER request a column in `missing_data_unlocks` that ALREADY EXISTS in `existing_columns_ALREADY_IN_DATASET` (or is a synonym of one)!\n"
+        "6. If dataset_scope.is_financial is false AND unit_cost_roi_simulation is null AND campaign_unit_economics.has_unit_economics is not true, NEVER write any currency symbol ($/₹/€/£) or dollar estimates.\n"
+        "7. NEVER recommend changing immutable geographic coordinates (latitude/longitude/heading) or IDs, and NEVER mix wrong-domain jargon (no SaaS CSM/NRR on HR; no OTP intake on customer churn).\n"
+        "8. Return ONLY valid JSON matching the exact requested keys — no markdown fences, no commentary."
     )
 
     user_prompt = (

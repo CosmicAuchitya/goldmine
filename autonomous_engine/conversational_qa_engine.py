@@ -504,7 +504,7 @@ class ConversationalBusinessQAEngine:
                 "expense_ledger (utility_bill_amount, expense_category)",
             ),
             (
-                ["office rent", "shop rent", "kiraya", "fixed overhead", "break-even", "breakeven", "किराया", "ओवरहेड"],
+                ["office rent", "shop rent", "kiraya", "fixed overhead", "किराया", "ओवरहेड"],
                 ["rent", "overhead", "fixed_cost", "lease"],
                 "Rent & Fixed Overhead",
                 "किराया व फिक्स्ड ओवरहेड खर्च",
@@ -554,7 +554,7 @@ class ConversationalBusinessQAEngine:
             ),
             (
                 ["profit", "net profit", "gross profit", "munafa", "margin", "ebitda", "cogs", "kharid rate", "purchase cost", "profit kitna", "मुनाफा", "मुनाफ़ा", "शुद्ध लाभ", "कुल लाभ", "मार्जिन", "खरीद लागत"],
-                ["profit", "margin", "cogs", "cost_price", "purchase_price", "buying_price", "unit_cost", "fuel_and_toll_cost", "operating_cost", "direct_cost", "sla_penalty"],
+                ["profit", "margin", "cogs", "cost_price", "purchase_price", "buying_price", "unit_cost", "fuel_and_toll_cost", "operating_cost", "direct_cost", "sla_penalty", "z_costcontact", "z_revenue"],
                 "Net Profit / Product Cost Margin (COGS)",
                 "कुल मुनाफ़ा / खरीद लागत (COGS / Net Profit)",
                 "purchase_invoice_register / cogs_master (cost_price, purchase_rate)",
@@ -1783,6 +1783,83 @@ Respond with ONLY JSON."""
                         "vega_lite_spec": None,
                         "grounding_verified": True,
                     }
+                except Exception:
+                    pass
+
+        # 2.6 Campaign Break-Even & Multivariate Causal Drivers Fastpath (V15.0)
+        is_breakeven_q = bool(re.search(r"\b(?:break[\s\-]?even|campaign\s+profit|turn\s+.*profit\s+positive|propensity\s+cutoff)\b", q_clean_call))
+        is_drivers_q = bool(re.search(r"\b(?:what\s+drives|which\s+factors?\s+drive|top\s+drivers?\s+of|why\s+do\s+.*\b(?:convert|buy|purchase|churn|cancel|fail))\b", q_clean_call))
+        if is_breakeven_q or is_drivers_q:
+            ceg_p = self.output_dir / "canonical_evidence_graph.json"
+            pl_p = self.output_dir / "profit_loss_human_mind.json"
+            if is_breakeven_q and pl_p.exists():
+                try:
+                    pl_d = json.loads(pl_p.read_text(encoding="utf-8"))
+                    ce = pl_d.get("campaign_unit_economics") or {}
+                    if ce.get("has_unit_economics"):
+                        bp_pol = ce.get("best_propensity_policy") or {}
+                        pols = ce.get("all_propensity_policies") or []
+                        md_be = (
+                            f"### 💰 Verified Campaign Break-Even & Profit Turnaround\n"
+                            f"- **Pilot Baseline:** `{ce.get('total_contacts'):,}` contacts (`{ce.get('overall_conversion_rate_pct')}%` conversion) -> **Net P&L `{ce.get('pilot_net_profit'):+,.2f}`** (below `{ce.get('breakeven_conversion_rate_pct')}%` break-even).\n"
+                            f"- **Optimal Turnaround (`{bp_pol.get('policy')}`):** Target **`{bp_pol.get('contacts_sent'):,}` contacts (`{bp_pol.get('contacts_pct')}%`)** -> **`{bp_pol.get('conversions'):,}` buyers (`{bp_pol.get('conversion_rate_pct')}%` conv)** -> **Net Profit `+{bp_pol.get('net_profit'):,.2f}`** (`+{bp_pol.get('net_profit_swing_vs_pilot'):,.2f}` swing!).\n"
+                        )
+                        return {
+                            "status": "success",
+                            "question": question,
+                            "language": resolved_lang,
+                            "sql_executed": "-- Verified Campaign Unit Economics & OOF Propensity Curve",
+                            "sql_generation_mode": "campaign_breakeven_fastpath",
+                            "active_filters": {},
+                            "row_count_returned": len(pols),
+                            "columns": ["policy", "contacts_sent", "conversions", "conversion_rate_pct", "net_profit"],
+                            "data": pols,
+                            "answer_markdown": md_be,
+                            "plain_summary": md_be,
+                            "answer": md_be,
+                            "vega_lite_spec": None,
+                            "grounding_verified": True,
+                        }
+                except Exception:
+                    pass
+            if is_drivers_q and ceg_p.exists():
+                try:
+                    ceg_d = json.loads(ceg_p.read_text(encoding="utf-8"))
+                    mv_d = ceg_d.get("multivariate_causal") or {}
+                    ind_all = list(mv_d.get("independent_drivers") or [])[:8]
+                    if ind_all:
+                        is_pc = str((ceg_d.get("dataset_scope") or {}).get("target_polarity") or "").upper() == "POSITIVE_CONVERSION"
+                        rate_lbl = "Conversion Rate %" if is_pc else "Event Rate %"
+                        rows_drv = [
+                            {
+                                "driver": f"{d['dimension']} {d['segment']}" if d.get("feature_type") == "numeric_cliff" else f"{d['dimension']} = {d['segment']}",
+                                "sample_volume": d.get("sample_volume"),
+                                "rate_pct": d.get("unadjusted_rate_pct"),
+                                "adjusted_odds_ratio": d.get("adjusted_odds_ratio"),
+                            }
+                            for d in ind_all
+                        ]
+                        bullets = "\n".join(
+                            f"- **`{r['driver']}`**: **{r['rate_pct']}%** {rate_lbl.lower()} across `{r['sample_volume']:,}` records (Multivariate Adjusted OR **{r['adjusted_odds_ratio']}×**)"
+                            for r in rows_drv[:5]
+                        )
+                        md_drv = f"### 🎯 Top Independent Multivariate Drivers (ROC-AUC `{mv_d.get('model_auc')}`)\n{bullets}"
+                        return {
+                            "status": "success",
+                            "question": question,
+                            "language": resolved_lang,
+                            "sql_executed": "-- Multivariate Causal Evidence Graph (Adjusted Odds Ratios)",
+                            "sql_generation_mode": "multivariate_drivers_fastpath",
+                            "active_filters": {},
+                            "row_count_returned": len(rows_drv),
+                            "columns": ["driver", "sample_volume", "rate_pct", "adjusted_odds_ratio"],
+                            "data": rows_drv,
+                            "answer_markdown": md_drv,
+                            "plain_summary": md_drv,
+                            "answer": md_drv,
+                            "vega_lite_spec": None,
+                            "grounding_verified": True,
+                        }
                 except Exception:
                     pass
 
