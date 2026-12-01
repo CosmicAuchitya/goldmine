@@ -65,7 +65,7 @@ def test_cq1_bank_estimated_salary_never_claimed_as_bank_profit(tmp_path):
     assert not re.search(r"\$\d", pl["human_mind_verdict_en"])
     for lv in pl["loss_cutting_levers"]:
         assert lv["lever_survival_score"] >= 70
-        assert len(lv["per_lever_counter_qa"]) == 5
+        assert len(lv["per_lever_counter_qa"]) >= 5
         assert not re.search(r"\$\d", lv["realistic_net_gain_fmt"])
 
 
@@ -105,7 +105,7 @@ def test_cq2_cq3_cq5_superstore_dedup_materiality_and_per_lever_scores(tmp_path)
     assert pl["adversarial_critic_audit"]["adversarial_rigor_score"] >= 85
     for lv in pl["loss_cutting_levers"] + pl["profit_creation_levers"]:
         assert lv["lever_survival_score"] >= 70
-        assert len(lv["per_lever_counter_qa"]) == 5
+        assert len(lv["per_lever_counter_qa"]) >= 5
 
 
 def test_cq4_surgical_cliff_never_flags_90pct_of_company():

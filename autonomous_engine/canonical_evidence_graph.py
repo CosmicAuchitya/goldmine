@@ -23,17 +23,21 @@ from typing import Any, Dict, List, Optional
 import pandas as pd
 
 try:
+    from .campaign_unit_economics import detect_campaign_unit_economics, scan_data_hygiene_anomalies
     from .column_semantic_profiler import profile_dataframe_semantics
     from .multivariate_causal_engine import (
         run_multivariate_causal_analysis,
         synthesize_domain_features,
     )
+    from .target_resolver import resolve_target_polarity
 except ImportError:
+    from campaign_unit_economics import detect_campaign_unit_economics, scan_data_hygiene_anomalies
     from column_semantic_profiler import profile_dataframe_semantics
     from multivariate_causal_engine import (
         run_multivariate_causal_analysis,
         synthesize_domain_features,
     )
+    from target_resolver import resolve_target_polarity
 
 
 def build_and_persist_canonical_evidence_graph(
@@ -47,6 +51,7 @@ def build_and_persist_canonical_evidence_graph(
     omni_report: Optional[Dict[str, Any]] = None,
     strat_dossier: Optional[Dict[str, Any]] = None,
     temporal_summary: Optional[Dict[str, Any]] = None,
+    target_polarity: Optional[str] = None,
 ) -> Dict[str, Any]:
     """
     Computes and persists `canonical_evidence_graph.json` inside `out_dir`.
@@ -107,13 +112,26 @@ def build_and_persist_canonical_evidence_graph(
         and pd.api.types.is_numeric_dtype(df_aug[c])
     ]
 
+    resolved_polarity = target_polarity or resolve_target_polarity(target_col=target_col, binary_target=binary_target)
+    is_pos_conv = (resolved_polarity == "POSITIVE_CONVERSION")
+
     mv_res = run_multivariate_causal_analysis(
         df_aug,
         binary_target=binary_target,
         candidate_dims=cand_dims,
         candidate_nums=cand_nums,
         cost_col=cost_col,
+        target_polarity=resolved_polarity,
     )
+
+    campaign_econ = detect_campaign_unit_economics(
+        df_fact,
+        binary_target=binary_target,
+        target_col=target_col,
+        target_polarity=resolved_polarity,
+        sym=unit_symbol or "$",
+    )
+    hygiene_radar = scan_data_hygiene_anomalies(df_fact)
 
     # 5. Layer 5 Systems-Thinking Domain-Native Playbook & Confounder-First Headline
     total_rows = len(df_fact)
@@ -159,13 +177,28 @@ def build_and_persist_canonical_evidence_graph(
                 md_hi_lines.append(f"- {st}")
         if triage_k:
             t10 = next((t for t in triage_k if t.get("top_pct_capacity") == 10), triage_k[0])
+            if is_pos_conv:
+                md_en_lines.append(
+                    f"- **Smart Propensity Targeting (Top {t10['top_pct_capacity']}% Priority Cohort)**: Focusing outreach strictly on the **top {t10['top_pct_capacity']}% highest-propensity {domain_contract['vocab']['entity_en']} (~{t10['flagged_records_est']:,})** achieves **{t10['precision_pct']:.1f}% conversion** (**{t10['lift_vs_baseline']:.2f}× lift** over {baseline_rate_pct:.1f}% baseline), capturing **{t10['recall_pct']:.1f}%** of all wins while cutting wasted spend by {100 - t10['top_pct_capacity']}%."
+                )
+                md_hi_lines.append(
+                    f"- **स्मार्ट टारगेटिंग प्लान (Top {t10['top_pct_capacity']}% ग्राहक)**: सबको मेसेज भेजने के बजाय सिर्फ़ **Top {t10['top_pct_capacity']}% हाई-प्रॉपेंसिटी {domain_contract['vocab']['entity_hi']} (~{t10['flagged_records_est']:,})** पर फोकस करने से **{t10['precision_pct']:.1f}% कन्वर्ज़न** (**{t10['lift_vs_baseline']:.2f}× लिफ़्ट**) के साथ **{t10['recall_pct']:.1f}%** कुल बिक्री पकड़ी जा सकती है।"
+                )
+            else:
+                md_en_lines.append(
+                    f"- **Smart Capacity-Aware Triage (Top {t10['top_pct_capacity']}% Focus Queue)**: Instead of flagging half the business, focusing team capacity on just the **top {t10['top_pct_capacity']}% highest joint-risk {domain_contract['vocab']['entity_en']} (~{t10['flagged_records_est']:,})** achieves **{t10['precision_pct']:.1f}% precision** (**{t10['lift_vs_baseline']:.2f}× lift** over {baseline_rate_pct:.1f}% baseline), capturing **{t10['recall_pct']:.1f}%** of all adverse events."
+                )
+                md_hi_lines.append(
+                    f"- **स्मार्ट फोकस प्लान (Top {t10['top_pct_capacity']}% प्रायोरिटी)**: आधे बिज़नेस को अलर्ट भेजने के बजाय सिर्फ़ **सबसे ज़्यादा जोखिम वाले Top {t10['top_pct_capacity']}% {domain_contract['vocab']['entity_hi']} (~{t10['flagged_records_est']:,})** पर ध्यान देने से **{t10['precision_pct']:.1f}% सटीकता** (**{t10['lift_vs_baseline']:.2f}× लिफ़्ट**) के साथ कुल समस्याओं का **{t10['recall_pct']:.1f}%** हिस्सा पकड़ा जा सकता है।"
+                )
+        if isinstance(campaign_econ, dict) and campaign_econ.get("has_unit_economics"):
             md_en_lines.append(
-                f"- **Smart Capacity-Aware Triage (Top {t10['top_pct_capacity']}% Focus Queue)**: Instead of flagging half the business, focusing team capacity on just the **top {t10['top_pct_capacity']}% highest joint-risk {domain_contract['vocab']['entity_en']} (~{t10['flagged_records_est']:,})** achieves **{t10['precision_pct']:.1f}% precision** (**{t10['lift_vs_baseline']:.2f}× lift** over {baseline_rate_pct:.1f}% baseline), capturing **{t10['recall_pct']:.1f}%** of all adverse events."
+                f"- **Verified Campaign Break-Even Law**: At `{campaign_econ['cost_per_contact_col']}={campaign_econ['unit_contact_cost']:g}` vs `{campaign_econ['revenue_per_conversion_col']}={campaign_econ['unit_conversion_revenue']:g}`, exact break-even conversion is **{campaign_econ['breakeven_conversion_rate_pct']:.2f}%**. Blanket rollout netted **{campaign_econ['pilot_net_profit']:+,.0f}** ({campaign_econ['overall_conversion_rate_pct']:.2f}% < {campaign_econ['breakeven_conversion_rate_pct']:.2f}%)."
             )
             md_hi_lines.append(
-                f"- **स्मार्ट फोकस प्लान (Top {t10['top_pct_capacity']}% प्रायोरिटी)**: आधे बिज़नेस को अलर्ट भेजने के बजाय सिर्फ़ **सबसे ज़्यादा जोखिम वाले Top {t10['top_pct_capacity']}% {domain_contract['vocab']['entity_hi']} (~{t10['flagged_records_est']:,})** पर ध्यान देने से **{t10['precision_pct']:.1f}% सटीकता** (**{t10['lift_vs_baseline']:.2f}× लिफ़्ट**) के साथ कुल समस्याओं का **{t10['recall_pct']:.1f}%** हिस्सा पकड़ा जा सकता है।"
+                f"- **कैंपेन ब्रेक-ईवन नियम**: प्रति संपर्क लागत `{campaign_econ['unit_contact_cost']:g}` और बिक्री कमाई `{campaign_econ['unit_conversion_revenue']:g}` के हिसाब से कम से कम **{campaign_econ['breakeven_conversion_rate_pct']:.2f}% कन्वर्ज़न** पर मुनाफ़ा शुरू होता है। पूरे बेस पर चलाने से **{campaign_econ['pilot_net_profit']:+,.0f}** का नेट नतीजा रहा।"
             )
-        if not is_financial:
+        elif not is_financial:
             md_en_lines.append(
                 f"- **Honest Unit-Economics Scope**: No verified monetary ledger exists in this dataset (identifiers/codes are strictly excluded from currency sums). All impact is reported in physical **{domain_contract['vocab']['entity_en']}**; multiply avoidable events by your finance team's unit cost per adverse {domain_contract['vocab']['entity_sg_en']} to price exact ROI."
             )
@@ -174,18 +207,21 @@ def build_and_persist_canonical_evidence_graph(
             )
 
     graph = {
-        "schema_version": "9.0",
+        "schema_version": "14.0",
         "single_source_of_truth": True,
         "dataset_scope": {
             "total_rows": total_rows,
             "total_adverse_events": total_events,
             "baseline_rate_pct": baseline_rate_pct,
             "target_col": target_col,
+            "target_polarity": resolved_polarity,
             "cost_col": cost_col if is_financial else None,
             "is_financial": is_financial,
             "unit_symbol": unit_symbol if is_financial else None,
             "existing_columns": [str(c) for c in df_fact.columns if not str(c).startswith("_")],
         },
+        "campaign_unit_economics": campaign_econ,
+        "data_hygiene_anomalies": hygiene_radar,
         "unified_domain": {
             "domain_key": domain_contract["domain_key"],
             "domain_name": domain_contract["domain_name"],

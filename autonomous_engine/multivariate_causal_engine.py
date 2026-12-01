@@ -159,6 +159,7 @@ def run_multivariate_causal_analysis(
     candidate_nums: Optional[Sequence[str]] = None,
     cost_col: Optional[str] = None,
     max_sample: int = 80000,
+    target_polarity: str = "ADVERSE_FAILURE",
 ) -> Dict[str, Any]:
     """
     Runs a joint regularized multivariate logistic regression controlling for
@@ -670,17 +671,21 @@ def run_multivariate_causal_analysis(
         return frame[dim_k].fillna("Unknown").astype(str) == str(drv.get("raw_segment", drv["segment"]))
 
     # Build Connected Causal Chain linking top independent driver + top secondary/cliff mechanism
+    is_pos_conv = (str(target_polarity).upper() == "POSITIVE_CONVERSION")
     causal_chain = None
     if independent_drivers:
         top_ind = independent_drivers[0]
         # Find best distinct dimension independent driver (preferring a complementary mechanism/cliff)
         sec_ind = next((d for d in independent_drivers[1:] if d["dimension"] != top_ind["dimension"]), None)
         _top_op = "" if top_ind.get("feature_type") == "numeric_cliff" else "= "
+        _rate_lbl_en = "conversion/win rate" if is_pos_conv else "rate"
+        _drv1_lbl_en = "Primary High-Conversion Driver" if is_pos_conv else "Primary Independent Driver"
+        _drv1_lbl_hi = "मुख्य हाई-कन्वर्ज़न कारण" if is_pos_conv else "मुख्य स्वतंत्र कारण"
         chain_steps_en = [
-            f"1. Primary Independent Driver: `{top_ind['dimension']} {_top_op}{top_ind['segment']}` ({top_ind['unadjusted_rate_pct']:.1f}% vs {top_ind['rest_rate_pct']:.1f}% rest; Adjusted OR {top_ind['adjusted_odds_ratio']:.2f}×)"
+            f"1. {_drv1_lbl_en}: `{top_ind['dimension']} {_top_op}{top_ind['segment']}` ({top_ind['unadjusted_rate_pct']:.1f}% {_rate_lbl_en} vs {top_ind['rest_rate_pct']:.1f}% rest; Adjusted OR {top_ind['adjusted_odds_ratio']:.2f}×)"
         ]
         chain_steps_hi = [
-            f"1. मुख्य स्वतंत्र कारण: `{top_ind['dimension']} {_top_op}{top_ind['segment']}` ({top_ind['unadjusted_rate_pct']:.1f}% vs बाकी {top_ind['rest_rate_pct']:.1f}%; Adjusted OR {top_ind['adjusted_odds_ratio']:.2f}×)"
+            f"1. {_drv1_lbl_hi}: `{top_ind['dimension']} {_top_op}{top_ind['segment']}` ({top_ind['unadjusted_rate_pct']:.1f}% vs बाकी {top_ind['rest_rate_pct']:.1f}%; Adjusted OR {top_ind['adjusted_odds_ratio']:.2f}×)"
         ]
         compound_hotspot = None
         if sec_ind:
@@ -700,18 +705,32 @@ def run_multivariate_causal_analysis(
                         "compound_rate_pct": both_rate,
                         "lift_vs_baseline": round(both_rate / max(base_rate * 100.0, 0.01), 2),
                     }
-                    chain_steps_en.append(
-                        f"2. Amplifying Mechanism: `{sec_ind['dimension']} {_sec_op}{sec_ind['segment']}` (Adjusted OR {sec_ind['adjusted_odds_ratio']:.2f}×)"
-                    )
-                    chain_steps_en.append(
-                        f"3. Compounding Failure Hotspot: When `{top_ind['dimension']} {_top_op}{top_ind['segment']}` + `{sec_ind['dimension']} {_sec_op}{sec_ind['segment']}` combine ({both_n:,} records), adverse rate spikes to **{both_rate:.1f}%** (vs {base_rate*100:.1f}% overall baseline)."
-                    )
-                    chain_steps_hi.append(
-                        f"2. बढ़ावा देने वाला कारण: `{sec_ind['dimension']} {_sec_op}{sec_ind['segment']}` (Adjusted OR {sec_ind['adjusted_odds_ratio']:.2f}×)"
-                    )
-                    chain_steps_hi.append(
-                        f"3. संयुक्त हॉटस्पॉट: जब `{top_ind['dimension']} {_top_op}{top_ind['segment']}` और `{sec_ind['dimension']} {_sec_op}{sec_ind['segment']}` एक साथ आते हैं ({both_n:,} रिकॉर्ड), तो समस्या दर बढ़कर **{both_rate:.1f}%** हो जाती है (सामान्य औसत {base_rate*100:.1f}%)।"
-                    )
+                    if is_pos_conv:
+                        chain_steps_en.append(
+                            f"2. Complementary Buying Signal: `{sec_ind['dimension']} {_sec_op}{sec_ind['segment']}` (Adjusted OR {sec_ind['adjusted_odds_ratio']:.2f}×)"
+                        )
+                        chain_steps_en.append(
+                            f"3. Peak Conversion Sweet-Spot: When `{top_ind['dimension']} {_top_op}{top_ind['segment']}` + `{sec_ind['dimension']} {_sec_op}{sec_ind['segment']}` combine ({both_n:,} records), conversion jumps to **{both_rate:.1f}%** (vs {base_rate*100:.1f}% overall average)."
+                        )
+                        chain_steps_hi.append(
+                            f"2. सहायक कन्वर्ज़न संकेत: `{sec_ind['dimension']} {_sec_op}{sec_ind['segment']}` (Adjusted OR {sec_ind['adjusted_odds_ratio']:.2f}×)"
+                        )
+                        chain_steps_hi.append(
+                            f"3. सबसे ज़्यादा मुनाफ़े वाला हॉटस्पॉट: जब `{top_ind['dimension']} {_top_op}{top_ind['segment']}` और `{sec_ind['dimension']} {_sec_op}{sec_ind['segment']}` साथ मिलते हैं ({both_n:,} रिकॉर्ड), तो कन्वर्ज़न **{both_rate:.1f}%** पहुँच जाता है (सामान्य औसत {base_rate*100:.1f}%)।"
+                        )
+                    else:
+                        chain_steps_en.append(
+                            f"2. Amplifying Mechanism: `{sec_ind['dimension']} {_sec_op}{sec_ind['segment']}` (Adjusted OR {sec_ind['adjusted_odds_ratio']:.2f}×)"
+                        )
+                        chain_steps_en.append(
+                            f"3. Compounding Failure Hotspot: When `{top_ind['dimension']} {_top_op}{top_ind['segment']}` + `{sec_ind['dimension']} {_sec_op}{sec_ind['segment']}` combine ({both_n:,} records), adverse rate spikes to **{both_rate:.1f}%** (vs {base_rate*100:.1f}% overall baseline)."
+                        )
+                        chain_steps_hi.append(
+                            f"2. बढ़ावा देने वाला कारण: `{sec_ind['dimension']} {_sec_op}{sec_ind['segment']}` (Adjusted OR {sec_ind['adjusted_odds_ratio']:.2f}×)"
+                        )
+                        chain_steps_hi.append(
+                            f"3. संयुक्त हॉटस्पॉट: जब `{top_ind['dimension']} {_top_op}{top_ind['segment']}` और `{sec_ind['dimension']} {_sec_op}{sec_ind['segment']}` एक साथ आते हैं ({both_n:,} रिकॉर्ड), तो समस्या दर बढ़कर **{both_rate:.1f}%** हो जाती है (सामान्य औसत {base_rate*100:.1f}%)।"
+                        )
             except Exception:
                 pass
         if confounded_proxies:
@@ -724,12 +743,20 @@ def run_multivariate_causal_analysis(
             )
         if protective_benchmarks:
             pb0 = protective_benchmarks[0]
-            chain_steps_en.append(
-                f"5. Positive Deviance Benchmark (What WORKS): `{pb0['dimension']} = {pb0['segment']}` achieves only **{pb0['unadjusted_rate_pct']:.1f}%** adverse rate (vs {pb0['rest_rate_pct']:.1f}% rest; protective Adjusted OR {pb0['adjusted_odds_ratio']:.2f}×) — replicate this blueprint."
-            )
-            chain_steps_hi.append(
-                f"5. सफल मॉडल (क्या काम कर रहा है): `{pb0['dimension']} = {pb0['segment']}` में समस्या सिर्फ़ **{pb0['unadjusted_rate_pct']:.1f}%** है (बाकी {pb0['rest_rate_pct']:.1f}%; सुरक्षात्मक Adjusted OR {pb0['adjusted_odds_ratio']:.2f}×) — इसी मॉडल को फैलाएँ।"
-            )
+            if is_pos_conv:
+                chain_steps_en.append(
+                    f"5. Dead / Non-Converting Cohort Alert (Avoid Wasted Spend): `{pb0['dimension']} = {pb0['segment']}` converts at only **{pb0['unadjusted_rate_pct']:.1f}%** (vs {pb0['rest_rate_pct']:.1f}% rest; Adjusted OR {pb0['adjusted_odds_ratio']:.2f}×) — stop costly outreach here."
+                )
+                chain_steps_hi.append(
+                    f"5. सबसे कमज़ोर / घाटे वाला सेगमेंट (फालतू खर्च रोकें): `{pb0['dimension']} = {pb0['segment']}` में कन्वर्ज़न सिर्फ़ **{pb0['unadjusted_rate_pct']:.1f}%** है (बाकी {pb0['rest_rate_pct']:.1f}%; Adjusted OR {pb0['adjusted_odds_ratio']:.2f}×) — यहाँ बजट बर्बाद न करें।"
+                )
+            else:
+                chain_steps_en.append(
+                    f"5. Positive Deviance Benchmark (What WORKS): `{pb0['dimension']} = {pb0['segment']}` achieves only **{pb0['unadjusted_rate_pct']:.1f}%** adverse rate (vs {pb0['rest_rate_pct']:.1f}% rest; protective Adjusted OR {pb0['adjusted_odds_ratio']:.2f}×) — replicate this blueprint."
+                )
+                chain_steps_hi.append(
+                    f"5. सफल मॉडल (क्या काम कर रहा है): `{pb0['dimension']} = {pb0['segment']}` में समस्या सिर्फ़ **{pb0['unadjusted_rate_pct']:.1f}%** है (बाकी {pb0['rest_rate_pct']:.1f}%; सुरक्षात्मक Adjusted OR {pb0['adjusted_odds_ratio']:.2f}×) — इसी मॉडल को फैलाएँ।"
+                )
 
         causal_chain = {
             "primary_independent_driver": top_ind,

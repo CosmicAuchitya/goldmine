@@ -835,6 +835,7 @@ System Reliability Rate % =
                 omni_report=omni_report,
                 strat_dossier=strat_dossier,
                 temporal_summary=temp_sum,
+                target_polarity=canonical.get("target_polarity"),
             )
             if ceg.get("causal_narrative_md_en") and dossier_md_path.exists():
                 with open(dossier_md_path, "a", encoding="utf-8") as _df_app:

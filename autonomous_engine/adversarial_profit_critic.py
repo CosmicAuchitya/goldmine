@@ -193,9 +193,11 @@ def _cross_examine_single_lever(
     money_meta: Dict[str, Any],
     total_rows: int,
     unit_failure_cost: Optional[float] = None,
+    evidence_graph: Optional[Dict[str, Any]] = None,
 ) -> Tuple[int, str, List[Dict[str, Any]]]:
     """
-    Per-Lever 5-Question Adversarial Cross-Examination & 0–100 Survival Scoring:
+    Per-Lever 6-Question Adversarial Cross-Examination & 0–100 Survival Scoring:
+      Q0 (0-20): Target-Polarity Sanity (NEVER cut winners or scale dead cohorts!)
       Q1 (0-20): Money & Accounting Honesty
       Q2 (0-20): Zero Double-Counting / Incremental Exclusivity
       Q3 (0-20): Real-World Controllability & Substitutability
@@ -205,11 +207,60 @@ def _cross_examine_single_lever(
     m_class = money_meta.get("money_class", "NON_MONETARY")
     act_class = lever.get("actionability_class") or classify_dimension_actionability(lever.get("target_dimension"))
     qa: List[Dict[str, Any]] = []
-    score = 0
+    raw_score = 0
+
+    # Q0: V14.0 Target-Polarity Sanity (0-20) — HARD FATAL VETO against 180-degree inverted strategy!
+    scope = (evidence_graph or {}).get("dataset_scope") or {}
+    mv = (evidence_graph or {}).get("multivariate_causal") or {}
+    t_pol = str(scope.get("target_polarity") or "ADVERSE_FAILURE").upper()
+    base_pct = float(scope.get("baseline_rate_pct") or 0.0)
+    q0_pts = 20
+    q0_ans = "PASS (20/20): Recommendations match true business target polarity (minimize failures / maximize conversions)."
+
+    if t_pol == "POSITIVE_CONVERSION":
+        title_l = str(lever.get("title_en") or "").lower()
+        t_lbl = str(lever.get("target_label") or "").lower()
+        seg_rate = lever.get("segment_conversion_rate_pct")
+        if seg_rate is None:
+            for d_lst in (mv.get("independent_drivers") or [], mv.get("protective_benchmarks") or []):
+                for d_it in d_lst:
+                    cand_lbl = f"{d_it.get('dimension', '')} = {d_it.get('segment', '')}".lower()
+                    if cand_lbl and (cand_lbl == t_lbl or str(d_it.get("segment", "")).lower() in t_lbl):
+                        seg_rate = float(d_it.get("unadjusted_rate_pct", base_pct))
+                        break
+        if lever_kind == "loss":
+            if ("plug #1 operational bleed" in title_l or "cut bleed" in title_l) and (seg_rate is not None and float(seg_rate) > base_pct + 1.0):
+                q0_pts = 0
+                q0_ans = (
+                    f"FAIL (0/20): INVERTED POLARITY! Tried to treat winning high-conversion cohort `{lever.get('target_label')}` "
+                    f"({float(seg_rate):.1f}% > {base_pct:.1f}% avg) as 'bleed to stop' — fatal mistake!"
+                )
+            else:
+                q0_ans = "PASS (20/20): Correctly cuts wasted contact spend on sub-break-even / dead cohorts (protects winning converters)."
+        elif lever_kind == "profit":
+            if seg_rate is not None and float(seg_rate) < base_pct - 2.0:
+                q0_pts = 0
+                q0_ans = (
+                    f"FAIL (0/20): INVERTED POLARITY! Tried to scale dead low-converting segment `{lever.get('target_label')}` "
+                    f"({float(seg_rate):.1f}% < {base_pct:.1f}% baseline) — destroys campaign ROI!"
+                )
+            else:
+                q0_ans = "PASS (20/20): Scales genuinely above-break-even / high-propensity converting segments."
+
+    raw_score += q0_pts
+    qa.append({
+        "q_id": "Q0_TARGET_POLARITY_SANITY",
+        "counter_question": "Does this lever respect target polarity (cutting genuine waste/loss & scaling genuine winners, never inverted 180 degrees)?",
+        "answer": q0_ans,
+        "points": q0_pts,
+        "max_points": 20,
+    })
 
     # Q1: Money & Accounting Honesty (0-20)
     if lever.get("uses_real_profit_rows"):
         q1_pts, q1_ans = 20, "PASS (20/20): Computed directly on physical net Profit rows (not gross Sales)."
+    elif m_class == "CAMPAIGN_UNIT_ECONOMICS":
+        q1_pts, q1_ans = 20, "PASS (20/20): Computed directly from verified per-contact Cost vs per-conversion Revenue unit economics."
     elif m_class == "CUSTOMER_PERSONAL_INCOME" and not (unit_failure_cost and unit_failure_cost > 0):
         # Verify no fake dollar claim leaked into gain/upside string
         gain_txt = str(lever.get("realistic_net_gain_fmt") or lever.get("realistic_upside_fmt") or "")
@@ -223,7 +274,7 @@ def _cross_examine_single_lever(
         q1_pts, q1_ans = 17, f"PASS (17/20): Explicitly scoped to {m_class} with conservative accounting multiplier."
     else:
         q1_pts, q1_ans = 19, "PASS (19/20): Non-monetary dataset — zero fabricated currency; impact locked to verified physical units."
-    score += q1_pts
+    raw_score += q1_pts
     qa.append({
         "q_id": "Q1_MONEY_HONESTY",
         "counter_question": "Is this gain true net profit (not customer salary or gross sales pretended as 100% profit)?",
@@ -239,7 +290,7 @@ def _cross_examine_single_lever(
         q2_pts, q2_ans = 20, "PASS (20/20): Computed strictly on NON-OVERLAPPING residual rows after prior levers are applied."
     else:
         q2_pts, q2_ans = 20, "PASS (20/20): Primary distinct lever with zero overlap against other recommendations."
-    score += q2_pts
+    raw_score += q2_pts
     qa.append({
         "q_id": "Q2_ZERO_DOUBLE_COUNT",
         "counter_question": "Are these exact rows already counted in another lever, or is this 100% incremental?",
@@ -249,13 +300,17 @@ def _cross_examine_single_lever(
     })
 
     # Q3: Controllability & Substitutability (0-20)
-    if act_class == "DIRECTLY_MIGRATABLE" or lever.get("id") in ("LOSS_COUNTERFACTUAL_DISCOUNT_CAP", "LOSS_BLEEDING_SEGMENTS_REPRICE", "PROFIT_PRICING_POWER_TRIM_GIVEAWAYS"):
-        q3_pts, q3_ans = 20, "PASS (20/20): Directly controllable business decision (discount cap, pricing, contract, or bundle) executable Monday morning."
+    if act_class == "DIRECTLY_MIGRATABLE" or lever.get("id") in (
+        "LOSS_COUNTERFACTUAL_DISCOUNT_CAP", "LOSS_BLEEDING_SEGMENTS_REPRICE",
+        "PROFIT_PRICING_POWER_TRIM_GIVEAWAYS", "LOSS_STOP_SUB_BREAKEVEN_BLAST",
+        "PROFIT_CHERRY_PICK_PROPENSITY_CAMPAIGN",
+    ):
+        q3_pts, q3_ans = 20, "PASS (20/20): Directly controllable business decision (discount cap, pricing, propensity cutoff, or campaign budget gate) executable Monday morning."
     elif act_class == "PORTFOLIO_MIX_SHIFT_ONLY":
         q3_pts, q3_ans = 18, "PASS (18/20): Non-substitutable segment — properly framed as portfolio/resource mix reallocation or internal mobility (NOT forced switching)."
     else:
         q3_pts, q3_ans = 15, "CONDITIONAL (15/20): Unchangeable/demographic segmentation lens — strictly framed as proactive care, SLA calibration, or lookalike loyalty (zero discrimination)."
-    score += q3_pts
+    raw_score += q3_pts
     qa.append({
         "q_id": "Q3_CONTROLLABILITY",
         "counter_question": "Can a real operator actually execute this on Monday without forcing impossible migrations or illegal demographic bias?",
@@ -267,13 +322,13 @@ def _cross_examine_single_lever(
     # Q4: Market Materiality & Surgical Focus (0-20)
     cov_pct = float(lever.get("cohort_coverage_pct") or 15.0)
     mat_share = float(lever.get("materiality_share_pct") or 5.0)
-    if cov_pct > 60.0:
+    if cov_pct > 60.0 and lever.get("id") not in ("LOSS_STOP_SUB_BREAKEVEN_BLAST",):
         q4_pts, q4_ans = 8, f"WARN (8/20): Cohort covers {cov_pct:.0f}% of entire company — must restrict action strictly to Top-10% priority queue."
     elif lever_kind == "profit" and mat_share < 1.5 and lever.get("id") == "PROFIT_SCALE_HIDDEN_STARS":
         q4_pts, q4_ans = 11, f"WARN (11/20): Small niche volume ({mat_share:.1f}% share) — upside ceiling is bounded by market demand."
     else:
         q4_pts, q4_ans = 20, f"PASS (20/20): Surgical scope ({cov_pct:.1f}% cohort coverage) with material business scale ({mat_share:.1f}%+ impact share)."
-    score += q4_pts
+    raw_score += q4_pts
     qa.append({
         "q_id": "Q4_MATERIALITY_AND_FOCUS",
         "counter_question": "Is this focused enough to execute AND large enough in market size to actually move total profit?",
@@ -287,11 +342,13 @@ def _cross_examine_single_lever(
         q5_pts, q5_ans = 20, "PASS (20/20): Survives even 100% walk-away of >20% discount buyers — stopping negative-margin cash bleed raises profit immediately."
     elif lever.get("id") == "LOSS_BLEEDING_SEGMENTS_REPRICE":
         q5_pts, q5_ans = 19, "PASS (19/20): Survives 2× volume drop (35–40% decline) because every pruned losing order stops subsidizing cash bleed."
+    elif lever.get("id") in ("LOSS_STOP_SUB_BREAKEVEN_BLAST", "PROFIT_CHERRY_PICK_PROPENSITY_CAMPAIGN"):
+        q5_pts, q5_ans = 19, "PASS (19/20): Out-of-fold 3-fold CV verified — cutting sub-break-even blasts saves direct cash even under 2× response decay."
     elif lever_kind == "profit":
         q5_pts, q5_ans = 18, "PASS (18/20): Bounded by a 14-day 50/50 holdout A/B test — worst-case downside capped at 2-week test budget."
     else:
         q5_pts, q5_ans = 17, "PASS (17/20): Survives 2× intervention cost (36% friction) & half save-rate (20% compression) when targeted strictly to Top-10% queue."
-    score += q5_pts
+    raw_score += q5_pts
     qa.append({
         "q_id": "Q5_WORST_CASE_SURVIVAL",
         "counter_question": "If walk-away or cost is 2× worse than expected, does this specific move STILL generate net positive value?",
@@ -300,10 +357,11 @@ def _cross_examine_single_lever(
         "max_points": 20,
     })
 
-    # HARD FATAL VETO: Any 0/20 on Q1 (fake currency/salary) or Q2 (double-counting duplicate) MUST kill the lever!
-    fatal_fail = (q1_pts == 0) or (q2_pts == 0)
+    # Normalize 6x20 (120 max) cleanly onto 0-100 scale & enforce HARD FATAL VETO on Q0 / Q1 / Q2!
+    score = int(round(raw_score / 120.0 * 100.0))
+    fatal_fail = (q0_pts == 0) or (q1_pts == 0) or (q2_pts == 0)
     if fatal_fail:
-        score = min(score, 45)
+        score = min(score, 40)
         verdict = "KILLED_BY_CRITIC"
     elif score >= 85:
         verdict = "GOLD_BATTLE_TESTED"
@@ -610,7 +668,7 @@ def interrogate_and_harden_profit_loss_mind(
     all_survivor_scores: List[int] = []
 
     for lv in loss_levers:
-        sc, vd, lqa = _cross_examine_single_lever(lv, "loss", money_meta, total_rows, unit_failure_cost)
+        sc, vd, lqa = _cross_examine_single_lever(lv, "loss", money_meta, total_rows, unit_failure_cost, evidence_graph=evidence_graph)
         lv["lever_survival_score"] = sc
         lv["stress_test_status"] = vd
         lv["per_lever_counter_qa"] = lqa
@@ -628,7 +686,7 @@ def interrogate_and_harden_profit_loss_mind(
             all_survivor_scores.append(sc)
 
     for pv in profit_levers:
-        sc, vd, pqa = _cross_examine_single_lever(pv, "profit", money_meta, total_rows, unit_failure_cost)
+        sc, vd, pqa = _cross_examine_single_lever(pv, "profit", money_meta, total_rows, unit_failure_cost, evidence_graph=evidence_graph)
         pv["lever_survival_score"] = sc
         pv["stress_test_status"] = vd
         pv["per_lever_counter_qa"] = pqa

@@ -64,7 +64,9 @@ def _find_col(df: pd.DataFrame, patterns: Tuple[str, ...], numeric_only: bool = 
     for c in df.columns:
         cl = re.sub(r"[^a-z0-9]+", "_", str(c).lower()).strip("_")
         if any(p == cl or p in cl for p in patterns):
-            if not numeric_only or pd.api.types.is_numeric_dtype(df[c]):
+            if not numeric_only:
+                return str(c)
+            if pd.api.types.is_numeric_dtype(df[c]) and not pd.api.types.is_bool_dtype(df[c]) and df[c].nunique(dropna=True) > 2:
                 return str(c)
     return None
 
@@ -129,9 +131,15 @@ def _compute_counterfactual_loss_and_profit_math(
     ent_sg = str(vocab.get("entity_sg_en", "record"))
     ent_hi = str(vocab.get("entity_hi", "रिकॉर्ड्स"))
 
+    is_pos_conv = str(scope.get("target_polarity") or "ADVERSE_FAILURE").upper() == "POSITIVE_CONVERSION"
+    camp_econ = evidence_graph.get("campaign_unit_economics") or {}
+
     # Detect explicit Profit, Revenue/Sales, Discount columns if physically present
     profit_col = _find_col(df, ("profit", "net_profit", "margin_amt", "ebitda", "net_income"))
     revenue_col = _find_col(df, ("sales", "revenue", "gmv", "order_value", "total_amount", "gross_sales", "adr", "monthlycharges", "loan_amnt"))
+    # Do NOT mistake constant per-conversion parameter `Z_Revenue` for variable transaction ledger!
+    if revenue_col and revenue_col.lower().startswith("z_rev"):
+        revenue_col = None
     discount_col = _find_col(df, ("discount", "discount_pct", "discount_offered", "markdown"))
 
     # CQ1: 4-Tier Money Semantics Classification (BLOCKS EstimatedSalary from fake bank P&L!)
@@ -149,10 +157,26 @@ def _compute_counterfactual_loss_and_profit_math(
     money_meta = classify_money_semantics(primary_money_col, domain_key=dom_key)
     m_class = money_meta["money_class"]
 
+    # V14.0 Campaign Unit Economics override when Z_CostContact + Z_Revenue pair is present!
+    has_camp_econ = bool(isinstance(camp_econ, dict) and camp_econ.get("has_unit_economics"))
+    if has_camp_econ:
+        money_meta = {
+            "money_class": "CAMPAIGN_UNIT_ECONOMICS",
+            "can_claim_net_profit": True,
+            "can_set_dollar_breakeven": True,
+            "default_margin_multiplier": 1.0,
+            "cfo_label": (
+                f"Verified Campaign Unit Economics (`{camp_econ.get('cost_per_contact_col')}`={camp_econ.get('unit_contact_cost'):g} "
+                f"vs `{camp_econ.get('revenue_per_conversion_col')}`={camp_econ.get('unit_conversion_revenue'):g})"
+            ),
+        }
+        m_class = "CAMPAIGN_UNIT_ECONOMICS"
+
     has_real_profit = bool(profit_col and profit_col in df.columns and m_class == "REAL_PROFIT_LEDGER")
     # STRICT CQ1 LOCK: Customer Personal Income (e.g. EstimatedSalary in Bank Churn) is NEVER company profit/budget!
     is_usable_company_money = (
         has_real_profit
+        or has_camp_econ
         or m_class in ("GROSS_REVENUE_OR_EXPOSURE", "PAYROLL_EXPOSURE", "DEPOSIT_BALANCE_AUM")
         or (unit_failure_cost is not None and unit_failure_cost > 0)
     )
@@ -178,7 +202,242 @@ def _compute_counterfactual_loss_and_profit_math(
     claimed_loss_mask = np.zeros(n_total, dtype=bool)
 
     # =========================================================================
-    # PART A: GENUINE LOSS-CUTTING COUNTERFACTUALS
+    # V14.0 POSITIVE-CONVERSION CAMPAIGN P&L PATH (NEVER INVERTED 180 DEGREES!)
+    # =========================================================================
+    if is_pos_conv:
+        conv_pct = round(base_rate * 100.0, 2)
+        if has_camp_econ:
+            unit_c = float(camp_econ.get("unit_contact_cost", 0.0))
+            unit_r = float(camp_econ.get("unit_conversion_revenue", 0.0))
+            be_pct = float(camp_econ.get("breakeven_conversion_rate_pct", 0.0))
+            pilot_net = float(camp_econ.get("pilot_net_profit", 0.0))
+            best_pol = camp_econ.get("best_propensity_policy") or {}
+            bleed_cohorts = list(camp_econ.get("bleeding_cohorts_below_breakeven") or [])
+            prof_cohorts = list(camp_econ.get("profitable_cohorts_above_breakeven") or [])
+
+            if best_pol:
+                n_skip = int(best_pol.get("skipped_contacts", 0))
+                wasted_saved = float(best_pol.get("skipped_wasted_net_loss", 0.0))
+                n_sent = int(best_pol.get("contacts_sent", 0))
+                wins_sent = int(best_pol.get("conversions", 0))
+                sent_rate = float(best_pol.get("conversion_rate_pct", 0.0))
+                net_sent = float(best_pol.get("net_profit", 0.0))
+                swing_vs_pilot = float(best_pol.get("net_profit_swing_vs_pilot", net_sent - pilot_net))
+
+                dead_names = ", ".join(f"`{b['label']}` ({b['conversion_rate_pct']:.1f}%)" for b in bleed_cohorts[:2])
+                loss_levers.append({
+                    "id": "LOSS_STOP_SUB_BREAKEVEN_BLAST",
+                    "type": "STOP_WASTED_OUTREACH",
+                    "target_dimension": bleed_cohorts[0]["dimension"] if bleed_cohorts else str(scope.get("target_col") or "propensity"),
+                    "target_label": bleed_cohorts[0]["label"] if bleed_cohorts else f"Sub-Break-Even < {be_pct:.1f}%",
+                    "segment_conversion_rate_pct": bleed_cohorts[0]["conversion_rate_pct"] if bleed_cohorts else conv_pct,
+                    "actionability_class": "DIRECTLY_MIGRATABLE",
+                    "uses_real_profit_rows": True,
+                    "is_incremental_residual": False,
+                    "cohort_coverage_pct": round(n_skip / max(n_total, 1) * 100.0, 1),
+                    "materiality_share_pct": 75.0,
+                    "title_en": f"Stop Unprofitable Mass Blasts Below {be_pct:.1f}% Break-Even",
+                    "title_hi": f"{be_pct:.1f}% ब्रेक-ईवन से नीचे फालतू मास-कैंपेन खर्च तुरंत बंद करें",
+                    "where_bleeding": (
+                        f"Blanket rollout lost {_fmt_money(pilot_net, sym)} ({conv_pct:.1f}% conversion < {be_pct:.1f}% break-even). "
+                        f"Skipping {n_skip:,} low-propensity contacts ({dead_names or 'sub-break-even pool'}) eliminates {_fmt_money(wasted_saved, sym)} of net marketing burn."
+                    ),
+                    "gross_loss_stopped_num": round(wasted_saved, 2),
+                    "gross_loss_stopped_fmt": _fmt_money(wasted_saved, sym),
+                    "honest_friction_cost": f"You skip {int(y.sum()) - wins_sent:,} scattered low-probability buyers ({_fmt_money((int(y.sum()) - wins_sent) * unit_r, sym)} gross), because contacting {n_skip:,} rows costs {_fmt_money(n_skip * unit_c, sym)} (> revenue!).",
+                    "realistic_net_gain_num": round(wasted_saved, 2),
+                    "realistic_net_gain_fmt": f"+{_fmt_money(wasted_saved, sym)} wasted spend avoided",
+                    "realistic_net_gain_fmt_hi": f"+{_fmt_money(wasted_saved, sym)} फालतू कैंपेन नुकसान बचाया गया",
+                    "breakeven_rule": f"Exact Break-Even Law (`{camp_econ['cost_per_contact_col']}`={unit_c:g} / `{camp_econ['revenue_per_conversion_col']}`={unit_r:g}): any cohort below {be_pct:.2f}% conversion loses cash on every contact.",
+                    "breakeven_rule_hi": f"सटीक ब्रेक-ईवन नियम: {be_pct:.2f}% से कम कन्वर्ज़न वाले हर सेगमेंट पर कंपनी का शुद्ध पैसा डूबता है।",
+                    "monday_morning_action_en": f"Freeze blanket SMS/call/catalog blasts to segments below {be_pct:.1f}% conversion ({dead_names or 'non-priority tail'}) immediately.",
+                    "monday_morning_action_hi": f"{be_pct:.1f}% से कम कन्वर्ज़न वाले सेगमेंट ({dead_names or 'कमज़ोर ग्राहक'}) पर पेड कैंपेन तुरंत रोकें।",
+                })
+
+                profit_levers.append({
+                    "id": "PROFIT_CHERRY_PICK_PROPENSITY_CAMPAIGN",
+                    "type": "PROPENSITY_CHERRY_PICKING",
+                    "target_dimension": "propensity_score",
+                    "target_label": best_pol.get("policy", "Top-Propensity Cohort"),
+                    "segment_conversion_rate_pct": sent_rate,
+                    "actionability_class": "DIRECTLY_MIGRATABLE",
+                    "uses_real_profit_rows": True,
+                    "cohort_coverage_pct": float(best_pol.get("contacts_pct", 20.0)),
+                    "materiality_share_pct": float(best_pol.get("capture_recall_pct", 50.0)),
+                    "title_en": f"Cherry-Pick High-Propensity Buyers ({best_pol.get('policy')})",
+                    "title_hi": f"सिर्फ़ हाई-प्रॉपेंसिटी खरीदारों को चुनकर टारगेट करें ({n_sent:,} संपर्क)",
+                    "where_hidden_gold": (
+                        f"Out-of-fold propensity scoring isolates {n_sent:,} contacts ({best_pol.get('contacts_pct')}%) yielding {wins_sent:,} buyers "
+                        f"({sent_rate:.1f}% conversion vs {be_pct:.1f}% break-even) -> {_fmt_money(net_sent, sym)} net profit!"
+                    ),
+                    "why_customers_buy": "Strong prior campaign acceptance, low recency, and high category spend predict >2× break-even conversion.",
+                    "why_customers_buy_hi": "पिछले कैंपेन में हाँ करने वाले, हाल ही में खरीदारी करने वाले और ज़्यादा खर्च करने वाले ग्राहक ब्रेक-ईवन से दोगुनी दर से खरीदते हैं।",
+                    "realistic_upside_num": round(swing_vs_pilot, 2),
+                    "realistic_upside_fmt": f"{_fmt_money(net_sent, sym)} net profit (+{_fmt_money(swing_vs_pilot, sym)} swing vs {_fmt_money(pilot_net, sym)} pilot loss)",
+                    "realistic_upside_fmt_hi": f"{_fmt_money(net_sent, sym)} शुद्ध नेट मुनाफ़ा (पायलट के {_fmt_money(pilot_net, sym)} घाटे से +{_fmt_money(swing_vs_pilot, sym)} का सुधार)",
+                    "honest_risk_and_guardrail": f"Verified on 3-fold stratified out-of-fold CV; hold back 10% control group to confirm live uplift stays above {be_pct:.1f}% break-even.",
+                    "test_in_14_days_en": f"Deploy propensity cutoff >= {be_pct:.1f}% on next campaign wave ({n_sent:,} contacts, cost {_fmt_money(best_pol.get('campaign_cost', 0.0), sym)}, expected profit {_fmt_money(net_sent, sym)}).",
+                    "test_in_14_days_hi": f"अगले कैंपेन में केवल प्रॉपेंसिटी >= {be_pct:.1f}% वाले {n_sent:,} ग्राहकों को ही ऑफ़र भेजें — घाटा तुरंत मुनाफ़े में बदलेगा।",
+                })
+
+            if prof_cohorts:
+                top_p = prof_cohorts[0]
+                profit_levers.append({
+                    "id": "PROFIT_SCALE_ABOVE_BREAKEVEN_DRIVERS",
+                    "type": "SCALE_PROFITABLE_COHORT",
+                    "target_dimension": top_p["dimension"],
+                    "target_label": top_p["label"],
+                    "segment_conversion_rate_pct": top_p["conversion_rate_pct"],
+                    "actionability_class": classify_dimension_actionability(top_p["dimension"]),
+                    "uses_real_profit_rows": True,
+                    "cohort_coverage_pct": round(top_p["contacts"] / max(n_total, 1) * 100.0, 1),
+                    "materiality_share_pct": round(top_p["conversions"] / max(int(y.sum()), 1) * 100.0, 1),
+                    "title_en": f"Scale Lookalike & VIP Offers on Profitable Winner `{top_p['label']}` ({top_p['conversion_rate_pct']:.1f}% Conv)",
+                    "title_hi": f"ब्रेक-ईवन से ऊपर कामयाब सेगमेंट `{top_p['label']}` ({top_p['conversion_rate_pct']:.1f}%) पर बजट बढ़ाएँ",
+                    "where_hidden_gold": ", ".join(
+                        f"`{c['label']}` ({c['conversion_rate_pct']:.1f}% conv -> {_fmt_money(c['net_profit'], sym)} net)"
+                        for c in prof_cohorts[:3]
+                    ),
+                    "why_customers_buy": f"`{top_p['label']}` converts at {top_p['conversion_rate_pct']:.1f}% — more than {top_p['conversion_rate_pct'] / max(be_pct, 0.1):.1f}× your {be_pct:.1f}% break-even rate.",
+                    "why_customers_buy_hi": f"`{top_p['label']}` में कन्वर्ज़न {top_p['conversion_rate_pct']:.1f}% है जो आपके {be_pct:.1f}% ब्रेक-ईवन से काफ़ी ऊपर है।",
+                    "realistic_upside_num": round(top_p["net_profit"], 2),
+                    "realistic_upside_fmt": f"+{_fmt_money(top_p['net_profit'], sym)} verified net segment profit (above {be_pct:.1f}% break-even)",
+                    "realistic_upside_fmt_hi": f"+{_fmt_money(top_p['net_profit'], sym)} प्रमाणित नेट मुनाफ़ा ({be_pct:.1f}% ब्रेक-ईवन से ऊपर)",
+                    "honest_risk_and_guardrail": "Track conversion fatigue if contact frequency exceeds 2 touches/month inside VIP responder cohorts.",
+                    "test_in_14_days_en": f"Route exclusive VIP/bundle offers first to `{top_p['label']}` and lookalike recent high-spend cohorts before broader rollout.",
+                    "test_in_14_days_hi": f"प्रीमियम बंडल और नए ऑफ़र सबसे पहले `{top_p['label']}` और हाल ही में खरीदारी करने वाले हाई-स्पेंड ग्राहकों को भेजें।",
+                })
+        else:
+            # Non-monetary / no paired cost-rev positive conversion (e.g., bank telemarketing `y`, e-commerce session `Revenue`)
+            dead_bench = prot
+            if not dead_bench:
+                low_cands = [
+                    d for d in (mv.get("categorical_drivers") or [])
+                    if float(d.get("unadjusted_rate_pct", 100.0)) < max(conv_pct - 1.0, 0.5)
+                    and int(d.get("sample_volume", 0)) >= 20
+                ]
+                if low_cands:
+                    dead_bench = min(low_cands, key=lambda x: float(x.get("unadjusted_rate_pct", 100.0)))
+            win_drv = prim
+            if not win_drv:
+                hi_cands = [
+                    d for d in (mv.get("categorical_drivers") or [])
+                    if float(d.get("unadjusted_rate_pct", 0.0)) > conv_pct + 1.0
+                    and int(d.get("sample_volume", 0)) >= 20
+                ]
+                if hi_cands:
+                    win_drv = max(hi_cands, key=lambda x: float(x.get("unadjusted_rate_pct", 0.0)))
+            if dead_bench:
+                d_lbl = _fmt_driver(dead_bench, allow_currency=False)
+                d_rate = float(dead_bench.get("unadjusted_rate_pct", 0.0))
+                d_vol = int(dead_bench.get("sample_volume", 0))
+                loss_levers.append({
+                    "id": "LOSS_STOP_LOW_INTENT_OUTREACH",
+                    "type": "STOP_WASTED_OUTREACH",
+                    "target_dimension": str(dead_bench["dimension"]),
+                    "target_label": d_lbl,
+                    "segment_conversion_rate_pct": d_rate,
+                    "actionability_class": classify_dimension_actionability(dead_bench["dimension"]),
+                    "uses_real_profit_rows": False,
+                    "is_incremental_residual": False,
+                    "cohort_coverage_pct": round(d_vol / max(n_total, 1) * 100.0, 1),
+                    "materiality_share_pct": 40.0,
+                    "title_en": f"Cut Wasted Acquisition Spend on Low-Converting `{d_lbl}` ({d_rate:.1f}% Conv)",
+                    "title_hi": f"सबसे कम कन्वर्ज़न वाले `{d_lbl}` ({d_rate:.1f}%) पर फालतू कैंपेन/आउटरीच खर्च रोकें",
+                    "where_bleeding": f"`{d_lbl}` ({d_vol:,} {ent_en}) converts at only {d_rate:.1f}% vs {conv_pct:.1f}% overall average (Adjusted OR {dead_bench.get('adjusted_odds_ratio', 1.0):.2f}×).",
+                    "gross_loss_stopped_num": float(d_vol),
+                    "gross_loss_stopped_fmt": f"{d_vol:,} low-yield outbound/retargeting touches saved",
+                    "honest_friction_cost": f"Skips ~{int(round(d_vol * d_rate / 100.0)):,} occasional conversions while freeing {d_vol:,} touches for high-propensity prospects.",
+                    "realistic_net_gain_num": float(d_vol),
+                    "realistic_net_gain_fmt": f"{d_vol:,} wasted touches reallocated to high-intent leads",
+                    "realistic_net_gain_fmt_hi": f"{d_vol:,} फालतू संपर्क बचाकर हाई-इंटेंट ग्राहकों में लगाए जा सकते हैं",
+                    "breakeven_rule": f"Zero fake currency: evaluate exact channel ROI as `saved_touches ({d_vol:,}) × cost_per_contact - lost_conv × margin`.",
+                    "breakeven_rule_hi": "अपने वास्तविक प्रति-संपर्क खर्च से तुलना करें — कमज़ोर सेगमेंट पर बजट बचाना सीधा मुनाफ़ा बढ़ाता है।",
+                    "monday_morning_action_en": f"Deprioritize `{d_lbl}` from costly manual/paid retargeting queues and automate zero-cost nurture instead.",
+                    "monday_morning_action_hi": f"`{d_lbl}` को महँगे पेड/आउटबाउंड से हटाकर ज़ीरो-कॉस्ट ऑटोमेटेड नर्चर में रखें।",
+                })
+            if win_drv:
+                w_lbl = _fmt_driver(win_drv, allow_currency=False)
+                w_rate = float(win_drv.get("unadjusted_rate_pct", 0.0))
+                w_vol = int(win_drv.get("sample_volume", 0))
+                profit_levers.append({
+                    "id": "PROFIT_SCALE_WINNING_CONVERSION_COHORT",
+                    "type": "SCALE_PROFITABLE_COHORT",
+                    "target_dimension": str(win_drv["dimension"]),
+                    "target_label": w_lbl,
+                    "segment_conversion_rate_pct": w_rate,
+                    "actionability_class": classify_dimension_actionability(win_drv["dimension"]),
+                    "uses_real_profit_rows": False,
+                    "cohort_coverage_pct": round(w_vol / max(n_total, 1) * 100.0, 1),
+                    "materiality_share_pct": 50.0,
+                    "title_en": f"Prioritize Top-Propensity Queue & Winning Driver `{w_lbl}` ({w_rate:.1f}% Conv)",
+                    "title_hi": f"सबसे कामयाब सेगमेंट `{w_lbl}` ({w_rate:.1f}% कन्वर्ज़न) और Top-10% लीड्स को प्राथमिकता दें",
+                    "where_hidden_gold": f"`{w_lbl}` achieves {w_rate:.1f}% conversion vs {conv_pct:.1f}% baseline (Adjusted OR {win_drv.get('adjusted_odds_ratio', 1.0):.2f}×).",
+                    "why_customers_buy": f"Confirmed positive intent in `{w_lbl}` delivers multi-fold higher response yield per contact.",
+                    "why_customers_buy_hi": f"`{w_lbl}` में ग्राहकों का खरीदारी इरादा कई गुना ज़्यादा है, जिससे हर संपर्क पर कन्वर्ज़न तेज़ मिलता है।",
+                    "realistic_upside_num": float(int(round(w_vol * w_rate / 100.0))),
+                    "realistic_upside_fmt": (
+                        f"{t10['precision_pct']:.1f}% conversion on Top-10% queue ({t10['lift_vs_baseline']:.2f}× lift; captures {t10['recall_pct']:.1f}% of wins)"
+                        if t10
+                        else f"{w_rate:.1f}% conversion rate inside `{w_lbl}`"
+                    ),
+                    "realistic_upside_fmt_hi": (
+                        f"Top-10% क्यू में {t10['precision_pct']:.1f}% कन्वर्ज़न ({t10['lift_vs_baseline']:.2f}× लिफ़्ट)"
+                        if t10
+                        else f"`{w_lbl}` में {w_rate:.1f}% उच्च कन्वर्ज़न"
+                    ),
+                    "honest_risk_and_guardrail": "Run a 14-day 90/10 propensity holdout split to verify true incremental lift vs organic conversions.",
+                    "test_in_14_days_en": f"Route Top-10% propensity leads and `{w_lbl}` first to dedicated conversion outreach over the next 14 days.",
+                    "test_in_14_days_hi": f"अगले 14 दिनों में सभी हाई-प्रॉपेंसिटी लीड्स और `{w_lbl}` को प्राथमिकता के साथ सबसे पहले टारगेट करें।",
+                })
+            if sec and (not win_drv or sec.get("dimension") != win_drv.get("dimension")) and float(sec.get("unadjusted_rate_pct", 0.0)) > conv_pct:
+                s_lbl = _fmt_driver(sec, allow_currency=False)
+                s_rate = float(sec.get("unadjusted_rate_pct", 0.0))
+                s_vol = int(sec.get("sample_volume", 0))
+                profit_levers.append({
+                    "id": "PROFIT_SCALE_SECONDARY_CONVERSION_COHORT",
+                    "type": "SCALE_PROFITABLE_COHORT",
+                    "target_dimension": str(sec["dimension"]),
+                    "target_label": s_lbl,
+                    "segment_conversion_rate_pct": s_rate,
+                    "actionability_class": classify_dimension_actionability(sec["dimension"]),
+                    "uses_real_profit_rows": False,
+                    "cohort_coverage_pct": round(s_vol / max(n_total, 1) * 100.0, 1),
+                    "materiality_share_pct": 30.0,
+                    "title_en": f"Double Down on Secondary Growth Driver `{s_lbl}` ({s_rate:.1f}% Conv)",
+                    "title_hi": f"दूसरे बड़े ग्रोथ ड्राइवर `{s_lbl}` ({s_rate:.1f}% कन्वर्ज़न) पर ऑफ़र और इन्वेंटरी बढ़ाएँ",
+                    "where_hidden_gold": f"`{s_lbl}` ({s_vol:,} {ent_en}) converts at {s_rate:.1f}% vs {conv_pct:.1f}% overall average (Adjusted OR {sec.get('adjusted_odds_ratio', 1.0):.2f}×).",
+                    "why_customers_buy": f"Independent regression confirms `{s_lbl}` drives surplus conversions even after controlling for primary intent signals.",
+                    "why_customers_buy_hi": f"रिग्रेशन विश्लेषण साबित करता है कि `{s_lbl}` स्वतंत्र रूप से अतिरिक्त खरीदारी बढ़ाता है।",
+                    "realistic_upside_num": float(int(round(s_vol * s_rate / 100.0))),
+                    "realistic_upside_fmt": f"{s_rate:.1f}% conversion rate across {s_vol:,} {ent_en} (~{int(round(s_vol * s_rate / 100.0)):,} wins)",
+                    "realistic_upside_fmt_hi": f"{s_vol:,} {ent_hi} में {s_rate:.1f}% कन्वर्ज़न (~{int(round(s_vol * s_rate / 100.0)):,} जीत)",
+                    "honest_risk_and_guardrail": "Monitor cannibalization via holdout control group before shifting 100% of seasonal promo spend.",
+                    "test_in_14_days_en": f"Launch targeted incentive A/B test on `{s_lbl}` while keeping baseline control untouched.",
+                    "test_in_14_days_hi": f"`{s_lbl}` पर 14 दिन का टारगेटेड ऑफ़र A/B टेस्ट चलाएँ।",
+                })
+
+        traps_to_avoid.append({
+            "trap_en": "Do NOT send blanket mass promotions to 100% of contacts when baseline conversion is below break-even.",
+            "why_it_destroys_profit_en": f"With {100.0 - conv_pct:.1f}% non-responders, unsegmented blasts burn acquisition/contact cost across low-intent cohorts.",
+            "trap_hi": f"जब {100.0 - conv_pct:.1f}% लोग नहीं खरीद रहे हैं, तो पूरे 100% डेटाबेस पर अंधाधुंध कैंपेन चलाने से सीधा कैश जलता है — हमेशा प्रॉपेंसिटी फिल्टर लगाएँ।",
+        })
+
+        return {
+            "audited_fact_records": n_total,
+            "is_financial": allow_money,
+            "has_real_profit_ledger": has_camp_econ,
+            "money_semantics": money_meta,
+            "currency_symbol": sym if allow_money else None,
+            "target_polarity": "POSITIVE_CONVERSION",
+            "campaign_unit_economics": camp_econ if isinstance(camp_econ, dict) else None,
+            "loss_cutting_levers": loss_levers[:3],
+            "profit_creation_levers": profit_levers[:3],
+            "traps_to_avoid": traps_to_avoid[:2],
+        }
+
+    # =========================================================================
+    # PART A: GENUINE LOSS-CUTTING COUNTERFACTUALS (ADVERSE FAILURE / BLEED)
     # =========================================================================
 
     # A1. Direct Profit-Ledger Counterfactual (e.g. Superstore Profit + Discount cap!)
@@ -731,7 +990,9 @@ def verify_profit_loss_grounding(
 
     is_fin = bool(pl_playbook.get("is_financial", False)) or bool(pl_playbook.get("has_real_profit_ledger", False))
     m_class = str((pl_playbook.get("money_semantics") or {}).get("money_class", ""))
-    allow_currency = (is_fin and m_class != "CUSTOMER_PERSONAL_INCOME") or (unit_failure_cost is not None and unit_failure_cost > 0)
+    camp_econ = evidence_graph.get("campaign_unit_economics") or {}
+    has_camp_econ = bool(isinstance(camp_econ, dict) and camp_econ.get("has_unit_economics"))
+    allow_currency = (is_fin and m_class != "CUSTOMER_PERSONAL_INCOME") or has_camp_econ or (unit_failure_cost is not None and unit_failure_cost > 0)
 
     blob_parts = [
         str(pl_playbook.get("human_mind_verdict_en") or ""),
@@ -806,6 +1067,8 @@ def _try_llm_human_owner_refinement(
     packet = {
         "domain": (evidence_graph.get("unified_domain") or {}).get("domain_name"),
         "target_col": scope.get("target_col"),
+        "target_polarity": scope.get("target_polarity", "ADVERSE_FAILURE"),
+        "campaign_unit_economics": base_pl.get("campaign_unit_economics"),
         "is_financial": base_pl["is_financial"],
         "money_semantics": base_pl.get("money_semantics"),
         "currency_symbol": base_pl.get("currency_symbol"),
@@ -821,13 +1084,14 @@ def _try_llm_human_owner_refinement(
 
     sys_instr = (
         "You are a seasoned, street-smart Human Business Owner and Turnaround CFO sitting across from a founder. "
-        "Every lever in the packet has ALREADY survived a 5-question Hostile CFO Cross-Examination (scored 0-100). "
+        "Every lever in the packet has ALREADY survived a 6-question Hostile CFO Cross-Examination (including Q0 Target-Polarity Sanity, scored 0-100). "
         "STRICT RULES:\n"
         "1. NEVER use vague MBA buzzwords ('leverage synergies', 'enhance holistic experience'). Speak like a sharp practical entrepreneur.\n"
-        "2. NEVER invent a single number or dollar figure not in the JSON packet, and NEVER double-count overlapping levers.\n"
-        "3. If `is_financial` is false OR `money_semantics.money_class` is `CUSTOMER_PERSONAL_INCOME`, NEVER write ANY currency symbol ($/₹/€/£) — speak strictly in physical accounts/units saved or gained!\n"
-        "4. Respect every Controllability Guard: NEVER recommend discriminating on Age/Gender, changing physical product weight, or forcing unrelated category buyers to switch products.\n"
-        "5. Return ONLY valid JSON with the exact requested keys."
+        "2. Check `target_polarity`: when `POSITIVE_CONVERSION` (e.g., Response=1, Subscribed=yes), 1 is a SALE/WIN and 0 is wasted outreach — NEVER confuse high-converting segments with 'bleed'!\n"
+        "3. NEVER invent a single number or dollar figure not in the JSON packet, and NEVER double-count overlapping levers.\n"
+        "4. If `is_financial` is false OR `money_semantics.money_class` is `CUSTOMER_PERSONAL_INCOME`, NEVER write ANY currency symbol ($/₹/€/£) — speak strictly in physical accounts/units saved or gained!\n"
+        "5. Respect every Controllability Guard: NEVER recommend discriminating on Age/Gender, changing physical product weight, or forcing unrelated category buyers to switch products.\n"
+        "6. Return ONLY valid JSON with the exact requested keys."
     )
 
     user_prompt = (

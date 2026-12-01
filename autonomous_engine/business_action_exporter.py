@@ -120,6 +120,7 @@ def generate_actionable_priority_worklist(
     target_col = canonical.get("target_col")
     cost_col = canonical.get("cost_col")
     s_bin = canonical.get("binary_target")
+    is_pos_conv = str(canonical.get("target_polarity") or "ADVERSE_FAILURE").upper() == "POSITIVE_CONVERSION"
 
     df_work = df_fact.copy()
     if "_is_target_event" not in df_work.columns:
@@ -606,6 +607,7 @@ def generate_plain_business_summary(
     target_col = canonical.get("target_col")
     cost_col = canonical.get("cost_col")
     s_bin = canonical.get("binary_target")
+    is_pos_conv = str(canonical.get("target_polarity") or "ADVERSE_FAILURE").upper() == "POSITIVE_CONVERSION"
 
     total_records = len(df_fact)
     target_count = int(s_bin.sum())
@@ -656,8 +658,12 @@ def generate_plain_business_summary(
                 f"Upar diya gaya total bina FX rate ke nominal sum hai — pakke CFO hisaab ke liye `{curr_col}` ke hisaab se alag-alag dekhein ya exchange rate lagayein."
             )
     else:
-        cost_drag_en = f"**{target_count:,} critical quality/failure events** ({target_rate_pct}% defect rate)"
-        cost_drag_hi = f"kul **{target_count:,} critical failure/defect events** ({target_rate_pct}% defect rate)"
+        if is_pos_conv:
+            cost_drag_en = f"**{target_count:,} positive conversions** ({target_rate_pct}% conversion rate)"
+            cost_drag_hi = f"कुल **{target_count:,} सफल कन्वर्ज़न** ({target_rate_pct}% कन्वर्ज़न दर)"
+        else:
+            cost_drag_en = f"**{target_count:,} critical quality/failure events** ({target_rate_pct}% defect rate)"
+            cost_drag_hi = f"kul **{target_count:,} critical failure/defect events** ({target_rate_pct}% defect rate)"
 
     # Resolve Primary Dimension & Bottleneck Cohort
     prim_dim = prim_dim_info.get("prim_dim") if prim_dim_info else None
@@ -833,15 +839,26 @@ def generate_plain_business_summary(
         _diag_bn = diagnose_segment_root_reasons(df_fact, prim_dim, top_leak_seg, s_bin, target_col=target_col, blueprint=blueprint)
         _why_bn_en = f" Why this is happening: {'; and '.join(_diag_bn.get('reasons_en', [])[:2])}." if _diag_bn.get("reasons_en") else ""
         _why_bn_hi = f" Asli kaaran: {' aur '.join(_diag_bn.get('reasons_hi', [])[:2])}." if _diag_bn.get("reasons_hi") else ""
-        bottleneck_en = (
-            f"- **Main Bottleneck Identified**: Group `{prim_dim}` = **'{top_leak_seg}'** has the highest failure rate at **{top_leak_rate:.2f}%** (compared to {rest_rate:.2f}% across the rest of the business).\n"
-            f"- **In Plain Words**: In **{_bn_seg_en}**, **{_bn_10_en}** {ent_en} {fail_en} — vs only **{_bn_rest_10_en}** in the rest of your business.{_why_bn_en}\n"
-            f"- **What to Focus On First**: Fix **{_bn_seg_en}** first — this single change delivers the fastest improvement for your {vocab.get('action_owner_en', 'team')}.{_confounder_note_en}"
-        )
-        bottleneck_hi = (
-            f"- **Sabse Bada Problem Kahan Hai?**: **{_bn_seg_hi}** (`{prim_dim}` = **'{top_leak_seg}'**) mein **{_bn_10_hi}** {ent_hi} {fail_hi} ({top_leak_rate:.2f}% vs baaki business mein sirf {rest_rate:.2f}% · {_bn_rest_10_hi}).{_why_bn_hi}\n"
-            f"- **Team Ka Focus**: Sabse pehle **{_bn_seg_hi}** par dhyan dein — yahin se sabse tez sudhar milega.{_confounder_note_hi}"
-        )
+        if is_pos_conv:
+            bottleneck_en = (
+                f"- **Top Converting Segment Identified**: Group `{prim_dim}` = **'{top_leak_seg}'** delivers the highest conversion rate at **{top_leak_rate:.2f}%** (compared to {rest_rate:.2f}% across the rest of the database).\n"
+                f"- **In Plain Words**: In **{_bn_seg_en}**, **{_bn_10_en}** {ent_en} convert — vs only **{_bn_rest_10_en}** across remaining segments.\n"
+                f"- **What to Focus On First**: Prioritize **{_bn_seg_en}** and top-propensity leads first while cutting wasted blasts on low-intent segments.{_confounder_note_en}"
+            )
+            bottleneck_hi = (
+                f"- **सबसे ज़्यादा कन्वर्ज़न वाला सेगमेंट**: **{_bn_seg_hi}** (`{prim_dim}` = **'{top_leak_seg}'**) में **{top_leak_rate:.2f}%** कन्वर्ज़न मिल रहा है (जबकि बाकी डेटाबेस में सिर्फ़ {rest_rate:.2f}% है)।\n"
+                f"- **टीम का फ़ोकस**: सबसे पहले **{_bn_seg_hi}** और हाई-प्रॉपेंसिटी ग्राहकों को टारगेट करें।{_confounder_note_hi}"
+            )
+        else:
+            bottleneck_en = (
+                f"- **Main Bottleneck Identified**: Group `{prim_dim}` = **'{top_leak_seg}'** has the highest failure rate at **{top_leak_rate:.2f}%** (compared to {rest_rate:.2f}% across the rest of the business).\n"
+                f"- **In Plain Words**: In **{_bn_seg_en}**, **{_bn_10_en}** {ent_en} {fail_en} — vs only **{_bn_rest_10_en}** in the rest of your business.{_why_bn_en}\n"
+                f"- **What to Focus On First**: Fix **{_bn_seg_en}** first — this single change delivers the fastest improvement for your {vocab.get('action_owner_en', 'team')}.{_confounder_note_en}"
+            )
+            bottleneck_hi = (
+                f"- **Sabse Bada Problem Kahan Hai?**: **{_bn_seg_hi}** (`{prim_dim}` = **'{top_leak_seg}'**) mein **{_bn_10_hi}** {ent_hi} {fail_hi} ({top_leak_rate:.2f}% vs baaki business mein sirf {rest_rate:.2f}% · {_bn_rest_10_hi}).{_why_bn_hi}\n"
+                f"- **Team Ka Focus**: Sabse pehle **{_bn_seg_hi}** par dhyan dein — yahin se sabse tez sudhar milega.{_confounder_note_hi}"
+            )
     else:
         dim_name_str = f"`{prim_dim}`" if prim_dim else "sub-segment"
         bottleneck_en = (
@@ -1028,10 +1045,12 @@ def generate_plain_business_summary(
             pass
 
     # =========================================================================
-    # BLOCK 7 & 8: Layer 4 Canonical Evidence Graph + V10.0 Universal Strategist Playbook
+    # BLOCK 7 & 8: Layer 4 Canonical Evidence Graph + V10.0 Universal Strategist Playbook + V14 Hygiene Alerts
     # =========================================================================
     causal_sec_en = ""
     causal_sec_hi = ""
+    hygiene_sec_en = ""
+    hygiene_sec_hi = ""
     try:
         ceg_path = out_dir / "canonical_evidence_graph.json"
         if ceg_path.exists():
@@ -1040,6 +1059,15 @@ def generate_plain_business_summary(
                 causal_sec_en += "\n" + str(_ceg["causal_narrative_md_en"])
             if _ceg.get("causal_narrative_md_hi"):
                 causal_sec_hi += "\n" + str(_ceg["causal_narrative_md_hi"])
+            _hyg = _ceg.get("data_hygiene_anomalies") or {}
+            _high_med = [a for a in (_hyg.get("anomalies") or []) if a.get("severity") in ("HIGH", "MEDIUM")]
+            if _high_med:
+                hygiene_sec_en = "\n### Data Hygiene & Outlier Radar (Clean Before Campaign / Model Scoring)\n" + "\n".join(
+                    f"- {a['detail_en']}" for a in _high_med[:4]
+                )
+                hygiene_sec_hi = "\n### डेटा सफ़ाई व आउटलायर अलर्ट (इस्तेमाल से पहले ध्यान दें)\n" + "\n".join(
+                    f"- {a['detail_hi']}" for a in _high_med[:4]
+                )
         v10_path = out_dir / "universal_strategy_playbook.json"
         if v10_path.exists():
             _v10 = json.loads(v10_path.read_text(encoding="utf-8"))
@@ -1053,42 +1081,53 @@ def generate_plain_business_summary(
     # =========================================================================
     # Full Document Assembly
     # =========================================================================
+    _snap_en = (
+        f"Across **{total_records:,} {ent_en}** audited in your dataset, our system recorded **{target_count:,} conversions / positive responses ({rate_out_of_ten_phrase(target_rate_pct, 'en')})**, representing {cost_drag_en}.{temp_note_en}{multi_curr_warn_en}"
+        if is_pos_conv
+        else f"Across **{total_records:,} {ent_en}** audited in your dataset, our system found **{target_count:,} problem {ent_en} ({rate_out_of_ten_phrase(target_rate_pct, 'en')})**, generating {cost_drag_en}.{temp_note_en}{multi_curr_warn_en}"
+    )
+    _snap_hi = (
+        f"आपके डेटा के कुल **{total_records:,} {ent_hi}** में से **{target_count:,} सफल कन्वर्ज़न / खरीदारी ({rate_out_of_ten_phrase(target_rate_pct, 'hi')})** दर्ज हुए — {cost_drag_hi}।{temp_note_hi}{multi_curr_warn_hi}"
+        if is_pos_conv
+        else f"Aapke check kiye gaye **{total_records:,} {ent_hi}** mein se, system ne **{target_count:,} samasya wale {ent_hi} ({rate_out_of_ten_phrase(target_rate_pct, 'hi')})** pakde hain, jisse {cost_drag_hi} ho raha hai.{temp_note_hi}{multi_curr_warn_hi}"
+    )
+
     brief_en = f"""## 🇬🇧 Executive Business Summary (Plain English — Zero Jargon)
 
 ### 1. Business Health Snapshot
-Across **{total_records:,} {ent_en}** audited in your dataset, our system found **{target_count:,} problem {ent_en} ({rate_out_of_ten_phrase(target_rate_pct, 'en')})**, generating {cost_drag_en}.{temp_note_en}{multi_curr_warn_en}
+{_snap_en}
 
-### 2. Where Is the Bottleneck?
+### 2. {"Where Are Conversions Concentrated?" if is_pos_conv else "Where Is the Bottleneck?"}
 {bottleneck_en}
 
-### 3. Danger Threshold (Red-Line)
+### 3. {"Key Propensity Threshold (Sweet-Spot Cutoff)" if is_pos_conv else "Danger Threshold (Red-Line)"}
 {cliff_text_en}
 
 ### 4. Your 3 Strategic Choices (You Decide — We Don't Force Dictates)
 {pathways_en}
 
 ### 5. Immediate Team Action Worklist (`actionable_priority_worklist.csv`)
-- **Preventive Watch ({n_prev_watch:,} high-risk {ent_en})**: Active {ent_en} that have NOT yet failed but sit in the danger zone. Have your {vocab.get('action_owner_en', 'team')} check these first.
-- **Root-Cause & Recovery Audit ({n_loss_audit:,} {ent_en})**: Already-failed {ent_en} ranked by impact so your team can fix the root cause fast.{omni_sec_en}{causal_sec_en}
+- **Preventive Watch ({n_prev_watch:,} {"priority" if is_pos_conv else "high-risk"} {ent_en})**: Active {ent_en} queued for immediate outreach/review by your {vocab.get('action_owner_en', 'team')}.
+- **Root-Cause & Recovery Audit ({n_loss_audit:,} {ent_en})**: Audited {ent_en} ranked by impact so your team moves fast.{hygiene_sec_en}{omni_sec_en}{causal_sec_en}
 """
 
     brief_hi = f"""## 🇮🇳 Business X-Ray Summary (Simple Hinglish — Seedhi Bhasha Mein)
 
 ### 1. Aaj Business Ki Asli Halat (Health Snapshot)
-Aapke check kiye gaye **{total_records:,} {ent_hi}** mein se, system ne **{target_count:,} samasya wale {ent_hi} ({rate_out_of_ten_phrase(target_rate_pct, 'hi')})** pakde hain, jisse {cost_drag_hi} ho raha hai.{temp_note_hi}{multi_curr_warn_hi}
+{_snap_hi}
 
-### 2. Sabse Bada Nuksan Kahan Ho Raha Hai?
+### 2. {"Sabse Zyada Conversion Kahan Ho Raha Hai?" if is_pos_conv else "Sabse Bada Nuksan Kahan Ho Raha Hai?"}
 {bottleneck_hi}
 
-### 3. Khatre Ki Laal Rekha (Danger Limit)
+### 3. {"Kharidari / Safalta Ki Seema (Propensity Limit)" if is_pos_conv else "Khatre Ki Laal Rekha (Danger Limit)"}
 {cliff_text_hi}
 
 ### 4. Aapke Paas 3 Imandar Raste Hain (Faisla Aapka — Koi Jabardasti Nahi)
 {pathways_hi}
 
 ### 5. Aaj Subah Team Ko Kya Kaam Dein? (`actionable_priority_worklist.csv`)
-- **Bachav Soochi - Preventive Watch ({n_prev_watch:,} {ent_hi})**: Yeh wo {ent_hi} hain jo abhi kharab nahi hue hain, par khatre ke daayre mein hain. Apni {vocab.get('action_owner_hi', 'team')} se inki turant jaanch karwayein.
-- **Root-Cause Audit ({n_loss_audit:,} {ent_hi})**: Yeh wo {ent_hi} hain jahan kharabi pehle hi ho chuki hai — inse asli wajah pakad kar aage ka nuksan rokein.{omni_sec_hi}{causal_sec_hi}
+- **{"Priority Queue" if is_pos_conv else "Bachav Soochi - Preventive Watch"} ({n_prev_watch:,} {ent_hi})**: आप की {vocab.get('action_owner_hi', 'team')} के लिए तुरंत कार्रवाई/रिव्यू सूची।
+- **Root-Cause Audit ({n_loss_audit:,} {ent_hi})**: असर के हिसाब से चुने गए केस जिन पर टीम तुरंत काम कर सकती है।{hygiene_sec_hi}{omni_sec_hi}{causal_sec_hi}
 """
 
     full_brief_md = brief_en.strip() + "\n\n---\n\n" + brief_hi.strip() + "\n"

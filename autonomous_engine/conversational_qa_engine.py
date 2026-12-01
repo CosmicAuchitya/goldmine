@@ -2372,12 +2372,17 @@ Respond with ONLY JSON."""
         if not pool:
             return ""
 
-        # Rank lever matching keywords in the question first (e.g. 'discount' -> Discount Cap lever)
-        q_words = set(re.findall(r"[a-z0-9]+", q_low))
-        def _match_score(lv: Dict[str, Any]) -> Tuple[int, int]:
-            blob = f"{lv.get('target_dimension','')} {lv.get('target_label','')} {lv.get('title_en','')}".lower()
-            ov = sum(1 for w in q_words if len(w) >= 3 and w in blob)
-            return (ov, int(lv.get("lever_survival_score") or 0))
+        # Rank lever matching exact target/action keywords in the question (ignore generic words like sub/category/what/fixes)
+        _stop_w = {"what", "which", "where", "when", "whom", "that", "this", "most", "least", "more", "less", "money", "sub", "category", "fixes", "fixed", "losing", "loses", "loss"}
+        q_words = {w for w in re.findall(r"[a-z0-9]+", q_low) if len(w) >= 3 and w not in _stop_w}
+        def _match_score(lv: Dict[str, Any]) -> Tuple[int, int, int]:
+            primary_blob = re.sub(r"[_/\-]+", " ", f"{lv.get('id','')} {lv.get('target_dimension','')} {lv.get('target_label','')}").lower()
+            sec_blob = re.sub(r"[_/\-]+", " ", f"{lv.get('title_en','')}").lower()
+            ov = sum(5 for w in q_words if re.search(rf"\b{re.escape(w)}\b", primary_blob)) + sum(
+                1 for w in q_words if re.search(rf"\b{re.escape(w)}\b", sec_blob)
+            )
+            non_res = 0 if lv.get("is_incremental_residual") else 1
+            return (ov, non_res, int(lv.get("lever_survival_score") or 0))
 
         ranked = sorted(pool, key=_match_score, reverse=True)
         top_lv = ranked[0]

@@ -606,7 +606,7 @@
             const fmtChips = (rawTxt) => escapeHtml(rawTxt || '').replace(/`([^`]+)`/g, '<code style="background:rgba(56,189,248,0.12);padding:1px 5px;border-radius:4px;font-size:0.92em;color:var(--accent-sky);">$1</code>');
             const renderQa = (qaArr) => {
               if (!qaArr || !qaArr.length) return '';
-              return `<details style="margin-top:8px;font-size:11.5px;color:var(--text-secondary);"><summary style="cursor:pointer;font-weight:700;color:var(--accent-sky);">🛡️ ${isHi ? '5 काउंटर-सवाल और स्कोर देखें' : 'View 5-Question Red-Team Cross-Exam'}</summary><div style="margin-top:5px;display:flex;flex-direction:column;gap:4px;">` +
+              return `<details style="margin-top:8px;font-size:11.5px;color:var(--text-secondary);"><summary style="cursor:pointer;font-weight:700;color:var(--accent-sky);">🛡️ ${isHi ? `${qaArr.length} काउंटर-सवाल और स्कोर देखें` : `View ${qaArr.length}-Question Red-Team Cross-Exam`}</summary><div style="margin-top:5px;display:flex;flex-direction:column;gap:4px;">` +
                 qaArr.map(q => `<div><strong>${escapeHtml(q.q_id || '')} (${escapeHtml(String(q.points))}/${escapeHtml(String(q.max_points))}):</strong> ${fmtChips(q.answer || '')}</div>`).join('') +
                 `</div></details>`;
             };

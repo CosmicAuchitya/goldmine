@@ -186,12 +186,29 @@ def build_deterministic_blueprint_from_topology(topology: dict) -> dict:
         if target:
             break
 
+    def _bp_col_match(col_name: str, kw: str) -> bool:
+        c_low_k = col_name.lower().strip()
+        c_snake_k = re.sub(r'([a-z0-9])([A-Z])', r'\1_\2', col_name).lower()
+        c_snake_k = re.sub(r'[.\-\s]+', '_', c_snake_k).strip('_')
+        kw_snake = re.sub(r'[.\-\s]+', '_', str(kw).lower().strip()).strip('_')
+        if c_low_k == str(kw).lower().strip() or c_snake_k == kw_snake:
+            return True
+        if '_' in kw_snake:
+            return kw_snake in c_snake_k or str(kw).lower() in c_low_k
+        tokens = set(re.split(r'_+', c_snake_k))
+        if kw_snake in tokens:
+            return True
+        ambiguous_short = {'rating', 'quality', 'grade', 'score', 'star', 'status', 'event', 'target', 'label', 'class', 'outcome', 'result', 'cut', 'risk', 'fail', 'loss', 'late', 'error', 'fire', 'harm', 'rto', 'y'}
+        if kw_snake not in ambiguous_short and len(kw_snake) >= 5:
+            return kw_snake in c_snake_k
+        return False
+
     # Priority 1: High priority adverse / event outcomes
     if not target:
         adverse_kws = ['death', 'mortality', 'fatal', 'fatality', 'crash', 'collision', 'fire', 'injured', 'injury', 'event_type', 'adverse_event', 'severity', 'complication', 'harm', 'malfunction', 'churn', 'fraud', 'default', 'stroke', 'attrition', 'readmit', 'satisfaction', 'exited', 'cancel', 'is_returned', 'rto', 'returned', 'refund', 'loan_status', 'loanstatus', 'order_status', 'delivery_status', 'fulfillment_status', 'payment_status', 'claim_status', 'charge_off', 'charged_off', 'chgoff', 'overdue', 'smoker', 'survived', 'survival', 'cut', 'outcome', 'incident', 'hazard', 'towed', 'delay', 'late', 'error', 'defect', 'fail', 'loss', 'risk']
         for kw in adverse_kws:
             for c in clean_cols:
-                if kw in c.lower():
+                if _bp_col_match(c, kw):
                     target = c
                     break
             if target:
@@ -202,7 +219,7 @@ def build_deterministic_blueprint_from_topology(topology: dict) -> dict:
         rating_kws = ['rating', 'quality', 'grade', 'score', 'star', 'status', 'event', 'target', 'label', 'class', 'outcome', 'result']
         for kw in rating_kws:
             for c in clean_cols:
-                if kw in c.lower():
+                if _bp_col_match(c, kw):
                     target = c
                     break
             if target:
@@ -220,7 +237,7 @@ def build_deterministic_blueprint_from_topology(topology: dict) -> dict:
         fin_kws = ['profit', 'net_margin', 'operating_margin', 'ebitda', 'net_income', 'yield', 'conversion', 'revenue', 'sales', 'gross', 'amount']
         for kw in fin_kws:
             for c in clean_cols:
-                if kw in c.lower():
+                if _bp_col_match(c, kw):
                     target = c
                     break
             if target:

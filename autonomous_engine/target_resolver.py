@@ -586,6 +586,33 @@ def resolve_canonical_target_and_cost(
         except Exception:
             pass
 
+    def _matches_target_kw(col_name: str, kw: str) -> bool:
+        c_low_k = col_name.lower().strip()
+        c_snake_k = re.sub(r'([a-z0-9])([A-Z])', r'\1_\2', col_name).lower()
+        c_snake_k = re.sub(r'[.\-\s]+', '_', c_snake_k).strip('_')
+        kw_l = str(kw).lower().strip()
+        kw_snake = re.sub(r'[.\-\s]+', '_', kw_l).strip('_')
+        if not kw_snake:
+            return False
+        tokens = set(re.split(r'_+', c_snake_k))
+        # Exact match or explicit multi-word phrase match (safe from inside-word collisions like 'rating' in 'operatingsystems')
+        if c_low_k == kw_l or c_snake_k == kw_snake:
+            return True
+        if '_' in kw_snake:
+            return kw_snake in c_snake_k or kw_l in c_low_k
+        # Single-word keywords must match at a token/CamelCase boundary!
+        if kw_snake in tokens:
+            return True
+        # Allow unambiguous longer English/domain roots as substrings ONLY when not an ambiguous short stem
+        ambiguous_short = {
+            'rating', 'score', 'grade', 'class', 'status', 'label', 'target', 'event',
+            'cut', 'risk', 'fail', 'loss', 'late', 'error', 'claim', 'fire', 'harm',
+            'rto', 'star', 'y', 'y_n', 'reach', 'bad', 'good'
+        }
+        if kw_snake not in ambiguous_short and len(kw_snake) >= 5:
+            return kw_snake in c_snake_k
+        return False
+
     # 1.0 Explicit User Override Gate (from 1-Second Intent Handshake)
     _is_explicit_override = False
     _from_blueprint_hint = False
@@ -611,16 +638,17 @@ def resolve_canonical_target_and_cost(
         )
         is_artifact = is_index_artifact(bp_cand)
         is_spatial = c_low in ('x', 'y', 'z') and 'x' in [col.lower() for col in cols] and 'y' in [col.lower() for col in cols]
-        is_monetary = any(k in c_low for k in ['amount', 'price', 'cost', 'revenue', 'sales', 'billing', 'charge', 'balance', 'salary', 'income', 'fare', 'value']) and pd.api.types.is_numeric_dtype(df[bp_cand]) and df[bp_cand].nunique() > 50
+        is_bool_bp = bool(pd.api.types.is_bool_dtype(df[bp_cand]) or (df[bp_cand].nunique(dropna=True) == 2 and set(df[bp_cand].dropna().astype(str).str.lower().str.strip()).issubset({'true', 'false', '0', '1', 'yes', 'no'})))
+        is_monetary = (not is_bool_bp) and any(k in c_low for k in ['amount', 'price', 'cost', 'revenue', 'sales', 'billing', 'charge', 'balance', 'salary', 'income', 'fare', 'value']) and pd.api.types.is_numeric_dtype(df[bp_cand]) and df[bp_cand].nunique() > 50
         is_continuous_delay_driver = any(k in c_low for k in ['delay_days', 'transit_days', 'delivery_days', 'dispatch_delay', 'lead_time_days', 'sla_days']) and pd.api.types.is_numeric_dtype(df[bp_cand]) and df[bp_cand].nunique() > 10
         is_demographic = is_demographic_attribute(bp_cand)
         is_high_card_non_outcome = (
             (not pd.api.types.is_numeric_dtype(df[bp_cand]))
             and df[bp_cand].nunique() > 12
-            and not any(k in c_low for k in target_keywords)
+            and not any(_matches_target_kw(bp_cand, k) for k in target_keywords)
         )
         has_discrete_targets = any(
-            any(k in c.lower() for k in target_keywords) and (df[c].nunique() <= 10) and not c.lower().endswith(('_id', '_key', '_code', '_num')) and not is_index_artifact(c)
+            any(_matches_target_kw(c, k) for k in target_keywords) and (df[c].nunique() <= 10) and not c.lower().endswith(('_id', '_key', '_code', '_num')) and not is_index_artifact(c)
             for c in cols
         )
         if not is_bad_bp and not is_artifact and not is_spatial and not (is_monetary and has_discrete_targets) and not (is_continuous_delay_driver and has_discrete_targets) and not (is_demographic and has_discrete_targets) and not (is_high_card_non_outcome and has_discrete_targets):
@@ -658,6 +686,22 @@ def resolve_canonical_target_and_cost(
             if target_col:
                 break
 
+    # Check exact boolean conversion outcome columns (e.g. UCI Online Shoppers `Revenue` True/False)
+    if not target_col:
+        _bool_conv_names = ('converted', 'is_converted', 'purchased', 'purchase', 'revenue', 'subscribed', 'response', 'clicked', 'won')
+        for bname in _bool_conv_names:
+            for c in cols:
+                if c.lower().strip() == bname and not is_index_artifact(c):
+                    is_bin_like = pd.api.types.is_bool_dtype(df[c]) or (
+                        df[c].nunique(dropna=True) == 2
+                        and set(df[c].dropna().astype(str).str.lower().str.strip()).issubset({'true', 'false', '0', '1', 'yes', 'no'})
+                    )
+                    if is_bin_like:
+                        target_col = c
+                        break
+            if target_col:
+                break
+
     if not target_col:
         target_candidates = []
         for c in cols:
@@ -665,9 +709,9 @@ def resolve_canonical_target_and_cost(
                 continue
             c_low = c.lower()
             c_norm = re.sub(r'[.\-\s]+', '_', c_low)
-            is_rating_scale = any(k in c_norm for k in ['rating', 'quality', 'score', 'grade']) and pd.api.types.is_numeric_dtype(df[c]) and (df[c].nunique() <= 100 or (df[c].min() >= 0 and df[c].max() <= 10.5))
-            is_multi_status = ('status' in c_norm or 'outcome' in c_norm) and (not pd.api.types.is_numeric_dtype(df[c])) and (2 <= df[c].nunique() <= 25)
-            if (any(k in c_low or k in c_norm for k in target_keywords)) and (df[c].nunique() <= 10 or is_rating_scale or is_multi_status) and not c_norm.endswith(('_id', '_key', '_code', '_num')):
+            is_rating_scale = any(_matches_target_kw(c, k) for k in ['rating', 'quality', 'score', 'grade']) and pd.api.types.is_numeric_dtype(df[c]) and (df[c].nunique() <= 100 or (df[c].min() >= 0 and df[c].max() <= 10.5))
+            is_multi_status = (_matches_target_kw(c, 'status') or _matches_target_kw(c, 'outcome')) and (not pd.api.types.is_numeric_dtype(df[c])) and (2 <= df[c].nunique() <= 25)
+            if (any(_matches_target_kw(c, k) for k in target_keywords)) and (df[c].nunique() <= 10 or is_rating_scale or is_multi_status) and not c_norm.endswith(('_id', '_key', '_code', '_num')):
                 if c_low == 'class' and any(val in ['eco', 'business', 'first'] for val in df[c].astype(str).str.lower().unique()):
                     continue
                 target_candidates.append(c)
@@ -709,9 +753,9 @@ def resolve_canonical_target_and_cost(
         if target_candidates:
             target_col = target_candidates[0]
 
-    # 1.3 Binary fallback (avoid input policy/flag columns; prefer rightmost outcome column)
+    # 1.3 Binary fallback (avoid input policy/calendar flag columns; prefer rightmost outcome column)
     if not target_col:
-        _input_flag_tokens = ('policy', 'approved', 'eligible', 'has_', 'is_active', 'is_member', 'is_vip', 'verified', 'consent', 'opted')
+        _input_flag_tokens = ('policy', 'approved', 'eligible', 'has_', 'is_active', 'is_member', 'is_vip', 'verified', 'consent', 'opted', 'weekend', 'holiday', 'weekday')
         strictly_binary = [
             c for c in cols
             if not is_index_artifact(c)
@@ -950,7 +994,10 @@ def resolve_canonical_target_and_cost(
                 target_desc = f"{target_col} == 0 (Casualty / Mortality)" if any(k in tc_norm for k in ['survive', 'survival']) else f"{target_col} == 0 (Non-Compliant / Breach)"
             else:
                 binary_target = s_clean.astype(int)
-                target_desc = f"{target_col} == 1"
+                if pd.api.types.is_bool_dtype(s_raw) and tc_norm in {'revenue', 'converted', 'purchased', 'purchase', 'subscribed', 'response', 'clicked', 'won'}:
+                    target_desc = f"{target_col} == True (Purchase / Conversion)"
+                else:
+                    target_desc = f"{target_col} == 1"
         elif any(k in target_col.lower() for k in ['quality', 'score', 'rating', 'grade']):
             # For quality ratings (e.g. 1 to 5, or 1 to 10): lower ratings are adverse
             if s_clean.max() <= 5.5:
@@ -1097,6 +1144,9 @@ def resolve_canonical_target_and_cost(
                 if c not in raw_source_cols and base_c not in raw_low and not is_phys_pos_line:
                     continue
             s_nonnull = s_raw_cost.dropna()
+            # Exclude constant campaign metadata parameters (e.g. Z_CostContact=3, Z_Revenue=11) from variable transaction cost_col
+            if len(s_nonnull) > 0 and s_nonnull.nunique() <= 1 and any(k in c_low for k in ('z_cost', 'z_revenue', 'costcontact', 'cost_per_contact', 'revenue_per_conversion')):
+                continue
             if len(s_nonnull) >= max(1, int(len(df) * 0.50)) and (s_nonnull > 0).mean() > 0.85 and float(s_nonnull.sum()) > 0:
                 # On credit-note return ledgers, avoid signed negative line_revenue as adverse exposure column when unsigned line_gross_value exists
                 if c_low == 'line_revenue' and 'line_gross_value' in cols:
@@ -1152,11 +1202,13 @@ def resolve_canonical_target_and_cost(
     is_financial = (cost_col is not None)
     curr_meta = resolve_currency_metadata(df, cost_col, eff_region)
     unit_symbol = curr_meta["unit_symbol"]
+    target_polarity = resolve_target_polarity(target_col=target_col, target_desc=target_desc, binary_target=binary_target)
 
     result = {
         "target_col": target_col,
         "binary_target": binary_target,
         "target_desc": target_desc,
+        "target_polarity": target_polarity,
         "cost_col": cost_col,
         "is_financial": is_financial,
         "unit_symbol": unit_symbol,
@@ -1172,3 +1224,41 @@ def resolve_canonical_target_and_cost(
             _CANONICAL_TARGET_CACHE.clear()
         _CANONICAL_TARGET_CACHE[cache_key] = result
     return result
+
+
+def resolve_target_polarity(
+    target_col: Optional[str],
+    target_desc: Optional[str] = None,
+    binary_target: Optional[pd.Series] = None,
+) -> str:
+    """
+    V14.0 Target-Polarity Intelligence:
+    Determines whether `binary_target == 1` represents:
+      - `POSITIVE_CONVERSION`: A desirable business win/sale/conversion to MAXIMIZE
+        (e.g., Response=1, Subscribed=yes, Converted=1, Purchased=1, Won=1, Clicked=1).
+      - `ADVERSE_FAILURE`: An adverse risk/failure/loss/churn event to MINIMIZE
+        (e.g., Churn=1, Default=1, Delay>15, IsCanceled=1, Profit<0, Mortality=1).
+    """
+    tc = re.sub(r"[^a-z0-9]+", "_", str(target_col or "").lower()).strip("_")
+    td = str(target_desc or "").lower()
+    if not tc:
+        return "ADVERSE_FAILURE"
+
+    # Never flip explicit inverted/failure descriptions (e.g., Profit < 0, Survival == 0, Fair/Good Cut)
+    if any(k in td for k in ("< 0", "<=", "adverse", "casualty", "mortality", "non-compliant", "breach", "substandard", "low /", "low fuel", "flight delay", "money-losing", "distressed")):
+        return "ADVERSE_FAILURE"
+
+    # Explicit positive conversion / campaign response column names
+    pos_exact = {
+        "response", "subscribed", "is_subscribed", "converted", "is_converted", "conversion",
+        "purchased", "purchase", "is_purchased", "accepted", "clicked", "click", "is_clicked",
+        "won", "is_won", "closed_won", "deal_won", "enrolled", "activated", "upsold",
+        "cross_sell", "renewed", "deposit", "y",
+    }
+    if tc in pos_exact or any(tc.startswith(p + "_") or tc.endswith("_" + p) for p in ("response", "subscribed", "converted", "conversion", "purchased", "accepted", "clicked", "won", "enrolled", "cross_sell")):
+        return "POSITIVE_CONVERSION"
+    # Boolean conversion flags named 'Revenue' (e.g., UCI Online Shoppers Intention: Revenue == True / == 1)
+    if tc == "revenue" and ("== true" in td or "== 1" in td or "conversion" in td):
+        return "POSITIVE_CONVERSION"
+
+    return "ADVERSE_FAILURE"

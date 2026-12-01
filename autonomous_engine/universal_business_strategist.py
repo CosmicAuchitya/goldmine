@@ -245,6 +245,41 @@ PHYSICS_ARCHETYPES: Dict[str, Dict[str, Any]] = {
             ("Unit Margin & Cost of Missed Service / Stockout", "Prioritizes highest-ROI capacity investments first"),
         ],
     },
+    "CONVERSION_AND_GROWTH_TARGETING": {
+        "code": "CONVERSION_AND_GROWTH_TARGETING",
+        "label_en": "Positive Conversion & Campaign ROI Targeting",
+        "label_hi": "कन्वर्ज़न ग्रोथ और टारगेटेड कैंपेन ROI",
+        "core_mechanism_en": (
+            "Conversion propensity is steeply concentrated in high-intent repeat responders and heavy-basket "
+            "segments, while blanket mass outreach burns contact cost on low-intent segments below break-even."
+        ),
+        "core_mechanism_hi": (
+            "खरीदारी/कन्वर्ज़न कुछ ख़ास हाई-इंटेंट और पुराने रिस्पॉन्डर ग्राहकों में केंद्रित है, जबकि पूरे डेटाबेस पर "
+            "अंधाधुंध कैंपेन चलाने से ब्रेक-ईवन से कम कन्वर्ज़न वाले सेगमेंट में फालतू पैसा डूबता है।"
+        ),
+        "levers": {
+            "phase1_en": "Replace blanket blasts immediately with propensity-scored cherry-picking strictly on the Top-10%/break-even cohort led by {cohort}",
+            "phase1_hi": "पूरे बेस पर अंधाधुंध कैंपेन तुरंत बंद करें और केवल {cohort} व Top-10%/ब्रेक-ईवन से ऊपर वाले हाई-प्रॉपेंसिटी ग्राहकों को टारगेट करें",
+            "phase1_tradeoff_en": "Lower gross reach/impressions, but cuts wasted contact spend by 70–90% and flips negative campaign ROI into immediate profit.",
+            "phase1_tradeoff_hi": "कुल मैसेज/कॉल संख्या कम होगी, पर फालतू कैंपेन खर्च 70–90% घटकर सीधा नेट मुनाफ़ा तुरंत पॉजिटिव हो जाएगा।",
+            "phase1_guardrail": "Campaign Net Profit & Incremental Conversion Rate vs Contact Cost Spend",
+            "phase2_en": "Double down on proven high-conversion triggers ({cohort} + {mechanism}) with personalized bundles while excluding dead sub-break-even cohorts",
+            "phase2_hi": "सबसे ज़्यादा कन्वर्ज़न देने वाले संकेतों ({cohort} + {mechanism}) पर प्रीमियम बंडल बढ़ाएँ और डेड सेगमेंट को कॉस्टली चैनलों से बाहर रखें",
+            "phase2_tradeoff_en": "Requires tiered creative/offer personalization rather than single one-size-fits-all mass blasts.",
+            "phase2_tradeoff_hi": "एक ही जनरल ऑफ़र की जगह सेगमेंट के हिसाब से अलग ऑफ़र/बंडल बनाने होंगे।",
+            "phase2_guardrail": "Segment Contribution Profit vs Offer/Discount Cost %",
+            "phase3_en": "Embed automated CRM propensity scoring (above break-even cutoff) + data hygiene/outlier scrubbing before every campaign dispatch",
+            "phase3_hi": "हर कैंपेन से पहले ऑटोमेटेड CRM प्रॉपेंसिटी स्कोरिंग (ब्रेक-ईवन कटऑफ) और डेटा आउटलायर क्लीनिंग सिस्टम लागू करें",
+            "phase3_tradeoff_en": "Requires periodic model recalibration against seasonality and campaign fatigue.",
+            "phase3_tradeoff_hi": "सीज़न और कैंपेन थकान के हिसाब से हर तिमाही स्कोरिंग मॉडल री-ट्यून करना होगा।",
+            "phase3_guardrail": "Campaign ROAS / Net Contribution Margin & Model AUC Stability",
+        },
+        "missing_data": [
+            ("Variable Acquisition / Channel Cost by Touchpoint", "Separates true email/SMS/catalog marginal cost per channel"),
+            ("Order-Level Gross Margin & Repeat LTV Horizon", "Measures 12-month repeat profit beyond single-campaign conversion"),
+            ("Clean Holdout Control Group Flag (A/B Uplift)", "Isolates true incremental lift vs organic buyers who would purchase anyway"),
+        ],
+    },
 }
 
 
@@ -266,9 +301,12 @@ def classify_operational_physics(
 
     scores: Dict[str, float] = {k: 0.0 for k in PHYSICS_ARCHETYPES}
 
-    # 0. V11.0 TARGET-INTENT PRECEDENCE (Prevents Bank Churn -> Adverse Selection mismatch!)
+    # 0. V11.0 / V14.0 TARGET-INTENT & POLARITY PRECEDENCE
     scope = evidence_graph.get("dataset_scope") or {}
     t_low = str(scope.get("target_col") or "").lower()
+    t_pol = str(scope.get("target_polarity") or "ADVERSE_FAILURE").upper()
+    if t_pol == "POSITIVE_CONVERSION":
+        scores["CONVERSION_AND_GROWTH_TARGETING"] += 12.0
     if any(k in t_low for k in ("churn", "exited", "exit", "attrition", "cancel", "left", "resign", "unsub", "lapse")):
         scores["RETENTION_AND_ENGAGEMENT_CLIFF"] += 7.5
     elif any(k in t_low for k in ("profit", "margin", "loss", "net_income", "ebitda")):
@@ -489,6 +527,9 @@ def _build_deterministic_physics_playbook(
     triage = mv.get("capacity_triage_curve") or []
     t10 = next((t for t in triage if t.get("top_pct_capacity") == 10), triage[0] if triage else None)
     existing_cols = list(scope.get("existing_columns") or [])
+    is_pos_conv = str(scope.get("target_polarity") or "ADVERSE_FAILURE").upper() == "POSITIVE_CONVERSION"
+    camp_econ = evidence_graph.get("campaign_unit_economics") or {}
+    hygiene = evidence_graph.get("data_hygiene_anomalies") or {}
 
     ent_en = vocab.get("entity_en", "records")
     ent_sg_en = vocab.get("entity_sg_en", "record")
@@ -554,96 +595,188 @@ def _build_deterministic_physics_playbook(
 
     # Executive diagnosis
     t10_bit_en = (
-        f" Focusing exclusively on the Top-10% joint-risk queue (~{t10['flagged_records_est']:,} {ent_en}) yields "
-        f"{t10['precision_pct']:.1f}% precision ({t10['lift_vs_baseline']:.2f}× lift)."
-        if t10
-        else ""
+        f" Focusing exclusively on the Top-10% joint-propensity queue (~{t10['flagged_records_est']:,} {ent_en}) yields "
+        f"{t10['precision_pct']:.1f}% conversion ({t10['lift_vs_baseline']:.2f}× lift)."
+        if (t10 and is_pos_conv)
+        else (
+            f" Focusing exclusively on the Top-10% joint-risk queue (~{t10['flagged_records_est']:,} {ent_en}) yields "
+            f"{t10['precision_pct']:.1f}% precision ({t10['lift_vs_baseline']:.2f}× lift)."
+            if t10
+            else ""
+        )
     )
     t10_bit_hi = (
-        f" सिर्फ़ Top-10% हाई-रिस्क क्यू (~{t10['flagged_records_est']:,} {ent_hi}) पर फोकस करने से "
-        f"{t10['precision_pct']:.1f}% सटीकता ({t10['lift_vs_baseline']:.2f}× लिफ़्ट) मिलती है।"
-        if t10
-        else ""
+        f" सिर्फ़ Top-10% हाई-प्रॉपेंसिटी {ent_hi} (~{t10['flagged_records_est']:,}) को टारगेट करने से "
+        f"{t10['precision_pct']:.1f}% कन्वर्ज़न ({t10['lift_vs_baseline']:.2f}× लिफ़्ट) मिलता है।"
+        if (t10 and is_pos_conv)
+        else (
+            f" सिर्फ़ Top-10% हाई-रिस्क क्यू (~{t10['flagged_records_est']:,} {ent_hi}) पर फोकस करने से "
+            f"{t10['precision_pct']:.1f}% सटीकता ({t10['lift_vs_baseline']:.2f}× लिफ़्ट) मिलती है।"
+            if t10
+            else ""
+        )
     )
-    prot_bit_en = (
-        f" Meanwhile, `{prot_bench['dimension']} = {prot_bench['segment']}` proves what works ({prot_bench['unadjusted_rate_pct']:.1f}% rate; Adjusted OR {prot_bench['adjusted_odds_ratio']:.2f}×)."
-        if prot_bench
-        else ""
-    )
+    if is_pos_conv:
+        prot_bit_en = (
+            f" Meanwhile, dead cohort `{prot_bench['dimension']} = {prot_bench['segment']}` converts at just {prot_bench['unadjusted_rate_pct']:.1f}% (Adjusted OR {prot_bench['adjusted_odds_ratio']:.2f}×) — stop spending outreach budget there."
+            if prot_bench
+            else ""
+        )
+        be_bit_en = (
+            f" Exact break-even requires {camp_econ['breakeven_conversion_rate_pct']:.2f}% conversion (pilot blanket blast lost {camp_econ['pilot_net_profit']:+,.0f})."
+            if isinstance(camp_econ, dict) and camp_econ.get("has_unit_economics")
+            else ""
+        )
+        diag_en = (
+            f"{arch['core_mechanism_en']} In your data, winning cohort `{cohort_str}` achieves {cohort_rate:.1f}% conversion vs {rest_rate:.1f}% rest "
+            f"(Adjusted OR {adj_or:.2f}×) and compounds with `{mech_str}`.{t10_bit_en}{be_bit_en}{prot_bit_en}"
+        )
+        diag_hi = (
+            f"{arch['core_mechanism_hi']} आपके डेटा में सबसे कामयाब सेगमेंट `{cohort_str}` {cohort_rate:.1f}% कन्वर्ज़न देता है (बाकी {rest_rate:.1f}%; "
+            f"Adjusted OR {adj_or:.2f}×) और `{mech_str}` के साथ और तेज़ नतीजे देता है।{t10_bit_hi}"
+        )
+    else:
+        prot_bit_en = (
+            f" Meanwhile, `{prot_bench['dimension']} = {prot_bench['segment']}` proves what works ({prot_bench['unadjusted_rate_pct']:.1f}% rate; Adjusted OR {prot_bench['adjusted_odds_ratio']:.2f}×)."
+            if prot_bench
+            else ""
+        )
+        diag_en = (
+            f"{arch['core_mechanism_en']} In your data, `{cohort_str}` ({cohort_rate:.1f}% vs {rest_rate:.1f}% rest; "
+            f"Adjusted OR {adj_or:.2f}×) compounds with `{mech_str}`.{t10_bit_en}{prot_bit_en}"
+        )
+        diag_hi = (
+            f"{arch['core_mechanism_hi']} आपके डेटा में `{cohort_str}` ({cohort_rate:.1f}% vs बाकी {rest_rate:.1f}%; "
+            f"Adjusted OR {adj_or:.2f}×) और `{mech_str}` मिलकर सबसे बड़ा नुकसान पैदा कर रहे हैं।{t10_bit_hi}"
+        )
 
-    diag_en = (
-        f"{arch['core_mechanism_en']} In your data, `{cohort_str}` ({cohort_rate:.1f}% vs {rest_rate:.1f}% rest; "
-        f"Adjusted OR {adj_or:.2f}×) compounds with `{mech_str}`.{t10_bit_en}{prot_bit_en}"
-    )
-    diag_hi = (
-        f"{arch['core_mechanism_hi']} आपके डेटा में `{cohort_str}` ({cohort_rate:.1f}% vs बाकी {rest_rate:.1f}%; "
-        f"Adjusted OR {adj_or:.2f}×) और `{mech_str}` मिलकर सबसे बड़ा नुकसान पैदा कर रहे हैं।{t10_bit_hi}"
-    )
+    hygiene_note_en = ""
+    hygiene_note_hi = ""
+    if isinstance(hygiene, dict) and hygiene.get("summary_en") and is_pos_conv:
+        hygiene_note_en = f" Data Hygiene Alert: {hygiene['anomalies'][0]['detail_en'].replace('**', '')}"
+        hygiene_note_hi = f" डेटा सफ़ाई अलर्ट: {hygiene['anomalies'][0]['detail_hi'].replace('**', '')}"
 
     if proxy_shield:
         conf_en = (
             f"Do NOT over-react to `{proxy_shield['dimension']} = {proxy_shield['segment']}` in isolation: "
             f"while it looks elevated unadjusted ({proxy_shield['unadjusted_rate_pct']:.1f}%), multivariate control drops its "
-            f"independent Adjusted OR to {proxy_shield['adjusted_odds_ratio']:.2f}× — fix `{cohort_str}` first."
+            f"independent Adjusted OR to {proxy_shield['adjusted_odds_ratio']:.2f}× — fix `{cohort_str}` first.{hygiene_note_en}"
         )
         conf_hi = (
             f"`{proxy_shield['dimension']} = {proxy_shield['segment']}` को अकेले ब्लॉक न करें: ऊपर से यह "
             f"{proxy_shield['unadjusted_rate_pct']:.1f}% दिखता है, लेकिन अन्य कारक कंट्रोल करने पर इसका स्वतंत्र असर "
-            f"सिर्फ़ {proxy_shield['adjusted_odds_ratio']:.2f}× रह जाता है — पहले `{cohort_str}` सुधारें।"
+            f"सिर्फ़ {proxy_shield['adjusted_odds_ratio']:.2f}× रह जाता है — पहले `{cohort_str}` सुधारें।{hygiene_note_hi}"
+        )
+    elif is_pos_conv and prot_bench:
+        conf_en = (
+            f"Stop blanket blasting dead sub-break-even cohorts such as `{prot_bench['dimension']} = {prot_bench['segment']}` ({prot_bench['unadjusted_rate_pct']:.1f}% conversion); "
+            f"concentrate outreach strictly on `{cohort_str}` and the Top-10% propensity queue.{hygiene_note_en}"
+        )
+        conf_hi = (
+            f"`{prot_bench['dimension']} = {prot_bench['segment']}` ({prot_bench['unadjusted_rate_pct']:.1f}% कन्वर्ज़न) जैसे कमज़ोर ग्रुप्स पर फालतू खर्च बंद करें; "
+            f"बजट केवल `{cohort_str}` और Top-10% हाई-प्रॉपेंसिटी क्यू पर लगाएँ।{hygiene_note_hi}"
         )
     else:
-        conf_en = f"Avoid blanket changes on low-leverage dimensions; concentrate interventions strictly on `{cohort_str}` and the Top-10% joint-risk queue."
-        conf_hi = f"कम असर वाले कॉलम पर बजट बर्बाद न करें; सीधा `{cohort_str}` और Top-10% हाई-रिस्क क्यू पर कार्रवाई करें।"
+        conf_en = f"Avoid blanket changes on low-leverage dimensions; concentrate interventions strictly on `{cohort_str}` and the Top-10% joint-risk queue.{hygiene_note_en}"
+        conf_hi = f"कम असर वाले कॉलम पर बजट बर्बाद न करें; सीधा `{cohort_str}` और Top-10% हाई-रिस्क क्यू पर कार्रवाई करें।{hygiene_note_hi}"
 
     lv = _get_domain_adapted_levers(primary_arch, dom_key)
     roadmap = [
         {
             "phase": "Phase 1: Quick Win (Week 1–2)",
-            "title_en": "Targeted Top-10% Pilot & Containment",
-            "title_hi": "Top-10% फोकस पायलट और तुरंत रोकथाम",
+            "title_en": "Propensity Cherry-Picking & Break-Even Cutoff" if is_pos_conv else "Targeted Top-10% Pilot & Containment",
+            "title_hi": "प्रॉपेंसिटी टारगेटिंग व ब्रेक-ईवन कटऑफ" if is_pos_conv else "Top-10% फोकस पायलट और तुरंत रोकथाम",
             "owner_role": owner_role,
             "target_cohort": cohort_str,
             "concrete_action_en": lv["phase1_en"].format(cohort=cohort_str, mechanism=mech_str),
             "concrete_action_hi": lv["phase1_hi"].format(cohort=cohort_str, mechanism=mech_str),
-            "why_it_works_en": f"Attacks the exact verified hotspot (`{cohort_str}` + `{mech_str}`) without disrupting the healthy {100.0 - float(scope.get('baseline_rate_pct', 0.0)):.1f}% baseline.",
-            "why_it_works_hi": f"बाकी सुरक्षित बिज़नेस को छेड़े बिना सीधे असली हॉटस्पॉट (`{cohort_str}` + `{mech_str}`) पर असर करता है।",
+            "why_it_works_en": (
+                f"Concentrates outreach strictly on highest-propensity responders (`{cohort_str}` + `{mech_str}`) above break-even while eliminating wasted spend on low-intent contacts."
+                if is_pos_conv
+                else f"Attacks the exact verified hotspot (`{cohort_str}` + `{mech_str}`) without disrupting the healthy {100.0 - float(scope.get('baseline_rate_pct', 0.0)):.1f}% baseline."
+            ),
+            "why_it_works_hi": (
+                f"कमज़ोर ग्राहकों पर खर्च रोककर सीधा सबसे ज़्यादा खरीदने वाले `{cohort_str}` + `{mech_str}` पर फोकस करता है।"
+                if is_pos_conv
+                else f"बाकी सुरक्षित बिज़नेस को छेड़े बिना सीधे असली हॉटस्पॉट (`{cohort_str}` + `{mech_str}`) पर असर करता है।"
+            ),
             "second_order_tradeoff_en": lv["phase1_tradeoff_en"],
             "second_order_tradeoff_hi": lv["phase1_tradeoff_hi"],
             "guardrail_kpi": lv["phase1_guardrail"],
-            "expected_impact_en": imp1_en,
-            "expected_impact_hi": imp1_hi,
+            "expected_impact_en": (
+                f"Flip negative blanket ROI into positive net profit by capturing top responders in `{cohort_str}` (+{int(round(excess_ev * 0.4)):,} targeted wins)"
+                if is_pos_conv
+                else imp1_en
+            ),
+            "expected_impact_hi": (
+                f"फ़ालतू खर्च बंद कर `{cohort_str}` से तुरंत नेट प्रॉफ़िट उछाल (~{int(round(excess_ev * 0.4)):,} हाई-प्रॉपेंसिटी कन्वर्ज़न)"
+                if is_pos_conv
+                else imp1_hi
+            ),
         },
         {
             "phase": "Phase 2: Operational Lever (Day 30–45)",
-            "title_en": "Process, Buffer & Policy Calibration",
-            "title_hi": "प्रोसेस, बफ़र और नियम सुधार",
+            "title_en": "High-Intent Scaling & Dead-Cohort Exclusion" if is_pos_conv else "Process, Buffer & Policy Calibration",
+            "title_hi": "हाई-इंटेंट स्केलिंग व डेड-सेगमेंट बहिष्कार" if is_pos_conv else "प्रोसेस, बफ़र और नियम सुधार",
             "owner_role": f"{owner_role} + Finance Partner",
             "target_cohort": f"{cohort_str} × {mech_str}",
             "concrete_action_en": lv["phase2_en"].format(cohort=cohort_str, mechanism=mech_str),
             "concrete_action_hi": lv["phase2_hi"].format(cohort=cohort_str, mechanism=mech_str),
-            "why_it_works_en": f"Eliminates the primary causal amplifier (`{mech_str}`), targeting 60% compression of avoidable excess risk.",
-            "why_it_works_hi": f"समस्या को बढ़ाने वाले मुख्य कारण (`{mech_str}`) को नियंत्रित कर 60% अतिरिक्त जोखिम घटाता है।",
+            "why_it_works_en": (
+                f"Scales high-margin repeat responders (`{cohort_str}` × `{mech_str}`) while excluding unprofitable cohorts below break-even."
+                if is_pos_conv
+                else f"Eliminates the primary causal amplifier (`{mech_str}`), targeting 60% compression of avoidable excess risk."
+            ),
+            "why_it_works_hi": (
+                f"`{cohort_str}` × `{mech_str}` के विजेताओं को बढ़ाकर घाटे वाले सेगमेंट से बजट बाहर निकालता है।"
+                if is_pos_conv
+                else f"समस्या को बढ़ाने वाले मुख्य कारण (`{mech_str}`) को नियंत्रित कर 60% अतिरिक्त जोखिम घटाता है।"
+            ),
             "second_order_tradeoff_en": lv["phase2_tradeoff_en"],
             "second_order_tradeoff_hi": lv["phase2_tradeoff_hi"],
             "guardrail_kpi": lv["phase2_guardrail"],
-            "expected_impact_en": imp2_en,
-            "expected_impact_hi": imp2_hi,
+            "expected_impact_en": (
+                f"Unlock +{int(round(excess_ev * 0.6)):,} high-ROI conversions while pruning chronic negative-ROI cohorts"
+                if is_pos_conv
+                else imp2_en
+            ),
+            "expected_impact_hi": (
+                f"+{int(round(excess_ev * 0.6)):,} अतिरिक्त लाभदायक कन्वर्ज़न और निगेटिव-ROI खर्च की पूर्ण बचत"
+                if is_pos_conv
+                else imp2_hi
+            ),
         },
         {
             "phase": "Phase 3: Structural Transformation (Day 90–180)",
-            "title_en": "Systemic Redesign to Baseline Parity",
-            "title_hi": "स्थायी स्ट्रक्चरल बदलाव",
+            "title_en": "Automated Propensity Scoring & Data Hygiene" if is_pos_conv else "Systemic Redesign to Baseline Parity",
+            "title_hi": "ऑटोमेटेड प्रॉपेंसिटी स्कोरिंग व डेटा हाइजीन" if is_pos_conv else "स्थायी स्ट्रक्चरल बदलाव",
             "owner_role": dom.get("executive_persona", "Executive Leadership / COO"),
             "target_cohort": cohort_str,
             "concrete_action_en": lv["phase3_en"].format(cohort=cohort_str, mechanism=mech_str),
             "concrete_action_hi": lv["phase3_hi"].format(cohort=cohort_str, mechanism=mech_str),
-            "why_it_works_en": f"Eliminates structural vulnerability so `{cohort_str}` converges to the {rest_rate:.1f}% healthy rest-of-business parity.",
-            "why_it_works_hi": f"जड़ से सिस्टम सुधार कर `{cohort_str}` को बाकी बिज़नेस के सामान्य {rest_rate:.1f}% स्तर पर लाता है।",
+            "why_it_works_en": (
+                f"Institutionalizes pre-dispatch break-even scoring and outlier scrubbing so every campaign remains net profitable."
+                if is_pos_conv
+                else f"Eliminates structural vulnerability so `{cohort_str}` converges to the {rest_rate:.1f}% healthy rest-of-business parity."
+            ),
+            "why_it_works_hi": (
+                f"हर कैंपेन से पहले ऑटोमेटेड स्कोरिंग और डेटा सफ़ाई से स्थायी सकारात्मक ROI सुनिश्चित होता है।"
+                if is_pos_conv
+                else f"जड़ से सिस्टम सुधार कर `{cohort_str}` को बाकी बिज़नेस के सामान्य {rest_rate:.1f}% स्तर पर लाता है।"
+            ),
             "second_order_tradeoff_en": lv["phase3_tradeoff_en"],
             "second_order_tradeoff_hi": lv["phase3_tradeoff_hi"],
             "guardrail_kpi": lv["phase3_guardrail"],
-            "expected_impact_en": imp3_en,
-            "expected_impact_hi": imp3_hi,
+            "expected_impact_en": (
+                "Permanent transition from blanket-blast cash burn to disciplined positive-ROI lifecycle targeting"
+                if is_pos_conv
+                else imp3_en
+            ),
+            "expected_impact_hi": (
+                "अंधाधुंध मार्केटिंग घाटे से निकलकर स्थायी मुनाफ़ेदार टारगेटिंग सिस्टम की स्थापना"
+                if is_pos_conv
+                else imp3_hi
+            ),
         },
     ]
 
@@ -694,7 +827,9 @@ def verify_strategy_grounding(
     t_low = str(scope.get("target_col") or "").lower()
     existing_cols = list(scope.get("existing_columns") or [])
     is_fin = bool(scope.get("is_financial", False))
-    allow_currency = is_fin or (unit_failure_cost is not None and unit_failure_cost > 0)
+    camp_econ = evidence_graph.get("campaign_unit_economics") or {}
+    has_camp_econ = bool(isinstance(camp_econ, dict) and camp_econ.get("has_unit_economics"))
+    allow_currency = is_fin or has_camp_econ or (unit_failure_cost is not None and unit_failure_cost > 0)
 
     # 1. Structural completeness
     roadmap = strategy.get("execution_roadmap") or []
@@ -814,6 +949,9 @@ def _try_llm_universal_synthesis(
         "mastermind_hypotheses_H1_to_H5": (mastermind_graph or {}).get("mind_3_data_scientist_hypotheses", []),
         "mastermind_linked_trace": (mastermind_graph or {}).get("mind_4_problem_solver_trace", []),
         "unit_cost_roi_simulation": base_playbook.get("unit_cost_roi_simulation"),
+        "target_polarity": scope.get("target_polarity", "ADVERSE_FAILURE"),
+        "campaign_unit_economics": evidence_graph.get("campaign_unit_economics"),
+        "data_hygiene_anomalies": evidence_graph.get("data_hygiene_anomalies"),
         "founder_business_context": business_context or "Not provided — infer business model from verified column semantics.",
     }
 
@@ -822,11 +960,12 @@ def _try_llm_universal_synthesis(
         "You will receive a 100% DuckDB-verified JSON evidence packet + 4-Mind Cognitive Hypotheses (H1-H5) from ANY business in the world. "
         "STRICT RULES:\n"
         "1. NEVER invent any number, percentage, or multiplier not in the JSON packet.\n"
-        "2. ALWAYS weave together BOTH categorical independent drivers AND continuous numeric cliffs (e.g., Discount > 0.20, lead_time > 100, Age > 44) AND non-linear paradoxes (e.g., NumOfProducts=2 safe vs 3-4 catastrophic) AND protective benchmarks (what works).\n"
-        "3. NEVER request a column in `missing_data_unlocks` that ALREADY EXISTS in `existing_columns_ALREADY_IN_DATASET` (or is a synonym of one)!\n"
-        "4. If dataset_scope.is_financial is false AND unit_cost_roi_simulation is null, NEVER write any currency symbol ($/₹/€/£) or dollar estimates.\n"
-        "5. NEVER recommend changing immutable geographic coordinates (latitude/longitude/heading) or IDs, and NEVER mix wrong-domain jargon (no SaaS CSM/NRR on HR; no OTP intake on customer churn).\n"
-        "6. Return ONLY valid JSON matching the exact requested keys — no markdown fences, no commentary."
+        "2. Check `target_polarity` FIRST: if `target_polarity == POSITIVE_CONVERSION` (e.g. Response=1, Subscribed=yes, Purchased=1), high-rate segments are WINNERS to target/scale and low-rate segments (`protective_benchmarks`) are DEAD cohorts to stop blasting — NEVER invert them! If `campaign_unit_economics.has_unit_economics` is true, cite exact break-even conversion rate (`C/R`) and pilot vs targeted net profit.\n"
+        "3. ALWAYS weave together BOTH categorical independent drivers AND continuous numeric cliffs AND non-linear paradoxes.\n"
+        "4. NEVER request a column in `missing_data_unlocks` that ALREADY EXISTS in `existing_columns_ALREADY_IN_DATASET` (or is a synonym of one)!\n"
+        "5. If dataset_scope.is_financial is false AND unit_cost_roi_simulation is null AND campaign_unit_economics.has_unit_economics is not true, NEVER write any currency symbol ($/₹/€/£) or dollar estimates.\n"
+        "6. NEVER recommend changing immutable geographic coordinates (latitude/longitude/heading) or IDs, and NEVER mix wrong-domain jargon (no SaaS CSM/NRR on HR; no OTP intake on customer churn).\n"
+        "7. Return ONLY valid JSON matching the exact requested keys — no markdown fences, no commentary."
     )
 
     user_prompt = (
