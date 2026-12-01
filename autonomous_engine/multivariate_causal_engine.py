@@ -160,6 +160,7 @@ def run_multivariate_causal_analysis(
     cost_col: Optional[str] = None,
     max_sample: int = 80000,
     target_polarity: str = "ADVERSE_FAILURE",
+    target_col: Optional[str] = None,
 ) -> Dict[str, Any]:
     """
     Runs a joint regularized multivariate logistic regression controlling for
@@ -236,7 +237,7 @@ def run_multivariate_causal_analysis(
                                 continue
                     except Exception:
                         pass
-                    if not _mv_is_leak(col, df[col], y_all):
+                    if not _mv_is_leak(col, df[col], y_all, target_col):
                         expanded_dims.append(col)
                         promoted_discrete_cols.add(col)
 
@@ -261,7 +262,7 @@ def run_multivariate_causal_analysis(
             continue
         if float(df[d].isna().mean()) > 0.55:
             continue
-        if _mv_is_leak(d, df[d], y_all):
+        if _mv_is_leak(d, df[d], y_all, target_col):
             continue
         # Block zero-quantity post-cancellation artifact (e.g. Qty==0 on cancelled Amazon orders)
         if _d_norm in ("qty", "quantity", "shipped_qty", "delivered_qty"):
@@ -339,7 +340,7 @@ def run_multivariate_causal_analysis(
                                 continue
                         except Exception:
                             pass
-                    if not _mv_is_leak(nc, df_samp[nc], pd.Series(y_samp, index=df_samp.index)):
+                    if not _mv_is_leak(nc, df_samp[nc], pd.Series(y_samp, index=df_samp.index), target_col):
                         try:
                             _sv = pd.to_numeric(df_samp[nc], errors="coerce")
                             _ok_m = _sv.notna().values

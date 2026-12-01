@@ -122,6 +122,7 @@ def build_and_persist_canonical_evidence_graph(
         candidate_nums=cand_nums,
         cost_col=cost_col,
         target_polarity=resolved_polarity,
+        target_col=target_col,
     )
 
     campaign_econ = detect_campaign_unit_economics(

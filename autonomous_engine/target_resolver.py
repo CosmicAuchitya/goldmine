@@ -217,6 +217,16 @@ def is_deterministic_target_leakage(
         ):
             return True
 
+    # Contemporaneous transaction-volume mirrors when target is retail/POS sales velocity (UNITS/QTY):
+    # VISITS, HHS (households buying that SKU in the same week), and SPEND (= UNITS * PRICE) are
+    # realizations of the exact same purchase volume, not pre-sale causal levers.
+    if t_low in ('units', 'units_sold', 'quantity', 'qty', 'sold_qty', 'order_qty', 'billed_qty', 'volume'):
+        if c_low in ('visits', 'hhs', 'households', 'buyers', 'shoppers', 'spend', 'total_spend', 'line_revenue', 'line_gross_value', 'gross_sales', 'net_sales'):
+            return True
+    if t_low in ('spend', 'total_spend', 'line_revenue', 'revenue', 'sales'):
+        if c_low in ('units', 'units_sold', 'quantity', 'qty', 'visits', 'hhs', 'households'):
+            return True
+
     if len(series) < 50:
         return False
 
@@ -627,9 +637,10 @@ def resolve_canonical_target_and_cost(
         is_bad_bp = any(b in c_low for b in [
             'link', 'url', 'poster', 'image', 'photo', 'overview', 'description', 'desc', 'summary',
             'path', 'href', 'title', 'longitude', 'latitude', 'pickup', 'dropoff', 'datetime', 'timestamp',
+            'sales_area', 'floor_area', 'store_size', 'parking_space', 'avg_weekly_baskets',
             'आईडी', 'क्रमांक'
-        ]) or c_low in ['lon', 'lat', 'sku', 'upc', 'ean', 'asin', 'isbn', 'imei', 'vin', 'tailnum'] or c_low.endswith(('_id', '_key', '_code', '_sku')) or any(
-            tok in c_low.split('_') for tok in ('sku', 'upc', 'ean', 'asin', 'isbn')
+        ]) or c_low in ['lon', 'lat', 'sku', 'upc', 'ean', 'asin', 'isbn', 'imei', 'vin', 'tailnum'] or c_low.endswith(('_id', '_key', '_code', '_sku', '_num', '_sqft', '_sqm')) or any(
+            tok in c_low.split('_') for tok in ('sku', 'upc', 'ean', 'asin', 'isbn', 'area', 'sqft', 'sqm', 'parking')
         ) or (
             any(t in c_low for t in ('year', 'month', 'weeknum', 'week_num', 'quarter', 'qtr', 'date_'))
             and not any(ok in c_low for ok in ('delay', 'tenure', 'age', 'maturity'))
@@ -760,21 +771,50 @@ def resolve_canonical_target_and_cost(
         if target_candidates:
             target_col = target_candidates[0]
 
-    # 1.3 Binary fallback (avoid input policy/calendar flag columns; prefer rightmost outcome column)
+    # 1.3 Binary fallback (avoid input policy/calendar/promotional lever flag columns; prefer rightmost outcome column)
+    _fallback_input_binary_cols: List[str] = []
     if not target_col:
-        _input_flag_tokens = ('policy', 'approved', 'eligible', 'has_', 'is_active', 'is_member', 'is_vip', 'verified', 'consent', 'opted', 'weekend', 'holiday', 'weekday')
+        _input_flag_tokens = (
+            'policy', 'approved', 'eligible', 'has_', 'is_active', 'is_member', 'is_vip',
+            'verified', 'consent', 'opted', 'weekend', 'holiday', 'weekday',
+            'feature', 'display', 'tpr', 'promo', 'promotion', 'on_sale', 'in_ad',
+            'circular', 'endcap', 'bogo', 'markdown', 'is_promo', 'is_featured',
+            'is_displayed', 'discount_flag', 'coupon_flag',
+        )
+        def _is_true_binary_outcome_col(col_c: str) -> bool:
+            if df[col_c].nunique() != 2:
+                return False
+            cl_c = col_c.lower().strip()
+            _non_outcome_dim_tokens = (
+                'price', 'cost', 'spend', 'amount', 'salary', 'income', 'fee', 'fare', 'rent',
+                'area', 'size', 'sqft', 'parking', 'baskets',
+                'category', 'sub_category', 'subcategory', 'department', 'brand', 'manufacturer',
+                'store', 'branch', 'warehouse', 'region', 'state', 'city', 'country',
+                'segment', 'seg_value', 'channel', 'product', 'item', 'description',
+            )
+            if any(k in cl_c for k in _non_outcome_dim_tokens):
+                return False
+            if pd.api.types.is_numeric_dtype(df[col_c]) and not pd.api.types.is_bool_dtype(df[col_c]):
+                u_num = set(pd.to_numeric(df[col_c], errors='coerce').dropna().unique())
+                if not u_num.issubset({0, 1, 0.0, 1.0}):
+                    return False
+            return True
+
         strictly_binary = [
             c for c in cols
             if not is_index_artifact(c)
             and not is_demographic_attribute(c)
-            and not re.sub(r'[.\-\s]+', '_', c.lower()).endswith(('_id', '_key', '_code', '_num'))
-            and df[c].nunique() == 2
+            and not is_temporal_column(df[c], c)
+            and not re.sub(r'[.\-\s]+', '_', c.lower()).endswith(('_id', '_key', '_code', '_num', '_date'))
+            and not any(t in re.sub(r'[.\-\s]+', '_', c.lower()).split('_') for t in ('date', 'week', 'month', 'year', 'quarter', 'timestamp', 'datetime'))
+            and _is_true_binary_outcome_col(c)
         ]
         non_policy_binary = [
             c for c in strictly_binary
             if not any(tok in re.sub(r'[.\-\s]+', '_', c.lower()) for tok in _input_flag_tokens)
         ]
-        cand_bin = non_policy_binary or strictly_binary
+        _fallback_input_binary_cols = strictly_binary
+        cand_bin = non_policy_binary
         yes_no_cols = [
             c for c in cand_bin
             if any(str(val).strip().lower() in ['yes', 'y', '1', 'true', 't', 'sim', 'si'] for val in df[c].dropna().unique())
@@ -853,6 +893,42 @@ def resolve_canonical_target_and_cost(
                     pnl_loss_target = neg_mask.astype(int)
                     pnl_loss_desc = f"{pc} < 0 (Money-Losing / Negative Profit Orders)"
                     break
+
+    # 1.6 Retail POS / Commercial Sales Velocity Slow-Mover Auto-Detector
+    # When no explicit churn/return/profit-loss outcome exists (only promotional input flags like FEATURE/DISPLAY/TPR_ONLY),
+    # choose transactional demand volume (UNITS / QTY) so the engine answers "what sold vs what didn't sell".
+    if not target_col:
+        _col_lows = {c.lower().strip() for c in cols}
+        _has_retail_context = any(
+            k in _col_lows or any(k in cl for cl in _col_lows)
+            for k in ('spend', 'price', 'base_price', 'revenue', 'upc', 'sku', 'category', 'store_id', 'store_num', 'store_name', 'manufacturer')
+        )
+        if _has_retail_context:
+            _vol_priority = ('units', 'units_sold', 'sold_qty', 'quantity', 'qty', 'order_qty', 'billed_qty', 'volume')
+            for vk in _vol_priority:
+                cand_v = next(
+                    (
+                        c for c in cols
+                        if c.lower().strip() == vk
+                        and pd.api.types.is_numeric_dtype(df[c])
+                        and df[c].nunique(dropna=True) >= 5
+                        and not is_index_artifact(c)
+                        and not is_synthetic_column(c, blueprint)
+                    ),
+                    None,
+                )
+                if cand_v is not None:
+                    target_col = cand_v
+                    break
+
+    # 1.7 Binary input-flag fallback ONLY if neither outcomes, returns, P&L loss, nor retail velocity exist
+    if not target_col and _fallback_input_binary_cols:
+        yes_no_fb = [
+            c for c in _fallback_input_binary_cols
+            if any(str(val).strip().lower() in ['yes', 'y', '1', 'true', 't', 'sim', 'si'] for val in df[c].dropna().unique())
+            and not is_demographic_attribute(c)
+        ]
+        target_col = yes_no_fb[-1] if yes_no_fb else _fallback_input_binary_cols[-1]
 
     # Fallback to last column if still none
     if not target_col:
@@ -1057,7 +1133,7 @@ def resolve_canonical_target_and_cost(
                 thresh = float(s_clean.quantile(0.25))
             binary_target = (s_clean <= thresh).astype(int)
             target_desc = f"{target_col} <= {thresh:.1f} mpg (Low Fuel Efficiency)"
-        elif any(k in target_col.lower() for k in ['house_value', 'property_value', 'asset_value', 'stream', 'streams', 'sales', 'revenue', 'view', 'views', 'profit', 'yield', 'conversion']):
+        elif any(k in target_col.lower() for k in ['house_value', 'property_value', 'asset_value', 'stream', 'streams', 'sales', 'revenue', 'view', 'views', 'profit', 'yield', 'conversion', 'units', 'units_sold', 'quantity', 'qty', 'sold_qty', 'spend']):
             # If profit/yield column contains real money-losing orders (< 0), classify Profit < 0 directly
             if any(k in target_col.lower() for k in ['profit', 'margin', 'ebitda', 'net_income']) and 0.01 <= float((s_clean < 0).mean()) <= 0.48 and int((s_clean < 0).sum()) >= 5:
                 binary_target = (s_clean < 0).astype(int)
@@ -1066,7 +1142,12 @@ def resolve_canonical_target_and_cost(
                 # For valuation/volume/yield metrics: bottom quartile is adverse underperformance / distressed valuation
                 thresh = float(s_clean.quantile(0.25)) if s_clean.quantile(0.25) > 0 else float(s_clean.median())
                 binary_target = (s_clean <= thresh).astype(int)
-                target_desc = f"{target_col} <= ${thresh:,.0f} (Distressed Asset Valuation)" if 'value' in target_col.lower() else f"{target_col} <= {thresh:.2f}"
+                if 'value' in target_col.lower():
+                    target_desc = f"{target_col} <= ${thresh:,.0f} (Distressed Asset Valuation)"
+                elif target_col.lower().strip() in ('units', 'units_sold', 'sold_qty', 'quantity', 'qty', 'order_qty', 'billed_qty'):
+                    target_desc = f"{target_col} <= {thresh:.0f} (Slow-Moving / Low Sales Velocity)"
+                else:
+                    target_desc = f"{target_col} <= {thresh:.2f}"
         else:
             # Default continuous target: if name denotes adverse, upper median is bad; else lower quartile is bad
             if col_denotes_adverse:
@@ -1083,7 +1164,7 @@ def resolve_canonical_target_and_cost(
     # -------------------------------------------------------------
     # Strict financial keywords representing physical currency ledgers
     cost_keywords = [
-        'loan_amount', 'loanamount', 'gross_approval', 'grossapproval', 'guaranteed_approval', 'guaranteedapproval', 'loan_approval', 'disbursed_amount', 'funded_amount', 'sanctioned_amount', 'loan', 'credit_amount', 'installment', 'instalment', 'emi', 'monthly_payment', 'amount', 'credit', 'price', 'cost', 'revenue', 'mrr', 'sales', 'balance',
+        'loan_amount', 'loanamount', 'gross_approval', 'grossapproval', 'guaranteed_approval', 'guaranteedapproval', 'loan_approval', 'disbursed_amount', 'funded_amount', 'sanctioned_amount', 'loan', 'credit_amount', 'installment', 'instalment', 'emi', 'monthly_payment', 'amount', 'credit', 'price', 'cost', 'revenue', 'mrr', 'sales', 'spend', 'total_spend', 'net_spend', 'gross_spend', 'balance',
         'loss', 'claim', 'charge', 'charges', 'billing_amount', 'billing', 'salary', 'income', 'expense', 'payment', 'fee',
         'valormensal', 'totalgasto', 'valor', 'gasto', 'fatura', 'adr', 'daily_rate', 'fare', 'house_value', 'property_value', 'asset_value',
         'total_bill', 'total_amount', 'total_sales', 'total_price', 'total_cost', 'total_revenue', 'gross income', 'gross_income',
@@ -1096,7 +1177,8 @@ def resolve_canonical_target_and_cost(
     excluded_cost_terms = [
         'penalty', 'friction', 'weighted', 'index', 'idx', 'euribor', 'score', 'ratio', 'scaled',
         'rate', 'pct', 'percent', 'rank', 'density', 'satisfaction', 'rating', 'level',
-        'hours', 'work_life', 'worklife', 'working', 'distance', 'age', 'duration', 'pdays', 'previous', 'campaign', 'day_of_week'
+        'hours', 'work_life', 'worklife', 'working', 'distance', 'age', 'duration', 'pdays', 'previous', 'campaign', 'day_of_week',
+        'area', 'sqft', 'sqm', 'space', 'parking', 'baskets', 'visits', 'hhs', 'households', 'size', 'qty', 'quantity', 'units'
     ]
     time_units = ['year', 'years', 'month', 'months', 'day', 'days', 'date']
 
@@ -1108,7 +1190,7 @@ def resolve_canonical_target_and_cost(
         c_low = c.lower().strip()
         c_words = re.sub(r'[^a-z0-9]+', ' ', re.sub(r'([a-z])([A-Z])', r'\1 \2', c).lower()).strip()
         # Use word-boundary matching for short/ambiguous tokens like 'age' (so 'Average Cost' / 'Package' isn't wrongly blocked)
-        _word_boundary_excl = {'age', 'rate', 'rank', 'idx', 'level', 'hours', 'range', 'tier', 'bracket', 'band', 'bucket'}
+        _word_boundary_excl = {'age', 'rate', 'rank', 'idx', 'level', 'hours', 'range', 'tier', 'bracket', 'band', 'bucket', 'area', 'size', 'space', 'qty', 'units'}
         _substr_excl = [x for x in excluded_cost_terms if x not in _word_boundary_excl]
         if c_low not in ['adr', 'daily_rate', 'hourly_rate', 'fare']:
             if any(x in c_low for x in _substr_excl):
@@ -1123,14 +1205,14 @@ def resolve_canonical_target_and_cost(
         is_exact_total = c_low in ('total', 'total_num', 'total_clean', 'total_val')
         # Exclude pure ID/key/code suffix unless column explicitly contains money words
         money_words = [
-            'amount', 'price', 'cost', 'revenue', 'mrr', 'sales', 'net_sale', 'gross_sale', 'total_sale',
+            'amount', 'price', 'cost', 'revenue', 'mrr', 'sales', 'spend', 'total_spend', 'net_spend', 'gross_spend', 'net_sale', 'gross_sale', 'total_sale',
             'sale_amount', 'sale_value', 'net_bill', 'bill_amount', 'bill_value', 'invoice_total', 'order_total', 'mrp', 'billing', 'charge', 'salary', 'income', 'expense', 'fee', 'payment',
             'credit', 'balance', 'claim', 'valormensal', 'totalgasto', 'valor', 'gasto', 'fatura', 'adr', 'fare',
             'importe', 'monto', 'montant', 'betrag', 'umsatz', 'preis', 'kosten', 'precio', 'prix', 'prezzo', '金額', '売上', '金额', 'المبلغ',
             'house_value', 'property_value', 'asset_value', 'total_bill', 'gross income', 'gross_income',
             'order_value', 'contract_value', 'deal_value', 'invoice_value', 'order_bill', 'premium', 'retainer', 'rent', 'freight', 'tariff', 'principal'
         ]
-        if any(c_low.endswith(('_' + sfx, sfx)) for sfx in ['id', 'key', 'code', 'number']) and not (any(m in c_low for m in money_words) or has_anchored_arr or has_currency_suffix or is_exact_total):
+        if any(c_low.endswith(('_' + sfx, sfx)) for sfx in ['id', 'key', 'code', 'number', 'num']) and not (is_exact_total):
             continue
         # Exclude pure date/time/tenure columns that end with time units unless they contain explicit money words
         if any(c_low == t or c_low.endswith(t) for t in time_units) and not (any(m in c_low for m in money_words) or has_anchored_arr or has_currency_suffix):
@@ -1168,6 +1250,16 @@ def resolve_canonical_target_and_cost(
                             continue
                     except Exception:
                         pass
+                # Unified Semantic Money Gate (100% aligned with Anti-Hallucination Guard Check 15)
+                try:
+                    try:
+                        from .column_semantic_profiler import is_valid_monetary_column as _is_valid_mon
+                    except ImportError:
+                        from column_semantic_profiler import is_valid_monetary_column as _is_valid_mon
+                    if not _is_valid_mon(str(c), df[c]):
+                        continue
+                except Exception:
+                    pass
                 candidate_cost_cols.append(c)
 
     if blueprint and str(blueprint.get("cost_override", "")).upper() in ("__NONE__", "NONE"):
@@ -1193,7 +1285,7 @@ def resolve_canonical_target_and_cost(
         priority_cost = [
             'loan_amount', 'loanamount', 'gross_approval', 'grossapproval', 'loan_approval', 'disbursed_amount', 'funded_amount', 'sanctioned_amount', 'guaranteed_approval', 'guaranteedapproval', 'loan', 'credit_amount', 'installment', 'instalment', 'emi', 'house_value', 'median_house_value', 'property_value',
             'invoiced_amount', 'net_billed', 'net_bill', 'net_revenue', 'net_sales', 'net_sale', 'line_gross_value', 'line_revenue', 'selling_price', 'net_amount', 'bill_amount', 'bill_value',
-            'revenue', 'mrr', 'arr', 'sales', 'gross_sale', 'total_sale', 'sale_amount', 'sale_value', 'total_bill', 'order_bill', 'order_total', 'invoice_total', 'line_value', 'line_total', 'total_amount', 'total_sales', 'exact_total',
+            'revenue', 'mrr', 'arr', 'total_spend', 'net_spend', 'gross_spend', 'spend', 'sales', 'gross_sale', 'total_sale', 'sale_amount', 'sale_value', 'total_bill', 'order_bill', 'order_total', 'invoice_total', 'line_value', 'line_total', 'total_amount', 'total_sales', 'exact_total',
             'order_value', 'contract_value', 'deal_value', 'invoice_value', 'invoice_amount', 'premium', 'retainer', 'monthly_rent', 'rent',
             'gross income', 'gross_income', 'billing_amount', 'gross_billing', 'billing',
             'valormensal', 'totalgasto', 'salary', 'income',

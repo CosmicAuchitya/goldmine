@@ -328,7 +328,7 @@ def classify_entity_grain_and_channels(
         forbidden = ["post_arrival_leakage_targeting"]
         guard_en = "Use upstream schedule/dispatch buffers and hub routing — never post-arrival delay flags."
         guard_hi = "डिस्पैच और शेड्यूल बफ़र सुधारें — यात्रा पूरी होने के बाद वाले कॉलम से भविष्यवाणी न करें।"
-    elif any(k in joined for k in ("rto", "is_rto", "courier", "cod", "awb", "reverse_shipping")):
+    elif bool(re.search(r"\b(?:rto|is_rto|courier|cod|awb|reverse_shipping)\b", joined)):
         grain = "D2C_SHIPMENT_ORDER"
         playbook_id = "d2c_marketplace"
         entity_en, entity_hi = "orders", "ई-कॉमर्स ऑर्डर"
@@ -336,6 +336,14 @@ def classify_entity_grain_and_channels(
         forbidden = ["blanket_nationwide_cod_shutdown"]
         guard_en = "Use surgical COD verification + UPI nudges on high-RTO cohorts rather than blanket COD shutdowns."
         guard_hi = "पूरे देश में COD बंद करने के बजाय सिर्फ़ हाई-RTO पिनकोड/कूरियर पर वेरिफिकेशन व प्रीपेड छूट लगाएँ।"
+    elif any(k in joined for k in ("upc", "tpr_only", "base_price", "avg_weekly_baskets", "sales_area_size", "store_num", "store_id")):
+        grain = "RETAIL_SKU_STORE_WEEK"
+        playbook_id = "retail_pos_inventory"
+        entity_en, entity_hi = "SKU-store weeks", "SKU-स्टोर बिक्री रिकॉर्ड्स"
+        allowed = ["feature_display_promo_pairing", "slow_mover_sku_rationalization", "tpr_margin_guardrail", "store_tier_planogram_localization"]
+        forbidden = ["unfeatured_silent_price_cut_tpr", "d2c_whatsapp_otp_checkout"]
+        guard_en = "Pair price promotions with circular feature + end-cap display instead of margin-eroding silent TPR cuts; localize planograms by store tier."
+        guard_hi = "चुपचाप कीमत घटाने (TPR) के बजाय ऑफर को फीचर व एंड-कैप डिस्प्ले के साथ चलाएँ और स्टोर टियर के हिसाब से शेल्फ प्लानोग्राम सुधारें।"
     elif any(k in joined for k in ("sub_category", "subcategory", "profit", "discount", "quantity", "invoiceno", "unit_price")):
         grain = "TRANSACTION_ORDER_LINE"
         playbook_id = "retail_pos_inventory"

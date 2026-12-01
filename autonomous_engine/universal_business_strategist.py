@@ -311,6 +311,9 @@ def classify_operational_physics(
         scores["RETENTION_AND_ENGAGEMENT_CLIFF"] += 7.5
     elif any(k in t_low for k in ("profit", "margin", "loss", "net_income", "ebitda")):
         scores["UNIT_ECONOMICS_AND_MARGIN_BLEED"] += 7.5
+    elif t_low in ("units", "units_sold", "sold_qty", "quantity", "qty", "spend", "total_spend", "sales", "revenue"):
+        scores["UNIT_ECONOMICS_AND_MARGIN_BLEED"] += 6.5
+        scores["CAPACITY_AND_ALLOCATION_IMBALANCE"] += 3.5
     elif any(k in t_low for k in ("delay", "late", "on_time", "reached", "sla", "turnaround")):
         scores["QUEUING_AND_CASCADE_BOTTLENECK"] += 6.5
     elif any(k in t_low for k in ("failure", "defect", "fault", "machine", "stroke", "heart", "diabetes", "disease", "death", "mortality", "readmit", "cut")):
@@ -341,19 +344,22 @@ def classify_operational_physics(
     if int(ent.get("serial_offender_count", 0) or 0) >= 5:
         scores["ADVERSE_SELECTION_AND_RISK_CONCENTRATION"] += 2.0
 
-    # 3. Unit Economics & Margin Bleed (negative margin orders, toxic coupons, discount cliffs)
+    # 3. Unit Economics & Margin Bleed (negative margin orders, toxic coupons, discount cliffs, retail POS velocity/promos)
+    if dom_key == "retail_pos":
+        scores["UNIT_ECONOMICS_AND_MARGIN_BLEED"] += 5.0
+        scores["CAPACITY_AND_ALLOCATION_IMBALANCE"] += 3.0
     if pnl.get("has_margin_ledger") and int(pnl.get("negative_margin_order_count", 0) or 0) > 0:
         scores["UNIT_ECONOMICS_AND_MARGIN_BLEED"] += 4.0
     if pnl.get("has_coupon_audit") and (pnl.get("toxic_coupons") or []):
         scores["UNIT_ECONOMICS_AND_MARGIN_BLEED"] += 3.0
-    if any(k in prim_d for k in ("discount", "coupon", "promo", "markdown")):
+    if any(k in prim_d for k in ("discount", "coupon", "promo", "markdown", "tpr", "feature", "display", "category", "manufacturer", "sub_category")):
         scores["UNIT_ECONOMICS_AND_MARGIN_BLEED"] += 4.0
 
     # 4. Process & Quality Tolerance Cliff (significant continuous physical cliffs, manufacturing/healthcare)
     if dom_key in ("manufacturing_industrial", "healthcare"):
         scores["PROCESS_AND_QUALITY_TOLERANCE_CLIFF"] += 4.5
     sig_cliffs = [c for c in (cliffs or []) if c.get("is_significant") and float(c.get("max_delta", 0.0)) >= 0.08]
-    if sig_cliffs:
+    if sig_cliffs and dom_key not in ("retail_pos", "d2c_ecommerce", "fintech_banking", "saas_telecom", "hospitality_travel", "insurance"):
         scores["PROCESS_AND_QUALITY_TOLERANCE_CLIFF"] += 2.0
 
     # 5. Retention & Engagement Cliff (SaaS, telecom, HR, hospitality cancel)

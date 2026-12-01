@@ -47,7 +47,7 @@ except ImportError:
 
 
 _REVENUE_PAT = re.compile(
-    r"(?:^|_|\s)(?:line_revenue|sales|revenue|turnover|total_amount|net_amount|bill_amount|invoice_amount|"
+    r"(?:^|_|\s)(?:line_revenue|sales|revenue|spend|total_spend|net_spend|gross_spend|turnover|total_amount|net_amount|bill_amount|invoice_amount|"
     r"order_value|order_amount|grand_total|line_total|total_sales|total_price|net_sales|amount|"
     r"gross_sales|selling_total|sale_value|bikri|कुल_बिक्री|रकम|राशि)(?:$|_|\s)",
     re.IGNORECASE,
@@ -262,7 +262,13 @@ def detect_commercial_schema(
             continue
         if not roles["stock_col"] and _STOCK_PAT.search(c_low) and _is_num_usable(c):
             roles["stock_col"] = c
-        elif not roles["qty_col"] and _QTY_PAT.search(c_low) and not _STOCK_PAT.search(c_low) and _is_num_usable(c):
+        elif (
+            not roles["qty_col"]
+            and _QTY_PAT.search(c_low)
+            and not _STOCK_PAT.search(c_low)
+            and not any(tok in c_low.split("_") for tok in ("parking", "space", "area", "sqft", "sqm", "floor", "room", "rooms", "seat", "seats", "bed", "beds", "staff", "employee", "employees"))
+            and _is_num_usable(c)
+        ):
             roles["qty_col"] = c
         elif not roles["profit_col"] and _PROFIT_PAT.search(c_low) and _is_num_usable(c):
             roles["profit_col"] = c
@@ -273,23 +279,38 @@ def detect_commercial_schema(
         elif not roles["due_col"] and _DUE_PAT.search(c_low) and _is_num_usable(c):
             roles["due_col"] = c
 
-    # Revenue vs Unit Price (prefer explicit line-total revenue over unit price)
+    # Revenue vs Unit Price (prefer explicit line-total revenue over unit price; enforce unified semantic money gate)
+    def _is_semantic_money_col(col: str) -> bool:
+        cl = _norm_col(col)
+        if cl.endswith(("_id", "_code", "_num", "_no", "_phone", "_mobile", "_pin", "_zip", "_sqft", "_sqm")):
+            return False
+        if any(tok in cl.split("_") for tok in ("area", "size", "sqft", "sqm", "space", "parking", "baskets", "visits", "hhs", "households")):
+            return False
+        try:
+            try:
+                from .column_semantic_profiler import is_valid_monetary_column as _g_is_mon
+            except ImportError:
+                from column_semantic_profiler import is_valid_monetary_column as _g_is_mon
+            return bool(_g_is_mon(str(col), df[col]))
+        except Exception:
+            return True
+
     rev_candidates = [
         c for c in usable_cols
         if c not in set(roles.values()) and _norm_col(c) != "line_gross_value"
-        and _REVENUE_PAT.search(_norm_col(c)) and _is_num_usable(c)
+        and _REVENUE_PAT.search(_norm_col(c)) and _is_num_usable(c) and _is_semantic_money_col(c)
         and not _COST_PAT.search(_norm_col(c)) and not _DISCOUNT_PAT.search(_norm_col(c)) and not _DUE_PAT.search(_norm_col(c))
     ]
     up_candidates = [
         c for c in usable_cols
-        if c not in set(roles.values()) and _UNIT_PRICE_PAT.search(_norm_col(c)) and _is_num_usable(c)
+        if c not in set(roles.values()) and _UNIT_PRICE_PAT.search(_norm_col(c)) and _is_num_usable(c) and _is_semantic_money_col(c)
         and not _COST_PAT.search(_norm_col(c))
     ]
     if rev_candidates:
-        # Prefer explicit line_revenue / sales / revenue / total over generic amount
+        # Prefer explicit line_revenue / spend / sales / revenue / total over generic amount
         rev_candidates.sort(
             key=lambda x: (
-                0 if _norm_col(x) == "line_revenue" else (1 if re.search(r"sales|revenue|total|net|bill|invoice|bikri", _norm_col(x), re.I) else 2),
+                0 if _norm_col(x) == "line_revenue" else (1 if re.search(r"spend|sales|revenue|total|net|bill|invoice|bikri", _norm_col(x), re.I) else 2),
                 -float(_safe_numeric(df[x]).abs().median() or 0.0),
             )
         )

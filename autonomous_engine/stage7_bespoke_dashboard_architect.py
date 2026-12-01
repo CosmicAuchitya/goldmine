@@ -1053,19 +1053,19 @@ def build_client_micro_cube(
     p_col = prim_dim if (prim_dim and prim_dim in df_fact.columns) else None
     s_col = sec_dim if (sec_dim and sec_dim in df_fact.columns and 2 <= df_fact[sec_dim].nunique() <= 15) else None
 
-    # Handle Primary Dimension values
+    # Handle Primary Dimension values (vectorized for 500K+ row performance)
     if p_col:
         p_counts = df_fact[p_col].value_counts(dropna=False)
         top_p = set(p_counts.head(14).index)
-        prim_series = df_fact[p_col].apply(lambda v: str(v) if v in top_p else "Other")
+        prim_series = df_fact[p_col].where(df_fact[p_col].isin(top_p), "Other").astype(str)
     else:
         prim_series = pd.Series(["Global Population"] * total_records, index=df_fact.index)
 
-    # Handle Secondary Dimension values
+    # Handle Secondary Dimension values (vectorized for 500K+ row performance)
     if s_col:
         s_counts = df_fact[s_col].value_counts(dropna=False)
         top_s = set(s_counts.head(10).index)
-        sec_series = df_fact[s_col].apply(lambda v: str(v) if v in top_s else "Other")
+        sec_series = df_fact[s_col].where(df_fact[s_col].isin(top_s), "Other").astype(str)
     else:
         sec_series = pd.Series(["All"] * total_records, index=df_fact.index)
 

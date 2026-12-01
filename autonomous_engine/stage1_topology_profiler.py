@@ -70,7 +70,7 @@ def unpack_multisheet_excel_workbooks(folder: Path) -> set:
     """
     unpacked_containers = set()
     skip_sheet_words = (
-        'readme', 'cover', 'instruction', 'dictionary', 'metadata', 'notes',
+        'readme', 'cover', 'instruction', 'dictionary', 'glossary', 'definitions', 'legend', 'about', 'metadata', 'notes',
         'summary_only', 'exec_summary', 'executive_summary', 'pivot', 'dashboard', 'overview', 'kpi', 'totals', 'rollup', 'chart'
     )
     doc_file_words = ('dictionary', 'datadictionary', 'codebook', 'metadata', 'data_description', 'field_description', 'readme')
@@ -78,6 +78,9 @@ def unpack_multisheet_excel_workbooks(folder: Path) -> set:
         if f.suffix.lower() not in ('.xlsx', '.xls') or f.name.startswith('~'):
             continue
         if any(dw in f.stem.lower() for dw in doc_file_words):
+            unpacked_containers.add(f.resolve())
+            continue
+        if any(folder.glob(f"{f.stem}__*.csv")):
             unpacked_containers.add(f.resolve())
             continue
         try:
@@ -89,7 +92,7 @@ def unpack_multisheet_excel_workbooks(folder: Path) -> set:
                 if any(w in sname.lower() for w in skip_sheet_words):
                     continue
                 h_idx = detect_optimal_header_row(f, sheet_name=sname)
-                df_tab = pd.read_excel(f, sheet_name=sname, header=h_idx)
+                df_tab = xl.parse(sname, header=h_idx)
                 df_tab.columns = [str(c).strip() for c in df_tab.columns]
                 df_tab = strip_accounting_summary_rows(df_tab)
                 # Drop completely empty rows/columns

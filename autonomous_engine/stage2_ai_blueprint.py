@@ -133,13 +133,14 @@ def build_deterministic_blueprint_from_topology(topology: dict) -> dict:
     sorted_tables = sorted(tables.items(), key=_fact_candidate_score, reverse=True)
     fact_name, fact_meta = sorted_tables[0]
     
-    # 2. Identify Primary Key in Fact
+    # 2. Identify Primary Key in Fact (honor Stage 1's 'fact_surrogate_id' — never overwrite with non-unique FK like STORE_ID!)
     cols = fact_meta.get("columns", [])
+    strict_pks = set(fact_meta.get("strictly_unique_primary_keys") or [])
     pk = fact_meta.get("recommended_primary_key", "fact_surrogate_id")
-    if pk not in cols or any(b in pk.lower() for b in ['link', 'url', 'poster', 'overview', 'description']):
+    if pk != "fact_surrogate_id" and (pk not in cols or any(b in pk.lower() for b in ['link', 'url', 'poster', 'overview', 'description'])):
         pk = "fact_surrogate_id"
         for c in cols:
-            if c.lower().endswith(('_id', '_key', '_uuid')) or c.lower() in ['id', 'ident', 'uuid', 'key']:
+            if c in strict_pks and (c.lower().endswith(('_id', '_key', '_uuid')) or c.lower() in ['id', 'ident', 'uuid', 'key']):
                 pk = c
                 break
             
@@ -149,14 +150,16 @@ def build_deterministic_blueprint_from_topology(topology: dict) -> dict:
         'text', 'comment', 'review', 'path', 'href', 'pickup', 'dropoff', 'datetime', 'timestamp',
         'date', 'time', 'longitude', 'latitude', 'lat', 'lon', 'coord', 'tz', 'timezone', 'tzone', 'dst',
         'sched_arr_time', 'sched_dep_time', 'arr_time', 'dep_time', 'carrier', 'tailnum', 'origin', 'dest',
-        'patient_age', 'customer_age', 'client_age', 'age_yrs', 'age_years', 'age_group', 'gender', 'sex', 'dob'
+        'patient_age', 'customer_age', 'client_age', 'age_yrs', 'age_years', 'age_group', 'gender', 'sex', 'dob',
+        'sales_area', 'floor_area', 'store_size', 'parking_space', 'avg_weekly_baskets'
     ]
     has_spatial = 'x' in [c.lower() for c in cols] and 'y' in [c.lower() for c in cols]
     clean_cols = [
         c for c in cols
         if not any(b in c.lower() for b in BAD_TARGET_KEYWORDS)
-        and c.lower() not in ('age', 'sex', 'gender', 'dob')
-        and not c.lower().endswith(('_id', '_key', '_uuid', '_code'))
+        and c.lower() not in ('age', 'sex', 'gender', 'dob', 'visits', 'hhs', 'households')
+        and not c.lower().endswith(('_id', '_key', '_uuid', '_code', '_num', '_sqft', '_sqm'))
+        and not any(tok in re.sub(r'[.\-\s]+', '_', c.lower()).split('_') for tok in ('area', 'sqft', 'sqm', 'parking', 'baskets'))
         and not bool(re.search(r'(?:^|_)(?:previous|prior|past|no_of|num_of|number_of|count_of)_', re.sub(r'[.\-\s]+', '_', c.lower())))
     ]
     if has_spatial:
@@ -233,9 +236,9 @@ def build_deterministic_blueprint_from_topology(topology: dict) -> dict:
         if has_inv and qty_c and 'profit' not in [c.lower() for c in cols]:
             target = qty_c
 
-    # Priority 3: P&L Margin/Profitability metrics BEFORE pure revenue/sales volume
+    # Priority 3: P&L Margin/Profitability metrics BEFORE retail velocity / revenue volume
     if not target:
-        fin_kws = ['profit', 'net_margin', 'operating_margin', 'ebitda', 'net_income', 'yield', 'conversion', 'revenue', 'sales', 'gross', 'amount']
+        fin_kws = ['profit', 'net_margin', 'operating_margin', 'ebitda', 'net_income', 'yield', 'conversion', 'units', 'units_sold', 'revenue', 'sales', 'spend', 'gross', 'amount']
         for kw in fin_kws:
             for c in clean_cols:
                 if _bp_col_match(c, kw):
