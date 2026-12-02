@@ -21,7 +21,7 @@ import time
 import shutil
 import argparse
 from pathlib import Path
-from typing import Optional
+from typing import Any, Dict, Optional
 
 if sys.platform == "win32" and hasattr(sys.stdout, "reconfigure"):
     sys.stdout.reconfigure(encoding='utf-8')
