@@ -1,12 +1,21 @@
-# DataX-Ray V5.5: Autonomous Enterprise Decision & Forensic Intelligence Engine
+# DataX-Ray: AI-Powered Business Intelligence & Decision Support Platform
 
-> **100% Certified Physical Truth • Zero Cartesian Drift • Zero External CDNs (Air-Gapped) • Bilingual English & Roman Hinglish**
+> **DuckDB-Audited Physical Grounding • Zero Cartesian Drift • Zero External CDNs (Air-Gapped) • Bilingual English & Roman Hinglish**
 
-**DataX-Ray** is a production-grade, self-healing autonomous data engineering and business decision platform. It ingests raw business files (CSV, Excel, Parquet, ZIP, Google Sheets, or ERP/SaaS connectors like Shopify, Tally Prime, Razorpay, and Stripe), compiles clean Star-Schema Parquet fact tables, verifies 12 mathematical and statistical truth gates via DuckDB, and delivers executive pulse briefings, ranked priority worklists, ROI ledgers, period-over-period comparisons, and bespoke interactive dashboards.
+**DataX-Ray** is an AI-powered Business Intelligence and Decision Support Platform. It ingests raw business files (CSV, Excel, Parquet, ZIP, Google Sheets, or ERP/SaaS connectors like Shopify, Tally Prime, Razorpay, and Stripe), compiles clean Star-Schema Parquet fact tables, runs deterministic DuckDB verification gates, and delivers executive pulse briefings, ranked priority worklists, period-over-period comparisons, and bespoke interactive dashboards.
 
 ---
 
 ## 🚀 Quick Launch Guide
+
+### 0. Reproducible Dependency Setup (Matches CI & Docker)
+```bash
+# Install the exact hash-verified transitive dependency set (Python 3.12+)
+pip install --require-hashes -r requirements.lock
+
+# Regenerate requirements.lock after updating requirements.txt:
+# uv pip compile requirements.txt --universal --generate-hashes --python-version 3.12 -o requirements.lock
+```
 
 ### 1. SaaS Web Application (FastAPI + Zero-CDN Executive Console)
 ```bash

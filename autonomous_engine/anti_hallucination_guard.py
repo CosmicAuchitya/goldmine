@@ -62,18 +62,39 @@ except ImportError:
         def resolve_canonical_target_and_cost(df, blueprint=None):
             return {}
 
-def run_anti_hallucination_audit(output_dir: str, blueprint_path: str = None) -> Dict[str, Any]:
+def run_anti_hallucination_audit(
+    output_dir: str,
+    blueprint_path: str = None,
+    *,
+    require_complete_evidence: bool = False,
+    expected_run_id: Optional[str] = None,
+    expected_dataset_name: Optional[str] = None,
+) -> Dict[str, Any]:
     out_path = Path(output_dir).resolve()
     parquet_files = list(out_path.glob("*.parquet"))
     
     if not parquet_files:
-        return {"status": "FAILED", "reason": "No fact Parquet table found to audit"}
+        return {
+            "status": "FAILED",
+            "grounding_confidence": "FAILED - CRITICAL INVARIANT VIOLATION",
+            "reason": "No fact Parquet table found to audit",
+            "physics_invariant_violations": ["Check 9.0 Missing Mandatory Evidence Artifact: No fact Parquet table found!"],
+        }
 
     ready_facts = [f for f in parquet_files if f.name == "bi_ready_fact.parquet"]
     fact_parquet = ready_facts[0] if ready_facts else parquet_files[0]
     con = duckdb.connect()
     try:
-        return _run_anti_hallucination_audit_body(con, out_path, fact_parquet, output_dir, blueprint_path)
+        return _run_anti_hallucination_audit_body(
+            con,
+            out_path,
+            fact_parquet,
+            output_dir,
+            blueprint_path,
+            require_complete_evidence=require_complete_evidence,
+            expected_run_id=expected_run_id,
+            expected_dataset_name=expected_dataset_name,
+        )
     finally:
         try:
             con.close()
@@ -87,6 +108,10 @@ def _run_anti_hallucination_audit_body(
     fact_parquet: Path,
     output_dir: str,
     blueprint_path: str = None,
+    *,
+    require_complete_evidence: bool = False,
+    expected_run_id: Optional[str] = None,
+    expected_dataset_name: Optional[str] = None,
 ) -> Dict[str, Any]:
     con.execute(f"CREATE VIEW fact AS SELECT * FROM read_parquet('{fact_parquet.as_posix().replace("'", "''")}')")
 
@@ -99,7 +124,8 @@ def _run_anti_hallucination_audit_body(
     dossier_text = dossier_file.read_text(encoding="utf-8") if dossier_file.exists() else ""
 
     # 3. Inspect Blueprint
-    bp_data = {}
+    early_violations: List[str] = []
+    bp_data: Dict[str, Any] = {}
     local_bp = out_path / "execution_blueprint.json"
     if local_bp.exists() and (not blueprint_path or blueprint_path == "autonomous_engine/execution_blueprint.json"):
         blueprint_path = str(local_bp)
@@ -109,8 +135,15 @@ def _run_anti_hallucination_audit_body(
             blueprint_path = str(default_bp)
 
     if blueprint_path and Path(blueprint_path).exists():
-        with open(blueprint_path, "r", encoding="utf-8") as f:
-            bp_data = json.load(f)
+        try:
+            with open(blueprint_path, "r", encoding="utf-8") as f:
+                loaded_bp = json.load(f)
+            if isinstance(loaded_bp, dict):
+                bp_data = loaded_bp
+            else:
+                early_violations.append("Check 1 Malformed Execution Blueprint JSON: root object must be a JSON dictionary!")
+        except Exception as bp_err:
+            early_violations.append(f"Check 1 Malformed Execution Blueprint JSON: {bp_err}")
 
     # AUDIT CHECK 1: Schema Grounding (Zero Column Hallucination)
     target_col = bp_data.get("target_metric", "")
@@ -176,7 +209,7 @@ def _run_anti_hallucination_audit_body(
         target_stats = {str(v[0]): v[1] for v in val_counts}
 
     # AUDIT CHECK 3: Invariant Physics & Primary Key Integrity
-    physics_violations = []
+    physics_violations = list(early_violations)
     # Assert primary key strictly has 0 nulls and 0 duplicates
     if primary_id and any(c.lower() == primary_id.lower() for c in fact_cols):
         pk_col = [c for c in fact_cols if c.lower() == primary_id.lower()][0]
@@ -485,11 +518,27 @@ def _run_anti_hallucination_audit_body(
             )
 
     # AUDIT CHECK 9: Enterprise Semantic Manifest, Live SQL Execution & Governance Checklist Gate
+    if require_complete_evidence:
+        for req_artifact in (
+            "semantic_metrics_manifest.json",
+            "canonical_evidence_graph.json",
+            "mastermind_cognitive_graph.json",
+            "profit_loss_human_mind.json",
+        ):
+            if not (out_path / req_artifact).exists():
+                physics_violations.append(
+                    f"Check 9.0 Missing Mandatory Evidence Artifact: '{req_artifact}' not found in output directory!"
+                )
+
     manifest_file = out_path / "semantic_metrics_manifest.json"
+    m_data_loaded: Dict[str, Any] = {}
     if manifest_file.exists():
         try:
             with open(manifest_file, "r", encoding="utf-8") as mf:
                 m_data = json.load(mf)
+            if not isinstance(m_data, dict):
+                raise ValueError("Manifest root must be a JSON object")
+            m_data_loaded = m_data
             gov = m_data.get("governance", {})
             if gov.get("audited_fact_records") != total_records:
                 physics_violations.append(
@@ -532,8 +581,100 @@ def _run_anti_hallucination_audit_body(
                     physics_violations.append(
                         f"Manifest SQL Formula Execution Error ({m_id}): SQL '{sql_expr}' failed in DuckDB: {sql_err}"
                     )
+
+            # 9.2b Direct Financial Exposure Cross-Verification against Physical DuckDB Fact Table
+            f_exp = m_data.get("financial_exposure") or {}
+            m_cost_col = str(f_exp.get("monetary_column") or f_exp.get("cost_column") or "").strip()
+            if m_cost_col and m_cost_col in fact_cols:
+                q_mc = quote_sql_ident(m_cost_col)
+                if f_exp.get("total_portfolio_volume") is not None:
+                    rep_vol = float(f_exp.get("total_portfolio_volume") or 0.0)
+                    phys_sums = con.execute(
+                        f"SELECT COALESCE(SUM(TRY_CAST({q_mc} AS DOUBLE)), 0), "
+                        f"COALESCE(SUM(GREATEST(TRY_CAST({q_mc} AS DOUBLE), 0)), 0), "
+                        f"COALESCE(SUM(ABS(TRY_CAST({q_mc} AS DOUBLE))), 0) FROM fact"
+                    ).fetchall()[0]
+                    valid_vol_refs = [float(x or 0.0) for x in phys_sums]
+                    if not any(abs(rep_vol - ref) <= max(1.0, abs(ref) * 1e-4) for ref in valid_vol_refs):
+                        physics_violations.append(
+                            f"Check 9.2b Tampered Financial Portfolio Volume: manifest claims {rep_vol:,.2f} vs DuckDB physical sum {valid_vol_refs[0]:,.2f}!"
+                        )
+                if f_exp.get("total_adverse_capital_drag") is not None:
+                    rep_drag = float(f_exp.get("total_adverse_capital_drag") or 0.0)
+                    if rep_drag < -1e-6:
+                        physics_violations.append(
+                            f"Check 9.2b Negative Financial Exposure Violation: total_adverse_capital_drag={rep_drag:,.2f}!"
+                        )
+                    elif m_target_col and m_target_col in fact_cols:
+                        q_mt2 = quote_sql_ident(m_target_col)
+                        t_vals = {
+                            str(r[0]).strip().lower()
+                            for r in con.execute(f"SELECT DISTINCT CAST({q_mt2} AS VARCHAR) FROM fact WHERE {q_mt2} IS NOT NULL LIMIT 10").fetchall()
+                        }
+                        if t_vals and t_vals.issubset({"0", "1", "0.0", "1.0", "true", "false"}):
+                            adv_sums = con.execute(
+                                f"SELECT "
+                                f"COALESCE(SUM(CASE WHEN LOWER(CAST({q_mt2} AS VARCHAR)) IN ('1','1.0','true') THEN TRY_CAST({q_mc} AS DOUBLE) ELSE 0 END), 0), "
+                                f"COALESCE(SUM(CASE WHEN LOWER(CAST({q_mt2} AS VARCHAR)) IN ('1','1.0','true') THEN ABS(TRY_CAST({q_mc} AS DOUBLE)) ELSE 0 END), 0), "
+                                f"COALESCE(SUM(CASE WHEN LOWER(CAST({q_mt2} AS VARCHAR)) IN ('1','1.0','true') THEN GREATEST(TRY_CAST({q_mc} AS DOUBLE), 0) ELSE 0 END), 0), "
+                                f"COALESCE(SUM(CASE WHEN LOWER(CAST({q_mt2} AS VARCHAR)) IN ('1','1.0','true') THEN ABS(LEAST(TRY_CAST({q_mc} AS DOUBLE), 0)) ELSE 0 END), 0) "
+                                f"FROM fact"
+                            ).fetchall()[0]
+                            valid_drag_refs = [float(x or 0.0) for x in adv_sums]
+                            if not any(abs(rep_drag - ref) <= max(1.0, abs(ref) * 1e-4) for ref in valid_drag_refs):
+                                physics_violations.append(
+                                    f"Check 9.2b Tampered Financial Exposure / Capital Drag: manifest claims {rep_drag:,.2f} vs DuckDB physical adverse exposure {valid_drag_refs[1]:,.2f}!"
+                                )
         except Exception as me:
             physics_violations.append(f"Semantic Manifest corrupted or invalid JSON: {me}")
+
+    # 9.5 Run & Dataset Identity Consistency Gate
+    obs_run_ids: Dict[str, str] = {}
+    obs_ds_names: Dict[str, str] = {}
+    if isinstance(bp_data, dict):
+        if bp_data.get("run_id"):
+            obs_run_ids["blueprint"] = str(bp_data["run_id"]).strip()
+        if bp_data.get("dataset_name") or bp_data.get("fact_table"):
+            obs_ds_names["blueprint"] = str(bp_data.get("dataset_name") or bp_data.get("fact_table")).strip()
+    if m_data_loaded:
+        _mg = m_data_loaded.get("governance") or {}
+        if m_data_loaded.get("run_id") or _mg.get("run_id"):
+            obs_run_ids["manifest"] = str(m_data_loaded.get("run_id") or _mg.get("run_id")).strip()
+        if m_data_loaded.get("dataset_name") or _mg.get("dataset_name") or m_data_loaded.get("dataset_audited"):
+            obs_ds_names["manifest"] = str(
+                m_data_loaded.get("dataset_name") or _mg.get("dataset_name") or m_data_loaded.get("dataset_audited")
+            ).strip()
+    _ceg_id_p = out_path / "canonical_evidence_graph.json"
+    if _ceg_id_p.exists():
+        try:
+            _ceg_id_j = json.loads(_ceg_id_p.read_text(encoding="utf-8"))
+            if isinstance(_ceg_id_j, dict):
+                _cs = _ceg_id_j.get("dataset_scope") or {}
+                if _ceg_id_j.get("run_id") or _cs.get("run_id"):
+                    obs_run_ids["canonical_evidence_graph"] = str(_ceg_id_j.get("run_id") or _cs.get("run_id")).strip()
+                if _ceg_id_j.get("dataset_name") or _cs.get("dataset_name"):
+                    obs_ds_names["canonical_evidence_graph"] = str(
+                        _ceg_id_j.get("dataset_name") or _cs.get("dataset_name")
+                    ).strip()
+        except Exception:
+            pass
+    if len(set(obs_run_ids.values())) > 1:
+        physics_violations.append(
+            f"Check 9.5 Cross-Artifact Run Identity Conflict: conflicting run_id across artifacts {obs_run_ids}!"
+        )
+    if expected_run_id:
+        exp_r = str(expected_run_id).strip()
+        if not obs_run_ids or any(v != exp_r for v in obs_run_ids.values()):
+            physics_violations.append(
+                f"Check 9.5 Run Identity Mismatch: expected run_id='{exp_r}', observed={obs_run_ids}!"
+            )
+    if expected_dataset_name:
+        exp_d = Path(str(expected_dataset_name).strip()).stem.lower()
+        norm_ds = {k: Path(v).stem.lower() for k, v in obs_ds_names.items()}
+        if not norm_ds or any(v != exp_d for v in norm_ds.values()):
+            physics_violations.append(
+                f"Check 9.5 Dataset Identity Mismatch: expected dataset='{expected_dataset_name}', observed={obs_ds_names}!"
+            )
 
     # 9.3 Governance Checklist Physical Consistency Audit
     checklist_file = out_path / "CERTIFICATION_AUDIT_CHECKLIST.md"

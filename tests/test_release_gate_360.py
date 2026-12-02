@@ -175,15 +175,19 @@ def test_gate4_frontend_js_syntax_i18n_parity_and_live_api_route_contract():
     assert not (data_i18n - hi_keys), f"Missing HI i18n keys: {sorted(data_i18n - hi_keys)}"
     assert not (en_keys ^ hi_keys), f"EN/HI key drift: {sorted(en_keys ^ hi_keys)}"
 
-    # 3. Every frontend /api/v1/... URL template AND HTTP method MUST match a live FastAPI route!
+    # 3. Every frontend /api/v1/... URL template AND HTTP method MUST match live OpenAPI contract!
+    from fastapi.testclient import TestClient as _TC
+    _oa_resp = _TC(api_server.app).get("/openapi.json")
+    assert _oa_resp.status_code == 200, f"/openapi.json failed with {_oa_resp.status_code}"
+    _oa_paths = _oa_resp.json().get("paths", {})
     be_compiled = [
         (
-            getattr(rt, "path", ""),
-            set(getattr(rt, "methods", set()) or []),
-            re.compile("^" + re.sub(r"\{[^}]+\}", "[^/]+", getattr(rt, "path", "")) + "$"),
+            oa_path,
+            {m.upper() for m in ops.keys() if m.lower() in {"get", "post", "put", "patch", "delete"}},
+            re.compile("^" + re.sub(r"\{[^}]+\}", "[^/]+", oa_path) + "$"),
         )
-        for rt in api_server.app.routes
-        if getattr(rt, "path", "").startswith("/api/v1/")
+        for oa_path, ops in _oa_paths.items()
+        if oa_path.startswith("/api/v1/")
     ]
     url_matches = list(re.finditer(r"([`'\"])(/api/v1/(?:[^`'\"\$\n]|\$\{[^}]+\})+)\1", html))
     assert len(url_matches) >= 40, f"Unexpectedly few frontend API calls discovered: {len(url_matches)}"

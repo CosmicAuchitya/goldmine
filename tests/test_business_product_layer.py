@@ -50,10 +50,32 @@ def client():
 
 
 @pytest.fixture
+def sandbox_output_dir(tmp_path):
+    """Self-contained 250-row DuckDB/Parquet fixture so critical security tests NEVER skip in CI."""
+    out = tmp_path / "sandbox_out"
+    out.mkdir(parents=True, exist_ok=True)
+    n = 250
+    df = pd.DataFrame({
+        "customer_id": [f"CUST-{i:04d}" for i in range(n)],
+        "contract": ["Month-to-month" if i % 2 == 0 else "One year" for i in range(n)],
+        "monthly_charge": [75.0 + (i % 40) for i in range(n)],
+        "churn": [1 if i % 4 == 0 else 0 for i in range(n)],
+    })
+    df.to_parquet(out / "bi_ready_fact.parquet", index=False)
+    manifest = {
+        "governance": {"audited_fact_records": n, "cartesian_multiplicity_drift": 0},
+        "target_outcome": {"column_name": "churn", "total_adverse_events": int(df["churn"].sum()), "adverse_event_rate_pct": round(float(df["churn"].mean()) * 100.0, 2)},
+        "financial_exposure": {"monetary_column": "monthly_charge", "currency_unit": "$", "total_portfolio_volume": round(float(df["monthly_charge"].sum()), 2), "total_adverse_capital_drag": round(float(df.loc[df["churn"] == 1, "monthly_charge"].sum()), 2)},
+    }
+    (out / "semantic_metrics_manifest.json").write_text(json.dumps(manifest), encoding="utf-8")
+    return out
+
+
+@pytest.fixture
 def telecom_output_dir():
     p = Path("kaggle_benchmarks/telecom_users/output").resolve()
     if not (p / "bi_ready_fact.parquet").exists():
-        pytest.skip("Benchmark telecom_users output not available for integration tests")
+        pytest.skip("Optional local Kaggle benchmark (telecom_users) not present in clean CI clone")
     return p
 
 
@@ -114,8 +136,8 @@ def test_readonly_duckdb_sql_blocks_file_replacement_scans():
         assert len(violations) > 0, f"Expected file replacement scan violation for: {q}"
 
 
-def test_duckdb_sandbox_c_level_lock_blocks_filesystem(telecom_output_dir):
-    engine = ConversationalBusinessQAEngine(telecom_output_dir)
+def test_duckdb_sandbox_c_level_lock_blocks_filesystem(sandbox_output_dir):
+    engine = ConversationalBusinessQAEngine(sandbox_output_dir)
     try:
         # 1. Direct attempt to invoke file reader function via DuckDB connection
         with pytest.raises(Exception) as exc_info:
@@ -132,8 +154,8 @@ def test_duckdb_sandbox_c_level_lock_blocks_filesystem(telecom_output_dir):
         engine.close()
 
 
-def test_enforce_sql_row_limit_caps_outer_query_on_cte(telecom_output_dir):
-    engine = ConversationalBusinessQAEngine(telecom_output_dir)
+def test_enforce_sql_row_limit_caps_outer_query_on_cte(sandbox_output_dir):
+    engine = ConversationalBusinessQAEngine(sandbox_output_dir)
     try:
         cte_sql = "WITH cte AS (SELECT * FROM fact) SELECT * FROM cte"
         capped_sql = enforce_sql_row_limit(cte_sql, max_rows=200)
@@ -489,6 +511,21 @@ def test_fastapi_health_endpoint(client):
 # =============================================================================
 # 12. FASTAPI: ASK ENDPOINT & PATH TRAVERSAL DEFENSE
 # =============================================================================
+def test_fastapi_ask_path_traversal_defense_always_runs(client):
+    """Critical Path Traversal Security Gate — NEVER skipped in clean CI clones."""
+    for bad_path in ("../../Windows/System32", "../../../etc/passwd", "..\\..\\secret"):
+        trap_resp = client.post(
+            "/api/v1/ask",
+            json={
+                "output_dir": bad_path,
+                "question": "Show all users",
+                "language": "english",
+                "use_llm": False,
+            },
+        )
+        assert trap_resp.status_code == 403, f"Path traversal not blocked for {bad_path}: {trap_resp.status_code}"
+
+
 def test_fastapi_ask_endpoint_grounding_and_path_traversal_defense(client, telecom_output_dir):
     # Legitimate Q&A
     req_body = {

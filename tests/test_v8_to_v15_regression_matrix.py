@@ -4,14 +4,16 @@ DATAX-RAY V8–V15.1 MANDATORY REGRESSION MATRIX & EVIDENCE AUDIT GATE
 =============================================================================
 Step 04 (+ Step 03 fail-closed evidence verification) single-suite matrix
 covering every critical engine generation on 100% self-contained data:
-  - V8    : Cashflow/Udhaar Aging, Side-by-Side Comparator, Goal Pace Tracker, Multi-Sheet Excel
+  - V8    : Cashflow/Udhaar Aging (on `is_unpaid` & actual unpaid invoice balance),
+            Side-by-Side Comparator, Goal Pace Tracker, Multi-Sheet Excel
   - V9    : Principal Analyst / Canonical Evidence Graph & Lineage Invariants
   - V10-11: Universal Business Strategist, Operational Physics, Mastermind Cognitive Graph
-  - V12-13: Counterfactual Profit/Loss Mind, Hostile CFO 5Q Critic & Money Semantics
+  - V12-13: Counterfactual Profit/Loss Mind (on `is_loss` & `Profit < 0`), Hostile CFO Critic
   - V14   : Target Polarity (`Response=1` / `Revenue=True` vs `Churn=1`) & Campaign Direction
-  - V15   : Domain Causal World Model, Galat-vs-Sahi Judge & Action-Reaction Simulator
+  - V15   : Domain Causal World Model, Mandatory Galat-vs-Sahi Judge & Action-Reaction Simulator
   - V15.1 : Retail POS Money Semantics (`SPEND` vs `SALES_AREA_SIZE_NUM`) & Volume Leakage
-  - Step 3: Fail-closed Evidence Artifact & Anti-Hallucination Audit Gate
+  - Step 3: Fail-closed Evidence Audit (missing artifact, malformed JSON, wrong run/dataset ID,
+            row count drift, and tampered financial calculations)
 =============================================================================
 """
 
@@ -38,7 +40,6 @@ from autonomous_engine.domain_sanity_judge import judge_and_reframe_lever_galat_
 from autonomous_engine.excel_multisheet_cleaner import clean_and_merge_excel_workbook
 from autonomous_engine.goal_pace_tracker import evaluate_goal_pace, save_goal_config
 from autonomous_engine.mastermind_cognitive_brain import build_mastermind_cognitive_graph
-from autonomous_engine.multivariate_causal_engine import run_multivariate_causal_analysis
 from autonomous_engine.profit_loss_human_mind import (
     build_and_persist_human_profit_loss_mind,
     verify_profit_loss_grounding,
@@ -59,42 +60,77 @@ from autonomous_engine.universal_business_strategist import (
 )
 
 
-def _build_superstore_ar_dataset(n: int = 800) -> pd.DataFrame:
-    """Self-contained synthetic commerce + AR dataset with real discount cliff & star category."""
+def _build_commerce_and_ar_dataset(n: int = 800) -> pd.DataFrame:
+    """
+    Self-contained synthetic commerce + AR dataset with strictly separated business targets:
+      - `is_unpaid` + `invoice_amount` + `unpaid_invoice_balance` + `days_overdue`: Accounts Receivable behavior
+      - `is_loss` + `Profit` + `margin_loss_amount`: Negative-profit / discount margin behavior
+    """
     rng = np.random.default_rng(2026)
+
+    # 1. Margin / Profit-Loss physics (Tables heavily discounted > 20% lose money; Copiers are high-margin stars)
     subcat = rng.choice(["Tables", "Copiers", "Binders", "Chairs"], size=n, p=[0.22, 0.14, 0.34, 0.30])
     disc = np.where(
         subcat == "Tables",
-        rng.choice([0.0, 0.30, 0.45], size=n, p=[0.2, 0.4, 0.4]),
-        np.where(subcat == "Copiers", rng.choice([0.0, 0.10], size=n, p=[0.85, 0.15]), rng.choice([0.0, 0.10, 0.25], size=n, p=[0.5, 0.3, 0.2])),
+        rng.choice([0.0, 0.30, 0.45], size=n, p=[0.20, 0.40, 0.40]),
+        np.where(
+            subcat == "Copiers",
+            rng.choice([0.0, 0.10], size=n, p=[0.85, 0.15]),
+            rng.choice([0.0, 0.10, 0.25], size=n, p=[0.50, 0.30, 0.20]),
+        ),
     )
-    sales = np.where(subcat == "Copiers", rng.uniform(550.0, 1400.0, size=n), rng.uniform(90.0, 420.0, size=n)).round(2)
+    sales = np.where(
+        subcat == "Copiers",
+        rng.uniform(550.0, 1400.0, size=n),
+        rng.uniform(90.0, 420.0, size=n),
+    ).round(2)
     base_margin = np.where(subcat == "Copiers", 0.36, np.where(subcat == "Tables", 0.08, 0.22))
     profit = np.round(sales * (base_margin - disc * 0.95), 2)
     is_loss = (profit < 0).astype(int)
-    days_overdue = np.where(is_loss == 1, rng.choice([18, 45, 75, 110], size=n), 0)
+    margin_loss_amount = np.round(np.maximum(0.0, -profit), 2)
+
+    # 2. Accounts Receivable / Invoice payment physics (distinct from margin loss!)
+    parties = rng.choice(["Metro Retail", "Kiran Distributors", "Apex Traders", "Beacon Mart"], size=n, p=[0.30, 0.25, 0.25, 0.20])
+    unpaid_prob = np.where(parties == "Kiran Distributors", 0.42, np.where(parties == "Apex Traders", 0.28, 0.08))
+    is_unpaid = (rng.random(n) < unpaid_prob).astype(int)
+    invoice_amount = np.round(sales * 1.18, 2)  # GST-inclusive billed invoice total
+    unpaid_invoice_balance = np.where(is_unpaid == 1, invoice_amount, 0.0).round(2)
+    days_overdue = np.where(is_unpaid == 1, rng.choice([18, 45, 75, 110], size=n), 0)
+
     return pd.DataFrame({
         "order_date": pd.date_range("2025-01-01", "2025-06-30", periods=n).strftime("%Y-%m-%d"),
-        "party_name": rng.choice(["Metro Retail", "Kiran Distributors", "Apex Traders", "Beacon Mart"], size=n),
+        "party_name": parties,
         "region": np.where(disc > 0.20, "West_Zone", rng.choice(["North_Zone", "South_Zone"], size=n)),
         "Sub-Category": subcat,
         "Discount": disc,
         "Sales": sales,
         "Profit": profit,
+        "margin_loss_amount": margin_loss_amount,
+        "is_loss": is_loss,
+        "invoice_amount": invoice_amount,
+        "unpaid_invoice_balance": unpaid_invoice_balance,
         "days_overdue": days_overdue,
-        "is_unpaid_or_loss": is_loss,
+        "is_unpaid": is_unpaid,
     })
 
 
 def test_matrix_v8_to_v15_end_to_end_contract(tmp_path: Path):
-    """Runs V8 -> V9 -> V10/V11 -> V12/V13 -> V15 sequentially on one audited dataset."""
-    df = _build_superstore_ar_dataset(800)
-    y = df["is_unpaid_or_loss"]
+    """Runs V8 (AR/unpaid semantics) -> V9 -> V10/V11 -> V12/V13 (margin-loss semantics) -> mandatory V15."""
+    df = _build_commerce_and_ar_dataset(800)
+    y_unpaid = df["is_unpaid"]
+    y_loss = df["is_loss"]
+
+    # Confirm the two business targets are genuinely distinct (not aliases of each other)
+    assert not y_unpaid.equals(y_loss)
+    expected_ar_exposure = float(df["unpaid_invoice_balance"].sum())
+    expected_margin_loss = float(df["margin_loss_amount"].sum())
+    assert expected_ar_exposure > 0.0 and expected_margin_loss > 0.0
+
     out_dir = tmp_path / "out"
     out_dir.mkdir(parents=True, exist_ok=True)
     df.to_parquet(out_dir / "bi_ready_fact.parquet", index=False)
 
-    # --- V8: Cashflow Radar, Comparator & Goal Pace ---
+    # --- V8: Multi-Sheet Excel, Cashflow/Udhaar (AR semantics), Comparator & Goal Pace ---
     wb_path = tmp_path / "v8_multi.xlsx"
     with pd.ExcelWriter(wb_path, engine="openpyxl") as writer:
         pd.DataFrame([["Summary Cover", None], ["Total", 100]]).to_excel(writer, sheet_name="Summary", header=False, index=False)
@@ -105,14 +141,16 @@ def test_matrix_v8_to_v15_end_to_end_contract(tmp_path: Path):
     cf = run_cashflow_udhaar_radar(
         df,
         output_dir=out_dir,
-        canonical_target={"target_col": "is_unpaid_or_loss", "cost_col": "Sales", "binary_target": y},
+        canonical_target={"target_col": "is_unpaid", "cost_col": "invoice_amount", "binary_target": y_unpaid},
         currency_symbol="$",
         is_financial=True,
     )
     assert cf["is_applicable"] is True
     assert len(cf["aging_buckets"]) == 4
+    # Stuck cash MUST equal actual unpaid invoice balance, NEVER margin-loss Sales!
+    assert cf["cash_summary"]["total_stuck_cash"] == pytest.approx(expected_ar_exposure, rel=1e-4)
 
-    opts = list_compare_options(df, {"target_col": "is_unpaid_or_loss", "cost_col": "Sales"})
+    opts = list_compare_options(df, {"target_col": "is_loss", "cost_col": "Sales"})
     assert opts["has_periods"] is True
     cmp_res = run_side_by_side_comparison(
         df,
@@ -120,7 +158,7 @@ def test_matrix_v8_to_v15_end_to_end_contract(tmp_path: Path):
         dimension="Sub-Category",
         value_a="Copiers",
         value_b="Tables",
-        canonical_target={"target_col": "is_unpaid_or_loss", "cost_col": "Sales", "binary_target": y},
+        canonical_target={"target_col": "is_loss", "cost_col": "margin_loss_amount", "binary_target": y_loss},
         currency_symbol="$",
         is_financial=True,
     )
@@ -133,9 +171,9 @@ def test_matrix_v8_to_v15_end_to_end_contract(tmp_path: Path):
         {
             "is_financial": True,
             "unit_symbol": "$",
-            "total_portfolio_volume": float(df["Sales"].sum()),
-            "total_capital_drag": float(df.loc[y == 1, "Sales"].sum()),
-            "overall_adverse_rate_pct": round(float(y.mean()) * 100.0, 2),
+            "total_portfolio_volume": float(df["invoice_amount"].sum()),
+            "total_capital_drag": expected_ar_exposure,
+            "overall_adverse_rate_pct": round(float(y_unpaid.mean()) * 100.0, 2),
             "total_records": len(df),
         },
         tenant_id="t_matrix",
@@ -144,12 +182,13 @@ def test_matrix_v8_to_v15_end_to_end_contract(tmp_path: Path):
     )
     assert goal_pace["is_custom_saved"] is True and len(goal_pace["gauges"]) == 3
 
-    # --- V9: Canonical Evidence Graph & Lineage ---
+    # --- V9: Canonical Evidence Graph & Lineage (Margin-Loss Scope: Profit < 0) ---
+    df_pnl = df[["order_date", "region", "Sub-Category", "Discount", "Sales", "Profit", "is_loss"]].copy()
     ceg = build_and_persist_canonical_evidence_graph(
-        df, y, out_dir=out_dir, target_col="is_unpaid_or_loss", cost_col="Sales", unit_symbol="$"
+        df_pnl, y_loss, out_dir=out_dir, target_col="Profit", cost_col="Sales", unit_symbol="$"
     )
     assert (out_dir / "canonical_evidence_graph.json").exists()
-    assert ceg["dataset_scope"]["total_rows"] == len(df)
+    assert ceg["dataset_scope"]["total_rows"] == len(df_pnl)
     assert ceg["dataset_scope"]["target_polarity"] == "ADVERSE_FAILURE"
     assert len(ceg["multivariate_causal"]["capacity_triage_curve"]) >= 1
 
@@ -167,37 +206,39 @@ def test_matrix_v8_to_v15_end_to_end_contract(tmp_path: Path):
 
     mm = build_mastermind_cognitive_graph(evidence_graph=ceg, out_dir=out_dir, strat_dossier=strat)
     assert (out_dir / "mastermind_cognitive_graph.json").exists()
-    assert int(mm.get("audited_fact_records", -1)) == len(df)
+    assert int(mm.get("audited_fact_records", -1)) == len(df_pnl)
     assert len(mm.get("mind_3_data_scientist_hypotheses") or []) == 5
 
-    # --- V12-V13: Human Profit/Loss Mind + 5Q Hostile Critic ---
-    pl = build_and_persist_human_profit_loss_mind(df_fact=df, binary_target=y, evidence_graph=ceg, out_dir=out_dir, use_llm=False)
+    # --- V12-V13: Human Profit/Loss Mind (actual negative profit) + 5Q Hostile Critic ---
+    pl = build_and_persist_human_profit_loss_mind(df_fact=df_pnl, binary_target=y_loss, evidence_graph=ceg, out_dir=out_dir, use_llm=False)
     pl_ok, pl_viols = verify_profit_loss_grounding(pl, ceg)
     assert pl_ok, f"V12 P&L grounding failed: {pl_viols}"
 
-    money_meta = classify_money_semantics("Sales", domain_key="retail_commerce")
+    money_meta = classify_money_semantics("Profit", domain_key="retail_commerce")
     hardened = interrogate_and_harden_profit_loss_mind(
-        pl, evidence_graph=ceg, money_meta=money_meta, df_fact=df, binary_target=y
+        pl, evidence_graph=ceg, money_meta=money_meta, df_fact=df_pnl, binary_target=y_loss
     )
-    for lv in hardened.get("loss_cutting_levers") or []:
+    surviving_loss_levers = list(hardened.get("loss_cutting_levers") or [])
+    assert len(surviving_loss_levers) >= 1, "V12/V13 must produce at least one surviving loss-cutting lever for mandatory V15 simulation!"
+    for lv in surviving_loss_levers:
         assert int(lv.get("lever_survival_score", 0)) >= 70
     assert int((hardened.get("adversarial_critic_audit") or {}).get("adversarial_rigor_score", 0)) >= 70
 
-    # --- V15: Domain World-Model, Galat-vs-Sahi Judge & Action-Reaction Simulator ---
-    wm = build_domain_world_model(df, binary_target=y, target_col="is_unpaid_or_loss", target_polarity="ADVERSE_FAILURE", cost_col="Sales")
+    # --- V15: Domain World-Model + MANDATORY Galat-vs-Sahi Judge & Action-Reaction Simulator ---
+    wm = build_domain_world_model(df_pnl, binary_target=y_loss, target_col="Profit", target_polarity="ADVERSE_FAILURE", cost_col="Sales")
     ceg["domain_world_model"] = wm
     assert wm.get("entity_grain")
     assert len(wm.get("allowed_action_channels") or []) >= 1
 
-    sample_lever = (hardened.get("loss_cutting_levers") or pl.get("loss_cutting_levers") or [{}])[0]
-    if sample_lever:
-        verdict = judge_and_reframe_lever_galat_sahi(sample_lever, "loss_cutting", world_model=wm, evidence_graph=ceg)
-        assert verdict["q6_pts"] >= 0 and verdict["q7_pts"] >= 0
-        sim = simulate_lever_action_reaction(sample_lever, "loss_cutting", df_fact=df, binary_target=y, evidence_graph=ceg)
-        assert sim.get("first_order_effect_en")
-        assert sim.get("second_order_reaction_en")
-        assert sim.get("net_equilibrium_output_en")
-        assert sim.get("kill_switch_kpi_en")
+    sample_lever = surviving_loss_levers[0]
+    assert sample_lever, "V15 sample_lever must be non-empty"
+    verdict = judge_and_reframe_lever_galat_sahi(sample_lever, "loss_cutting", world_model=wm, evidence_graph=ceg)
+    assert verdict["q6_pts"] >= 0 and verdict["q7_pts"] >= 0
+    sim = simulate_lever_action_reaction(sample_lever, "loss_cutting", df_fact=df_pnl, binary_target=y_loss, evidence_graph=ceg)
+    assert sim.get("first_order_effect_en")
+    assert sim.get("second_order_reaction_en")
+    assert sim.get("net_equilibrium_output_en")
+    assert sim.get("kill_switch_kpi_en")
 
 
 def test_matrix_v14_target_polarity_and_objective_direction():
@@ -270,43 +311,145 @@ def test_matrix_v15_1_retail_pos_money_and_leakage_guards():
     canon = resolve_canonical_target_and_cost(df, {})
     assert canon["cost_col"] == "SPEND"
 
-    df_mv = df.copy()
     spend_target = (df["SPEND"] > df["SPEND"].median()).astype(int)
-    assert is_deterministic_target_leakage("UNITS", df_mv["UNITS"], spend_target, target_col="SPEND") is True
-    assert is_deterministic_target_leakage("VISITS", df_mv["VISITS"], spend_target, target_col="SPEND") is True
+    assert is_deterministic_target_leakage("UNITS", df["UNITS"], spend_target, target_col="SPEND") is True
+    assert is_deterministic_target_leakage("VISITS", df["VISITS"], spend_target, target_col="SPEND") is True
 
 
-def test_matrix_step3_mandatory_audit_fails_closed_on_missing_or_tampered_evidence(tmp_path: Path):
-    """Step 03 Gate: Tampered/ungrounded evidence or row drift MUST fail closed."""
-    df = _build_superstore_ar_dataset(400)
-    y = df["is_unpaid_or_loss"]
-    out_dir = tmp_path / "audit_out"
-    out_dir.mkdir(parents=True)
+def _seed_complete_evidence_dir(out_dir: Path, df: pd.DataFrame, *, run_id: str = "run_audit_001", dataset_name: str = "commerce_orders") -> Path:
+    """Writes a complete, physically grounded evidence bundle for fail-closed audit tests."""
+    out_dir.mkdir(parents=True, exist_ok=True)
+    y_loss = df["is_loss"]
     df.to_parquet(out_dir / "bi_ready_fact.parquet", index=False)
+
     bp = out_dir / "execution_blueprint.json"
-    bp.write_text(json.dumps({"target_metric": "is_unpaid_or_loss"}), encoding="utf-8")
+    bp.write_text(json.dumps({"run_id": run_id, "dataset_name": dataset_name, "target_metric": "is_loss"}), encoding="utf-8")
 
     ceg = build_and_persist_canonical_evidence_graph(
-        df, y, out_dir=out_dir, target_col="is_unpaid_or_loss", cost_col="Sales", unit_symbol="$"
+        df, y_loss, out_dir=out_dir, target_col="is_loss", cost_col="margin_loss_amount", unit_symbol="$"
     )
+    ceg["run_id"] = run_id
+    ceg["dataset_name"] = dataset_name
+    (out_dir / "canonical_evidence_graph.json").write_text(json.dumps(ceg, indent=2), encoding="utf-8")
+
     mm = build_mastermind_cognitive_graph(evidence_graph=ceg, out_dir=out_dir)
     assert len(mm["mind_3_data_scientist_hypotheses"]) == 5
+    build_and_persist_human_profit_loss_mind(df_fact=df, binary_target=y_loss, evidence_graph=ceg, out_dir=out_dir, use_llm=False)
 
-    # Clean audit has 0 V9-V12 violations
-    clean_audit = run_anti_hallucination_audit(str(out_dir), str(bp))
-    assert clean_audit["physics_invariant_violations"] == []
+    total_loss_exposure = round(float(df.loc[y_loss == 1, "margin_loss_amount"].sum()), 2)
+    total_loss_portfolio = round(float(df["margin_loss_amount"].sum()), 2)
+    manifest = {
+        "run_id": run_id,
+        "dataset_name": dataset_name,
+        "governance": {
+            "audited_fact_records": len(df),
+            "cartesian_multiplicity_drift": 0,
+            "run_id": run_id,
+            "dataset_name": dataset_name,
+        },
+        "target_outcome": {
+            "column_name": "is_loss",
+            "total_adverse_events": int(y_loss.sum()),
+            "adverse_event_rate_pct": round(float(y_loss.mean()) * 100.0, 2),
+        },
+        "financial_exposure": {
+            "monetary_column": "margin_loss_amount",
+            "currency_unit": "$",
+            "total_adverse_capital_drag": total_loss_exposure,
+            "total_portfolio_volume": total_loss_portfolio,
+        },
+    }
+    (out_dir / "semantic_metrics_manifest.json").write_text(json.dumps(manifest, indent=2), encoding="utf-8")
+    return bp
 
-    # Tamper Canonical Evidence Graph row count & Mastermind row count -> MUST FAIL CLOSED!
-    bad_ceg = json.loads((out_dir / "canonical_evidence_graph.json").read_text(encoding="utf-8"))
+
+def test_matrix_step3_mandatory_audit_fails_closed_all_scenarios(tmp_path: Path):
+    """
+    Step 03 Fail-Closed Evidence Audit Gate — verifies ALL 5 adversarial scenarios fail closed:
+      1. Missing required evidence artifact (both fact Parquet and required JSON evidence files)
+      2. Malformed evidence JSON (manifest, CEG, blueprint)
+      3. Wrong run ID & wrong dataset ID (identity mismatch)
+      4. Evidence row count mismatch (CEG + Mastermind)
+      5. Tampered financial calculations (portfolio volume & adverse capital drag)
+    """
+    df = _build_commerce_and_ar_dataset(400)
+
+    # Baseline: Complete grounded bundle MUST pass cleanly
+    base_dir = tmp_path / "clean"
+    bp = _seed_complete_evidence_dir(base_dir, df, run_id="run_audit_001", dataset_name="commerce_orders")
+    clean = run_anti_hallucination_audit(
+        str(base_dir),
+        str(bp),
+        require_complete_evidence=True,
+        expected_run_id="run_audit_001",
+        expected_dataset_name="commerce_orders",
+    )
+    assert clean["physics_invariant_violations"] == []
+    assert clean["grounding_confidence"] == "100.0% VERIFIED TRUTH"
+
+    # Scenario 1a: Missing fact Parquet -> MUST fail closed
+    empty_dir = tmp_path / "no_parquet"
+    empty_dir.mkdir()
+    res_no_pq = run_anti_hallucination_audit(str(empty_dir), require_complete_evidence=True)
+    assert res_no_pq.get("status") == "FAILED"
+    assert res_no_pq.get("grounding_confidence") != "100.0% VERIFIED TRUTH"
+
+    # Scenario 1b: Missing required evidence artifact (deleted semantic_metrics_manifest.json)
+    miss_dir = tmp_path / "missing_artifact"
+    bp_miss = _seed_complete_evidence_dir(miss_dir, df)
+    (miss_dir / "semantic_metrics_manifest.json").unlink()
+    res_miss = run_anti_hallucination_audit(str(miss_dir), str(bp_miss), require_complete_evidence=True)
+    assert res_miss["grounding_confidence"] != "100.0% VERIFIED TRUTH"
+    assert any("Missing Mandatory Evidence Artifact" in v and "semantic_metrics_manifest.json" in v for v in res_miss["physics_invariant_violations"])
+
+    # Scenario 2: Malformed JSON in evidence artifacts (manifest + CEG + blueprint)
+    bad_json_dir = tmp_path / "malformed_json"
+    bp_bad = _seed_complete_evidence_dir(bad_json_dir, df)
+    (bad_json_dir / "semantic_metrics_manifest.json").write_text("{corrupt_json::", encoding="utf-8")
+    (bad_json_dir / "canonical_evidence_graph.json").write_text("{broken_ceg", encoding="utf-8")
+    bp_bad.write_text("{broken_bp", encoding="utf-8")
+    res_mal = run_anti_hallucination_audit(str(bad_json_dir), str(bp_bad), require_complete_evidence=True)
+    assert res_mal["grounding_confidence"] != "100.0% VERIFIED TRUTH"
+    assert any("Malformed Execution Blueprint JSON" in v for v in res_mal["physics_invariant_violations"])
+    assert any("Semantic Manifest corrupted" in v for v in res_mal["physics_invariant_violations"])
+    assert any("Canonical Evidence Graph Parse Error" in v for v in res_mal["physics_invariant_violations"])
+
+    # Scenario 3: Wrong run ID and wrong dataset ID
+    wrong_id_dir = tmp_path / "wrong_identity"
+    bp_id = _seed_complete_evidence_dir(wrong_id_dir, df, run_id="run_wrong_999", dataset_name="unrelated_dataset")
+    res_id = run_anti_hallucination_audit(
+        str(wrong_id_dir),
+        str(bp_id),
+        require_complete_evidence=True,
+        expected_run_id="run_expected_001",
+        expected_dataset_name="commerce_orders",
+    )
+    assert res_id["grounding_confidence"] != "100.0% VERIFIED TRUTH"
+    assert any("Run Identity Mismatch" in v for v in res_id["physics_invariant_violations"])
+    assert any("Dataset Identity Mismatch" in v for v in res_id["physics_invariant_violations"])
+
+    # Scenario 4: Evidence row count mismatch
+    drift_dir = tmp_path / "row_drift"
+    bp_dr = _seed_complete_evidence_dir(drift_dir, df)
+    bad_ceg = json.loads((drift_dir / "canonical_evidence_graph.json").read_text(encoding="utf-8"))
     bad_ceg["dataset_scope"]["total_rows"] = 999999
-    (out_dir / "canonical_evidence_graph.json").write_text(json.dumps(bad_ceg), encoding="utf-8")
-
-    bad_mm = json.loads((out_dir / "mastermind_cognitive_graph.json").read_text(encoding="utf-8"))
+    (drift_dir / "canonical_evidence_graph.json").write_text(json.dumps(bad_ceg), encoding="utf-8")
+    bad_mm = json.loads((drift_dir / "mastermind_cognitive_graph.json").read_text(encoding="utf-8"))
     bad_mm["audited_fact_records"] = 999999
-    (out_dir / "mastermind_cognitive_graph.json").write_text(json.dumps(bad_mm), encoding="utf-8")
+    (drift_dir / "mastermind_cognitive_graph.json").write_text(json.dumps(bad_mm), encoding="utf-8")
+    res_dr = run_anti_hallucination_audit(str(drift_dir), str(bp_dr), require_complete_evidence=True)
+    assert res_dr["grounding_confidence"] != "100.0% VERIFIED TRUTH"
+    assert any("Canonical Evidence Graph Row Drift" in v for v in res_dr["physics_invariant_violations"])
+    assert any("Mastermind Cognitive Graph Row Drift" in v for v in res_dr["physics_invariant_violations"])
 
-    tampered_audit = run_anti_hallucination_audit(str(out_dir), str(bp))
-    viols = tampered_audit["physics_invariant_violations"]
-    assert tampered_audit["grounding_confidence"] != "100.0% VERIFIED TRUTH"
-    assert any("Canonical Evidence Graph Row Drift" in v for v in viols)
-    assert any("Mastermind Cognitive Graph Row Drift" in v for v in viols)
+    # Scenario 5: Tampered financial calculation (inflated portfolio volume & adverse drag)
+    fin_dir = tmp_path / "tampered_financials"
+    bp_fin = _seed_complete_evidence_dir(fin_dir, df)
+    bad_mf = json.loads((fin_dir / "semantic_metrics_manifest.json").read_text(encoding="utf-8"))
+    bad_mf["financial_exposure"]["total_portfolio_volume"] = 9_999_999.99
+    bad_mf["financial_exposure"]["total_adverse_capital_drag"] = 8_888_888.88
+    (fin_dir / "semantic_metrics_manifest.json").write_text(json.dumps(bad_mf), encoding="utf-8")
+    res_fin = run_anti_hallucination_audit(str(fin_dir), str(bp_fin), require_complete_evidence=True)
+    assert res_fin["grounding_confidence"] != "100.0% VERIFIED TRUTH"
+    assert any("Tampered Financial Portfolio Volume" in v for v in res_fin["physics_invariant_violations"])
+    assert any("Tampered Financial Exposure / Capital Drag" in v for v in res_fin["physics_invariant_violations"])

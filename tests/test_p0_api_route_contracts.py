@@ -84,10 +84,14 @@ def seeded_tenant_run(tmp_path_factory):
 
 
 def test_all_13_modular_router_prefixes_registered_and_frontend_contract_matches():
+    client = TestClient(api_server.app, raise_server_exceptions=False)
+    oa_resp = client.get("/openapi.json")
+    assert oa_resp.status_code == 200, f"OpenAPI endpoint failed: {oa_resp.status_code}"
+    oa_paths = oa_resp.json().get("paths", {})
     be_routes = {
-        (getattr(rt, "path", ""), tuple(sorted(getattr(rt, "methods", set()) or [])))
-        for rt in api_server.app.routes
-        if getattr(rt, "path", "").startswith("/api/v1/")
+        path: {m.upper(): spec for m, spec in ops.items() if m.lower() in {"get", "post", "put", "patch", "delete"}}
+        for path, ops in oa_paths.items()
+        if path.startswith("/api/v1/")
     }
     expected_routes = [
         ("/api/v1/i18n/languages", "GET"),
@@ -112,7 +116,8 @@ def test_all_13_modular_router_prefixes_registered_and_frontend_contract_matches
         ("/api/v1/system/db-backup", "POST"),
     ]
     for path, method in expected_routes:
-        assert any(p == path and method in ms for p, ms in be_routes), f"Missing {method} {path}"
+        assert path in be_routes and method in be_routes[path], f"Missing {method} {path} in OpenAPI schema"
+        assert "responses" in be_routes[path][method], f"Missing OpenAPI responses contract for {method} {path}"
 
 
 def test_direct_script_mode_routers_do_not_raise_importerror():
@@ -281,13 +286,21 @@ def test_auth_and_public_benchmark_middleware_contracts(seeded_tenant_run, monke
 
 def test_every_api_endpoint_never_returns_500_or_invalid_method_acceptance():
     client = TestClient(api_server.app, raise_server_exceptions=False)
-    for rt in api_server.app.routes:
-        path = getattr(rt, "path", "")
-        methods = (getattr(rt, "methods", set()) or set()) - {"HEAD", "OPTIONS"}
-        if not path.startswith("/api/v1/"):
-            continue
+    oa_resp = client.get("/openapi.json")
+    assert oa_resp.status_code == 200
+    oa_paths = oa_resp.json().get("paths", {})
+    api_paths = {p: ops for p, ops in oa_paths.items() if p.startswith("/api/v1/")}
+    assert len(api_paths) >= 70, f"Unexpectedly few /api/v1/ OpenAPI routes: {len(api_paths)}"
+    for path, ops in api_paths.items():
+        methods = {m.upper() for m in ops.keys() if m.lower() in {"get", "post", "put", "patch", "delete"}}
         concrete = re.sub(r"\{[^}]+\}", "nonexistent_contract_id", path)
-        for m in methods:
+        for m in sorted(methods):
             kw = {"data": {}} if ("upload" in path or "submit" in path or "preview" in path or "clean-excel" in path or "live-sync" in path or "webhooks" in path) else ({"json": {}} if m in ("POST", "PATCH", "PUT") else {})
             resp = client.request(m, concrete, **kw)
             assert resp.status_code < 500, f"{m} {path} returned {resp.status_code}: {resp.text[:200]}"
+        # Ensure undeclared HTTP method is rejected cleanly (never 2xx or 5xx)
+        for invalid_m in ("PUT", "DELETE", "PATCH"):
+            if invalid_m not in methods:
+                r_bad = client.request(invalid_m, concrete)
+                assert r_bad.status_code in (401, 403, 404, 405), f"Unexpected {r_bad.status_code} for undeclared {invalid_m} {path}"
+                break
