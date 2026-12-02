@@ -238,17 +238,44 @@ def verify_stateless_worker_dry_run() -> Dict[str, Any]:
         q_bus = DistributedQueueBackend(redis_url="", max_local_workers=1)
 
         def _fake_pipeline(data_dir: str, output_dir: str, **_kw: Any) -> bool:
+            import pandas as pd
             out_p = Path(output_dir)
             out_p.mkdir(parents=True, exist_ok=True)
+            rid = str(_kw.get("run_id") or "job_preflight_1")
+            df_pf = pd.read_csv(Path(data_dir) / "orders.csv")
+            df_pf.to_parquet(out_p / "bi_ready_fact.parquet", index=False)
+            (out_p / "execution_blueprint.json").write_text(
+                json.dumps({"run_id": rid, "dataset_name": "orders", "target_metric": "is_returned"}),
+                encoding="utf-8",
+            )
             (out_p / "semantic_metrics_manifest.json").write_text(
                 json.dumps({
-                    "governance": {"audited_fact_records": 2},
+                    "run_id": rid,
+                    "dataset_name": "orders",
+                    "governance": {"audited_fact_records": 2, "cartesian_multiplicity_drift": 0, "run_id": rid, "dataset_name": "orders"},
                     "target_outcome": {"column_name": "is_returned", "total_adverse_events": 1, "adverse_event_rate_pct": 50.0},
                     "financial_exposure": {"total_adverse_capital_drag": 1200.0, "total_portfolio_volume": 1700.0, "currency_unit": "₹", "monetary_column": "amount"},
                 }),
                 encoding="utf-8",
             )
-            (out_p / "PLAIN_BUSINESS_SUMMARY.md").write_text("# Summary\nAll audited.", encoding="utf-8")
+            (out_p / "canonical_evidence_graph.json").write_text(
+                json.dumps({"run_id": rid, "dataset_name": "orders", "dataset_scope": {"total_rows": 2, "run_id": rid, "dataset_name": "orders"}}),
+                encoding="utf-8",
+            )
+            (out_p / "mastermind_cognitive_graph.json").write_text(
+                json.dumps({"audited_fact_records": 2, "is_financial": True, "mind_3_data_scientist_hypotheses": ["H1", "H2", "H3", "H4", "H5"]}),
+                encoding="utf-8",
+            )
+            (out_p / "profit_loss_human_mind.json").write_text(
+                json.dumps({"schema_version": "15.0", "loss_cutting_levers": [], "profit_creation_levers": []}),
+                encoding="utf-8",
+            )
+            (out_p / "DATA_XRAY_EXECUTIVE_DOSSIER.md").write_text("# Executive Dossier\nAudited 2 records.", encoding="utf-8")
+            (out_p / "PLAIN_BUSINESS_SUMMARY.md").write_text(
+                "## Executive Business Summary\nAudited 2 total records with 1 adverse event.\n\n"
+                "## Business X-Ray Summary\nKul 2 records ka audit complete hua aur 1 adverse event mila.\n",
+                encoding="utf-8",
+            )
             return True
 
         res = execute_pipeline_job_task(

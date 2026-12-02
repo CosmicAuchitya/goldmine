@@ -149,6 +149,9 @@ def test_empty_0_row_fast_fail_and_csv_formula_injection_lineage(tmp_path: Path)
 def test_docker_production_security_and_assets_config():
     dockerfile = (WS / "Dockerfile").read_text(encoding="utf-8")
     compose = (WS / "docker-compose.yml").read_text(encoding="utf-8")
+    assert "--require-hashes -r requirements-docker.lock" in dockerfile
+    assert "-r requirements-cloud.txt" not in dockerfile
+    assert (WS / "requirements-docker.lock").exists()
     assert "COPY enterprise_showcase_data/" in dockerfile
     assert "/app/runs/decision_outcomes" in dockerfile
     assert "/app/runs/i18n_cache" in dockerfile

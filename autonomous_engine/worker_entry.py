@@ -156,26 +156,30 @@ def execute_pipeline_job_task(
             region_profile=region_profile,
             target_override=target_override,
             cost_override=cost_override,
+            run_id=job_id,
         )
         if not ok:
             raise RuntimeError("Master 7-stage pipeline returned failure status.")
 
         _emit("PROCESSING", "RUNNING_ANTI_HALLUCINATION_AUDIT", 75)
-        audit_conf = "100.0% VERIFIED TRUTH"
         try:
-            try:
-                from .anti_hallucination_guard import run_anti_hallucination_audit
-            except ImportError:
-                from anti_hallucination_guard import run_anti_hallucination_audit
-            audit_res = run_anti_hallucination_audit(str(out_dir))
-            if isinstance(audit_res, dict):
-                gc_val = str(audit_res.get("grounding_confidence") or "")
-                if gc_val:
-                    audit_conf = gc_val
-                elif audit_res.get("status") == "FAILED":
-                    audit_conf = f"AUDIT_WARNING ({audit_res.get('reason', 'unknown')})"
-        except Exception:
-            pass
+            from .anti_hallucination_guard import run_anti_hallucination_audit
+        except ImportError:
+            from anti_hallucination_guard import run_anti_hallucination_audit
+        bp_path = out_dir / "execution_blueprint.json"
+        audit_res = run_anti_hallucination_audit(
+            str(out_dir),
+            str(bp_path) if bp_path.exists() else None,
+            require_complete_evidence=True,
+            evidence_profile="production",
+            expected_run_id=job_id,
+        )
+        if not isinstance(audit_res, dict) or audit_res.get("grounding_confidence") != "100.0% VERIFIED TRUTH":
+            viols = (audit_res or {}).get("physics_invariant_violations") or [
+                (audit_res or {}).get("reason", "Missing or invalid audit evidence")
+            ]
+            raise RuntimeError(f"Production Anti-Hallucination Audit Gate Failed: {viols}")
+        audit_conf = str(audit_res["grounding_confidence"])
 
         _emit("PROCESSING", "SYNCING_ARTIFACTS_TO_OBJECT_STORE", 85)
         uploaded_artifacts = store.sync_dir_up(out_dir, f"{remote_prefix}/output")

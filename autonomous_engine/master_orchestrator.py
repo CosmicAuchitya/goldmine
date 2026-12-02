@@ -138,6 +138,34 @@ def _compute_fact_duplicate_keys(fact_parquet: Path, primary_id_col: str) -> int
                 pass
 
 
+def _stamp_authoritative_evidence_identity(out_path: Path, run_id: str, dataset_name: str) -> None:
+    """
+    Stamps authoritative run_id and dataset_name into core JSON evidence artifacts so
+    the fail-closed anti-hallucination audit can verify cross-artifact lineage identity.
+    """
+    import json as _json_id
+
+    for fname in ("execution_blueprint.json", "canonical_evidence_graph.json", "semantic_metrics_manifest.json"):
+        fpath = out_path / fname
+        if not fpath.exists():
+            continue
+        try:
+            payload = _json_id.loads(fpath.read_text(encoding="utf-8"))
+            if not isinstance(payload, dict):
+                continue
+            payload["run_id"] = run_id
+            payload["dataset_name"] = dataset_name
+            if fname == "semantic_metrics_manifest.json" and isinstance(payload.get("governance"), dict):
+                payload["governance"]["run_id"] = run_id
+                payload["governance"]["dataset_name"] = dataset_name
+            if fname == "canonical_evidence_graph.json" and isinstance(payload.get("dataset_scope"), dict):
+                payload["dataset_scope"]["run_id"] = run_id
+                payload["dataset_scope"]["dataset_name"] = dataset_name
+            fpath.write_text(_json_id.dumps(payload, indent=2, default=str), encoding="utf-8")
+        except Exception:
+            pass
+
+
 def run_master_pipeline(
     data_dir: str = "raw_data",
     output_dir: str = "output",
@@ -148,6 +176,8 @@ def run_master_pipeline(
     region_profile: Optional[str] = None,
     business_category: Optional[str] = "auto",
     business_sub_category: Optional[str] = None,
+    run_id: Optional[str] = None,
+    dataset_name: Optional[str] = None,
 ) -> bool:
     start_total = time.time()
     data_path = Path(data_dir).resolve()
@@ -179,9 +209,10 @@ def run_master_pipeline(
     out_path.mkdir(parents=True, exist_ok=True)
     cache_path.mkdir(parents=True, exist_ok=True)
 
-    dataset_label = data_path.parent.name if data_path.name == "raw_data" and data_path.parent.name else data_path.name
+    dataset_label = str(dataset_name).strip() if dataset_name else (data_path.parent.name if data_path.name == "raw_data" and data_path.parent.name else data_path.name)
     run_mgr = RunManager(dataset_name=dataset_label)
-    print(f"[*] Initialized Isolated Run Workspace: {run_mgr.run_id}")
+    authoritative_run_id = str(run_id).strip() if run_id else str(run_mgr.run_id)
+    print(f"[*] Initialized Isolated Run Workspace: {authoritative_run_id}")
     print(f"[*] Execution Mode                    : {mode.upper()}")
 
     # Concurrency-safe isolated staging paths inside runs/<run_id>/artifacts/ (zero shared mutable state)
@@ -416,14 +447,27 @@ def run_master_pipeline(
 
     if run_anti_hallucination_audit is not None:
         try:
+            _stamp_authoritative_evidence_identity(out_path, authoritative_run_id, dataset_label)
             bp_file = out_path / "execution_blueprint.json"
-            audit_res = run_anti_hallucination_audit(str(out_path), str(bp_file) if bp_file.exists() else None)
+
+            def _strict_prod_audit(target_out: str, target_bp: str = None) -> Dict[str, Any]:
+                return run_anti_hallucination_audit(
+                    target_out,
+                    target_bp,
+                    require_complete_evidence=True,
+                    evidence_profile="production",
+                    expected_run_id=authoritative_run_id,
+                    expected_dataset_name=dataset_label,
+                )
+
+            audit_res = _strict_prod_audit(str(out_path), str(bp_file) if bp_file.exists() else None)
 
             # Closed-Loop Logical & Structural Self-Healing Supervisor (0 extra LLM tokens)
             def _resynthesize_downstream(target_out_dir: str, _active_bp: str) -> None:
                 synthesize_deliverables(target_out_dir)
                 synthesize_semantic_and_viz(target_out_dir)
                 synthesize_bespoke_dashboard(target_out_dir, use_llm=False)
+                _stamp_authoritative_evidence_identity(Path(target_out_dir), authoritative_run_id, dataset_label)
 
             heal_res = audit_and_heal_logical_structural(
                 data_dir=str(data_path),
@@ -433,7 +477,7 @@ def run_master_pipeline(
                 mode=mode,
                 expected_initial_rows=initial_rows,
                 expected_pk=blueprint.get("primary_id_column", ""),
-                run_anti_hallucination_fn=run_anti_hallucination_audit,
+                run_anti_hallucination_fn=_strict_prod_audit,
                 resynthesize_downstream_fn=_resynthesize_downstream,
                 audit_res=audit_res,
                 cartesian_drift=cartesian_drift,

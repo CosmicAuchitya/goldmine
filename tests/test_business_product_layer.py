@@ -511,9 +511,48 @@ def test_fastapi_health_endpoint(client):
 # =============================================================================
 # 12. FASTAPI: ASK ENDPOINT & PATH TRAVERSAL DEFENSE
 # =============================================================================
+def test_resolve_safe_workspace_path_cross_platform_traversal_and_unc_blocks(tmp_path):
+    """Platform-independent regression test for POSIX + Windows separators, drives, UNC & NUL."""
+    ws = tmp_path / "workspace"
+    nested = ws / "runs" / "uploads" / "safe_run"
+    nested.mkdir(parents=True)
+
+    # Legitimate relative & in-workspace paths pass
+    assert resolve_safe_workspace_path("runs/uploads/safe_run", ws) == nested.resolve()
+    assert resolve_safe_workspace_path(str(nested), ws) == nested.resolve()
+
+    # Cross-platform adversarial payloads MUST ALL raise ValueError regardless of host OS
+    adversarial = [
+        "",
+        "../../etc/passwd",
+        "../../Windows/System32",
+        "..\\..\\secret",
+        "runs\\..\\..\\secret",
+        "runs/../../secret",
+        "\\\\evil-server\\share\\secret",
+        "//evil-server/share/secret",
+        "\\Windows\\System32",
+        "C:secret.csv",
+        "C:\\Windows\\System32",
+        "runs/safe\x00/../../etc/passwd",
+        "runs/file.csv:ads",
+    ]
+    for payload in adversarial:
+        with pytest.raises(ValueError):
+            resolve_safe_workspace_path(payload, ws)
+
+
 def test_fastapi_ask_path_traversal_defense_always_runs(client):
     """Critical Path Traversal Security Gate — NEVER skipped in clean CI clones."""
-    for bad_path in ("../../Windows/System32", "../../../etc/passwd", "..\\..\\secret"):
+    for bad_path in (
+        "../../Windows/System32",
+        "../../../etc/passwd",
+        "..\\..\\secret",
+        "runs\\..\\..\\secret",
+        "\\\\evil-server\\share\\secret",
+        "//evil-server/share/secret",
+        "C:\\Windows\\System32",
+    ):
         trap_resp = client.post(
             "/api/v1/ask",
             json={

@@ -62,11 +62,52 @@ except ImportError:
         def resolve_canonical_target_and_cost(df, blueprint=None):
             return {}
 
+# Explicit, documented Evidence Profiles for fail-closed audit enforcement:
+# - "production": Mandatory for all live API, orchestrator, and worker run-completion gates.
+# - "benchmark": Legacy/historical Kaggle benchmark profile (manifest + executive dossier).
+# - "minimal": Isolated unit-test profile (explicit opt-in only; never used in production).
+EVIDENCE_PROFILES: Dict[str, tuple] = {
+    "production": (
+        "execution_blueprint.json",
+        "semantic_metrics_manifest.json",
+        "canonical_evidence_graph.json",
+        "mastermind_cognitive_graph.json",
+        "profit_loss_human_mind.json",
+        "DATA_XRAY_EXECUTIVE_DOSSIER.md",
+        "PLAIN_BUSINESS_SUMMARY.md",
+    ),
+    "benchmark": (
+        "semantic_metrics_manifest.json",
+        "DATA_XRAY_EXECUTIVE_DOSSIER.md",
+    ),
+    "minimal": (),
+}
+
+
+def run_strict_production_audit(
+    output_dir: str,
+    blueprint_path: str = None,
+    *,
+    expected_run_id: Optional[str] = None,
+    expected_dataset_name: Optional[str] = None,
+) -> Dict[str, Any]:
+    """Fail-closed production evidence audit enforcing the full 'production' profile and authoritative identity."""
+    return run_anti_hallucination_audit(
+        output_dir,
+        blueprint_path,
+        require_complete_evidence=True,
+        evidence_profile="production",
+        expected_run_id=expected_run_id,
+        expected_dataset_name=expected_dataset_name,
+    )
+
+
 def run_anti_hallucination_audit(
     output_dir: str,
     blueprint_path: str = None,
     *,
     require_complete_evidence: bool = False,
+    evidence_profile: Optional[str] = None,
     expected_run_id: Optional[str] = None,
     expected_dataset_name: Optional[str] = None,
 ) -> Dict[str, Any]:
@@ -77,6 +118,7 @@ def run_anti_hallucination_audit(
         return {
             "status": "FAILED",
             "grounding_confidence": "FAILED - CRITICAL INVARIANT VIOLATION",
+            "evidence_profile": evidence_profile or ("production" if require_complete_evidence else "minimal"),
             "reason": "No fact Parquet table found to audit",
             "physics_invariant_violations": ["Check 9.0 Missing Mandatory Evidence Artifact: No fact Parquet table found!"],
         }
@@ -92,6 +134,7 @@ def run_anti_hallucination_audit(
             output_dir,
             blueprint_path,
             require_complete_evidence=require_complete_evidence,
+            evidence_profile=evidence_profile,
             expected_run_id=expected_run_id,
             expected_dataset_name=expected_dataset_name,
         )
@@ -110,6 +153,7 @@ def _run_anti_hallucination_audit_body(
     blueprint_path: str = None,
     *,
     require_complete_evidence: bool = False,
+    evidence_profile: Optional[str] = None,
     expected_run_id: Optional[str] = None,
     expected_dataset_name: Optional[str] = None,
 ) -> Dict[str, Any]:
@@ -518,17 +562,23 @@ def _run_anti_hallucination_audit_body(
             )
 
     # AUDIT CHECK 9: Enterprise Semantic Manifest, Live SQL Execution & Governance Checklist Gate
-    if require_complete_evidence:
-        for req_artifact in (
-            "semantic_metrics_manifest.json",
-            "canonical_evidence_graph.json",
-            "mastermind_cognitive_graph.json",
-            "profit_loss_human_mind.json",
-        ):
-            if not (out_path / req_artifact).exists():
-                physics_violations.append(
-                    f"Check 9.0 Missing Mandatory Evidence Artifact: '{req_artifact}' not found in output directory!"
-                )
+    active_profile = str(evidence_profile).strip().lower() if evidence_profile is not None else ("production" if require_complete_evidence else "minimal")
+    if require_complete_evidence or evidence_profile is not None:
+        if active_profile not in EVIDENCE_PROFILES:
+            physics_violations.append(
+                f"Check 9.0 Invalid Evidence Profile: '{active_profile}' is not in {sorted(EVIDENCE_PROFILES.keys())}!"
+            )
+        else:
+            for req_artifact in EVIDENCE_PROFILES[active_profile]:
+                art_path = out_path / req_artifact
+                if not art_path.exists():
+                    physics_violations.append(
+                        f"Check 9.0 Missing Mandatory Evidence Artifact ({active_profile}): '{req_artifact}' not found in output directory!"
+                    )
+                elif art_path.stat().st_size == 0:
+                    physics_violations.append(
+                        f"Check 9.0 Empty Mandatory Evidence Artifact ({active_profile}): '{req_artifact}' is 0 bytes!"
+                    )
 
     manifest_file = out_path / "semantic_metrics_manifest.json"
     m_data_loaded: Dict[str, Any] = {}
@@ -1415,6 +1465,7 @@ def _run_anti_hallucination_audit_body(
 
     audit_report = {
         "dataset_audited": fact_parquet.name,
+        "evidence_profile": active_profile,
         "total_ground_truth_records": total_records,
         "total_columns_verified": len(fact_cols),
         "target_metric": target_col,

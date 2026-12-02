@@ -241,10 +241,44 @@ def quote_sql_ident(ident: str) -> str:
 def resolve_safe_workspace_path(user_path: str, workspace_root: Optional[Path] = None) -> Path:
     """
     Resolves a user-supplied path and verifies it stays strictly within workspace_root,
-    preventing directory traversal outside the repository boundary.
+    enforcing cross-platform (POSIX + Windows) path-traversal, drive-path, and UNC guards
+    before canonical resolution.
     """
     root = (workspace_root or Path.cwd()).resolve()
-    raw_p = Path(str(user_path or "").strip())
+    raw = str(user_path or "").strip()
+    if not raw:
+        raise ValueError("Security Violation: Empty workspace path rejected.")
+    if "\x00" in raw:
+        raise ValueError(f"Security Violation: Null byte in path '{user_path}' rejected.")
+
+    # Reject UNC network paths (\\server\share, //server/share) and leading backslash roots on all OSes
+    if raw.startswith("\\\\") or raw.startswith("//") or raw.startswith("\\"):
+        raise ValueError(
+            f"Security Violation: UNC or root-anchored backslash path '{user_path}' rejected."
+        )
+
+    # Reject Windows drive-letter paths on POSIX and drive-relative forms (e.g. C:foo) everywhere
+    if re.match(r"^[A-Za-z]:", raw):
+        if os.name != "nt" or len(raw) < 3 or raw[2] not in ("/", "\\"):
+            raise ValueError(
+                f"Security Violation: Windows drive path '{user_path}' rejected."
+            )
+
+    # Enforce traversal check across BOTH POSIX ('/') and Windows ('\') path separators
+    segments = [seg for seg in re.split(r"[/\\]+", raw) if seg]
+    if any(seg == ".." for seg in segments):
+        raise ValueError(
+            f"Security Violation: Directory traversal segment ('..') in path '{user_path}' rejected."
+        )
+    # Reject embedded Windows drive / NTFS alternate data stream colons outside leading drive prefix
+    start_idx = 1 if (os.name == "nt" and re.match(r"^[A-Za-z]:$", segments[0] if segments else "")) else 0
+    if any(":" in seg for seg in segments[start_idx:]):
+        raise ValueError(
+            f"Security Violation: Disallowed colon/drive specifier in path '{user_path}' rejected."
+        )
+
+    normalized_raw = raw.replace("\\", "/") if os.name != "nt" else raw
+    raw_p = Path(normalized_raw)
     resolved = raw_p.resolve() if raw_p.is_absolute() else (root / raw_p).resolve()
     if not resolved.is_relative_to(root):
         raise ValueError(

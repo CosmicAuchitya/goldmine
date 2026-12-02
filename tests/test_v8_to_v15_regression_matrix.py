@@ -360,6 +360,14 @@ def _seed_complete_evidence_dir(out_dir: Path, df: pd.DataFrame, *, run_id: str 
         },
     }
     (out_dir / "semantic_metrics_manifest.json").write_text(json.dumps(manifest, indent=2), encoding="utf-8")
+    (out_dir / "DATA_XRAY_EXECUTIVE_DOSSIER.md").write_text(
+        f"# Executive Dossier\nAudited {len(df):,} records for `{dataset_name}`.\n", encoding="utf-8"
+    )
+    (out_dir / "PLAIN_BUSINESS_SUMMARY.md").write_text(
+        f"## Executive Business Summary\nAudited {len(df):,} total records with {int(y_loss.sum()):,} margin-loss events.\n\n"
+        f"## Business X-Ray Summary\nKul {len(df):,} records ka audit complete hua aur {int(y_loss.sum()):,} loss events mile.\n",
+        encoding="utf-8",
+    )
     return bp
 
 
@@ -453,3 +461,95 @@ def test_matrix_step3_mandatory_audit_fails_closed_all_scenarios(tmp_path: Path)
     assert res_fin["grounding_confidence"] != "100.0% VERIFIED TRUTH"
     assert any("Tampered Financial Portfolio Volume" in v for v in res_fin["physics_invariant_violations"])
     assert any("Tampered Financial Exposure / Capital Drag" in v for v in res_fin["physics_invariant_violations"])
+
+    # Explicit 'benchmark' profile allows legacy benchmark dirs with manifest+dossier while 'production' fails closed
+    legacy_dir = tmp_path / "legacy_benchmark"
+    legacy_dir.mkdir()
+    df.to_parquet(legacy_dir / "bi_ready_fact.parquet", index=False)
+    (legacy_dir / "execution_blueprint.json").write_text(bp.read_text(encoding="utf-8"), encoding="utf-8")
+    (legacy_dir / "semantic_metrics_manifest.json").write_text(
+        (base_dir / "semantic_metrics_manifest.json").read_text(encoding="utf-8"), encoding="utf-8"
+    )
+    (legacy_dir / "DATA_XRAY_EXECUTIVE_DOSSIER.md").write_text("# Legacy Benchmark Dossier\n", encoding="utf-8")
+    res_legacy_ok = run_anti_hallucination_audit(str(legacy_dir), str(legacy_dir / "execution_blueprint.json"), evidence_profile="benchmark")
+    assert res_legacy_ok["grounding_confidence"] == "100.0% VERIFIED TRUTH"
+    res_legacy_prod_fail = run_anti_hallucination_audit(str(legacy_dir), str(legacy_dir / "execution_blueprint.json"), evidence_profile="production")
+    assert res_legacy_prod_fail["grounding_confidence"] != "100.0% VERIFIED TRUTH"
+
+
+def test_matrix_production_pipeline_and_worker_enforce_strict_fail_closed_audit(tmp_path: Path):
+    """Proves real production pipeline stamps authoritative run/dataset identity and worker fails closed on missing evidence."""
+    from autonomous_engine.db_adapter import DatabaseAdapter
+    from autonomous_engine.master_orchestrator import run_master_pipeline
+    from autonomous_engine.queue_backend import DistributedQueueBackend
+    from autonomous_engine.storage_backend import LocalStorageBackend
+    from autonomous_engine.worker_entry import execute_pipeline_job_task
+
+    # 1. Production orchestrator stamps authoritative run_id & dataset_name and passes strict production audit
+    raw_dir = tmp_path / "raw_data"
+    out_dir = tmp_path / "output"
+    cache_dir = tmp_path / "cache"
+    raw_dir.mkdir(); out_dir.mkdir(); cache_dir.mkdir()
+    rng = np.random.default_rng(77)
+    n_prod = 240
+    courier = rng.choice(["BlueDart", "SlowExpress", "Delhivery"], size=n_prod, p=[0.4, 0.3, 0.3])
+    transit_days = np.where(courier == "SlowExpress", rng.uniform(5.0, 14.0, n_prod), rng.uniform(1.0, 6.0, n_prod)).round(2)
+    is_rto = ((courier == "SlowExpress") & (transit_days > 8.0) | (rng.random(n_prod) < 0.08)).astype(int)
+    pd.DataFrame({
+        "order_id": [f"ORD-{i:04d}" for i in range(n_prod)],
+        "order_date": pd.date_range("2025-01-01", periods=n_prod, freq="D").strftime("%Y-%m-%d"),
+        "courier": courier,
+        "region": rng.choice(["North", "South", "West"], size=n_prod),
+        "transit_days": transit_days,
+        "amount": rng.uniform(350.0, 2800.0, n_prod).round(2),
+        "is_rto": is_rto,
+    }).to_csv(raw_dir / "prod_orders.csv", index=False)
+    ok = run_master_pipeline(
+        data_dir=str(raw_dir),
+        output_dir=str(out_dir),
+        cache_dir=str(cache_dir),
+        mode="templated",
+        run_id="run_prod_strict_001",
+        dataset_name="prod_orders",
+    )
+    assert ok is True
+    strict_res = run_anti_hallucination_audit(
+        str(out_dir),
+        str(out_dir / "execution_blueprint.json"),
+        require_complete_evidence=True,
+        evidence_profile="production",
+        expected_run_id="run_prod_strict_001",
+        expected_dataset_name="prod_orders",
+    )
+    assert strict_res["grounding_confidence"] == "100.0% VERIFIED TRUTH"
+    assert strict_res["evidence_profile"] == "production"
+
+    # 2. Stateless worker MUST fail closed (status=FAILED, never COMPLETED) when mandatory evidence is missing!
+    db = DatabaseAdapter(tmp_path / "worker_jobs.sqlite")
+    with db.connect() as conn:
+        conn.execute(
+            "CREATE TABLE jobs (job_id TEXT PRIMARY KEY, tenant_id TEXT, run_root TEXT, mode TEXT, "
+            "region_profile TEXT, language TEXT, target_override TEXT, cost_override TEXT, "
+            "status TEXT, current_stage TEXT, progress_pct INTEGER, created_at REAL, "
+            "started_at REAL, completed_at REAL, error TEXT, result_json TEXT)"
+        )
+        conn.execute(
+            "INSERT INTO jobs (job_id, tenant_id, run_root, mode, region_profile, language, status, current_stage, progress_pct, created_at) "
+            "VALUES ('job_incomplete_1', 't_sec', '.', 'templated', 'IN', 'en', 'QUEUED', 'QUEUED', 0, 1.0)"
+        )
+    store = LocalStorageBackend(tmp_path / "obj_store")
+    store.sync_dir_up(raw_dir, "tenants/t_sec/runs/job_incomplete_1/raw_data")
+    q_bus = DistributedQueueBackend(redis_url="", max_local_workers=1)
+
+    with pytest.raises(RuntimeError, match="Production Anti-Hallucination Audit Gate Failed"):
+        execute_pipeline_job_task(
+            {"job_id": "job_incomplete_1", "tenant_id": "t_sec", "remote_prefix": "tenants/t_sec/runs/job_incomplete_1"},
+            db_adapter=db,
+            storage=store,
+            queue_backend=q_bus,
+            pipeline_runner=lambda **_kw: True,  # writes ZERO artifacts -> MUST fail closed!
+        )
+    with db.connect() as conn:
+        row = conn.execute("SELECT status, error FROM jobs WHERE job_id = 'job_incomplete_1'").fetchone()
+    assert row["status"] == "FAILED"
+    assert "Anti-Hallucination Audit Gate Failed" in str(row["error"])

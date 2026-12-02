@@ -484,7 +484,12 @@ if source_mode == "📤 Upload My Business Files (Zero-Code)":
 
                 if success:
                     try:
-                        audit_res = run_anti_hallucination_audit(str(staging_out), str(staging_out / "execution_blueprint.json"))
+                        audit_res = run_anti_hallucination_audit(
+                            str(staging_out),
+                            str(staging_out / "execution_blueprint.json"),
+                            require_complete_evidence=True,
+                            evidence_profile="production",
+                        )
                     except Exception as ae:
                         audit_res = {"grounding_confidence": f"AUDIT ERROR: {ae}"}
                     elapsed = time.time() - t_start

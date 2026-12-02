@@ -10,12 +10,24 @@
 
 ### 0. Reproducible Dependency Setup (Matches CI & Docker)
 ```bash
-# Install the exact hash-verified transitive dependency set (Python 3.12+)
+# Local / CI core setup (hash-verified transitive lockfile, Python 3.12+)
 pip install --require-hashes -r requirements.lock
 
-# Regenerate requirements.lock after updating requirements.txt:
+# Full Docker / cloud-driver setup (includes hash-verified psycopg, redis, rq, boto3)
+pip install --require-hashes -r requirements-docker.lock
+
+# Regenerate lockfiles deterministically after updating requirements.txt / requirements-cloud.txt:
 # uv pip compile requirements.txt --universal --generate-hashes --python-version 3.12 -o requirements.lock
+# uv pip compile requirements.txt requirements-cloud.txt --universal --generate-hashes --python-version 3.12 -o requirements-docker.lock
 ```
+
+### CI Governance & Required `main` Branch Protection Checks
+In GitHub Repository Settings → **Branches** → **Branch protection rules** for `main`, enable:
+- **Require a pull request before merging**
+- **Require status checks to pass before merging** (strict / up-to-date branch required):
+  - `release-gate-360` (Frontend Parity, Cloud Preflight, Release Gate + P0 API Contracts, Mandatory V8–V15.1 Regression Matrix, Core Security & Hardening Suites with `-rs` skip visibility)
+  - `fastapi-compatibility-lane` (OpenAPI Route Contracts & Auth verified against latest supported FastAPI)
+- **Do not allow bypassing the above settings** (enforce on administrators)
 
 ### 1. SaaS Web Application (FastAPI + Zero-CDN Executive Console)
 ```bash

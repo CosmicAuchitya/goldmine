@@ -44,7 +44,7 @@ try:
     from .common_utils import resolve_safe_workspace_path
     from .kaggle_harvester import safe_extract_zip
     from .master_orchestrator import run_master_pipeline
-    from .anti_hallucination_guard import run_anti_hallucination_audit
+    from .anti_hallucination_guard import run_anti_hallucination_audit, run_strict_production_audit
     from .conversational_qa_engine import ConversationalBusinessQAEngine
     from .action_ledger import ActionLedger
     from .decision_outcome_tracker import DecisionOutcomeTracker
@@ -73,7 +73,7 @@ except ImportError:
     from common_utils import resolve_safe_workspace_path
     from kaggle_harvester import safe_extract_zip
     from master_orchestrator import run_master_pipeline
-    from anti_hallucination_guard import run_anti_hallucination_audit
+    from anti_hallucination_guard import run_anti_hallucination_audit, run_strict_production_audit
     from conversational_qa_engine import ConversationalBusinessQAEngine
     from action_ledger import ActionLedger
     from decision_outcome_tracker import DecisionOutcomeTracker
@@ -889,9 +889,8 @@ def _execute_job_in_background(job_id: str) -> None:
             mode=pipeline_mode,
             target_override=job.target_override,
             cost_override=job.cost_override,
-            region_profile=job.region_profile,
-            business_category=getattr(job, "business_category", "auto"),
-            business_sub_category=getattr(job, "business_sub_category", None),
+            region_profile=job.region_profile, run_id=job_id,
+            business_category=getattr(job, "business_category", "auto"), business_sub_category=getattr(job, "business_sub_category", None),
         )
         if not success:
             job.status = "FAILED"
@@ -904,12 +903,12 @@ def _execute_job_in_background(job_id: str) -> None:
         job.progress_pct = 80
         job_manager.persist_job(job)
 
-        # Anti-Hallucination Guard Audit
+        # Anti-Hallucination Guard Audit (Strict Production Evidence Profile — Fail-Closed)
         job.current_stage = "Anti-Hallucination Guard: Physical DuckDB SQL Grounding Audit"
         job.progress_pct = 90
         job_manager.persist_job(job)
         bp_path = staging_out / "execution_blueprint.json"
-        audit_res = run_anti_hallucination_audit(str(staging_out), str(bp_path))
+        audit_res = run_strict_production_audit(str(staging_out), str(bp_path), expected_run_id=job_id)
         if audit_res.get("grounding_confidence") != "100.0% VERIFIED TRUTH":
             violations = audit_res.get("physics_invariant_violations", [])
             job.status = "FAILED"
@@ -1800,8 +1799,7 @@ async def analyze_upload(
             target_override=target_override,
             cost_override=cost_override,
             region_profile=region_profile,
-            business_category=safe_biz_cat,
-            business_sub_category=safe_biz_sub,
+            business_category=safe_biz_cat, business_sub_category=safe_biz_sub, run_id=run_id,
         )
 
         if not success:
@@ -1812,7 +1810,7 @@ async def analyze_upload(
             )
 
         bp_path = staging_out / "execution_blueprint.json"
-        audit_res = await asyncio.to_thread(run_anti_hallucination_audit, str(staging_out), str(bp_path))
+        audit_res = await asyncio.to_thread(run_strict_production_audit, str(staging_out), str(bp_path), expected_run_id=run_id)
 
         if audit_res.get("grounding_confidence") != "100.0% VERIFIED TRUTH":
             violations = audit_res.get("physics_invariant_violations", [])
@@ -2573,7 +2571,7 @@ async def ingest_from_live_connector(req: ConnectorIngestRequest, request: Reque
             mode="templated",
             target_override=req.target_override,
             cost_override=req.cost_override,
-            region_profile=eff_region
+            region_profile=eff_region, run_id=run_id,
         )
         if not success:
             raise HTTPException(
@@ -2582,7 +2580,7 @@ async def ingest_from_live_connector(req: ConnectorIngestRequest, request: Reque
             )
 
         bp_path = staging_out / "execution_blueprint.json"
-        audit_res = await asyncio.to_thread(run_anti_hallucination_audit, str(staging_out), str(bp_path))
+        audit_res = await asyncio.to_thread(run_strict_production_audit, str(staging_out), str(bp_path), expected_run_id=run_id)
         if audit_res.get("grounding_confidence") != "100.0% VERIFIED TRUTH":
             violations = audit_res.get("physics_invariant_violations", [])
             raise HTTPException(
@@ -3115,14 +3113,14 @@ def sync_real_live_provider(req: RealLiveConnectorRequest, request: Request) -> 
         output_dir=str(out_dir),
         cache_dir=str(cache_dir),
         mode="templated",
-        region_profile=req.region_profile,
+        region_profile=req.region_profile, run_id=run_id,
     )
     if not ok:
         shutil.rmtree(staging_root, ignore_errors=True)
         raise HTTPException(status_code=status.HTTP_500_INTERNAL_SERVER_ERROR, detail="Pipeline execution failed on live fetched data.")
 
     bp_path = out_dir / "execution_blueprint.json"
-    audit_res = run_anti_hallucination_audit(str(out_dir), str(bp_path))
+    audit_res = run_strict_production_audit(str(out_dir), str(bp_path), expected_run_id=run_id)
     if audit_res.get("grounding_confidence") != "100.0% VERIFIED TRUTH":
         violations = audit_res.get("physics_invariant_violations", [])
         shutil.rmtree(staging_root, ignore_errors=True)
@@ -3268,13 +3266,13 @@ def _execute_oauth_vault_sync(
         output_dir=str(out_dir),
         cache_dir=str(cache_dir),
         mode="templated",
-        region_profile=region_profile,
+        region_profile=region_profile, run_id=run_id,
     )
     if not ok:
         raise HTTPException(status_code=status.HTTP_500_INTERNAL_SERVER_ERROR, detail="Pipeline failed on OAuth synced records.")
 
     bp_path = out_dir / "execution_blueprint.json"
-    audit_res = run_anti_hallucination_audit(str(out_dir), str(bp_path))
+    audit_res = run_strict_production_audit(str(out_dir), str(bp_path), expected_run_id=run_id)
     if audit_res.get("grounding_confidence") != "100.0% VERIFIED TRUTH":
         violations = audit_res.get("physics_invariant_violations", [])
         raise HTTPException(
