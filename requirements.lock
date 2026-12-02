@@ -15,6 +15,8 @@ jinja2==3.1.6
 requests==2.31.0
 python-dotenv==1.2.1
 openpyxl==3.1.5
+pymupdf==1.27.2.2
+pypdf==6.9.2
 google-genai==2.20.0
 streamlit==1.55.0
 pytest==9.0.2

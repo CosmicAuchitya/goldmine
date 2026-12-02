@@ -241,12 +241,15 @@ def test_v8_guard_check14_catches_cashflow_tampering(tmp_path):
     assert any("Aging Sum Breach" in v for v in viols)
 
 
-def test_v8_live_fastapi_router_endpoints(tmp_path):
-    """Live FastAPI TestClient audit of all V8.0 routes on Nexura & messy Excel upload."""
+def test_v8_live_fastapi_router_endpoints(tmp_path, monkeypatch):
+    """Live FastAPI TestClient audit of all V8.0 routes using a self-contained run & messy Excel upload."""
+    import shutil
+    import uuid
     from fastapi.testclient import TestClient
-    from autonomous_engine.api_server import app
+    from autonomous_engine import api_server, goal_pace_tracker
 
-    client = TestClient(app)
+    monkeypatch.setattr(goal_pace_tracker, "_DEFAULT_GOALS_PATH", tmp_path / "v8_goal_targets.json")
+    client = TestClient(api_server.app)
     assert client.get("/health").json()["version"] == "8.0.0"
 
     # 1. POST /api/v1/v8/clean-excel
@@ -263,35 +266,79 @@ def test_v8_live_fastapi_router_endpoints(tmp_path):
     assert xl_j["receipt"]["rows_final"] == 3
     assert "Ramesh Kirana" in xl_j["cleaned_csv_text"]
 
-    # 2. GET /api/v1/v8/cashflow/nexura_lifestyle_brand
-    r_cf = client.get("/api/v1/v8/cashflow/nexura_lifestyle_brand")
-    assert r_cf.status_code == 200
-    cf_j = r_cf.json()["cashflow"]
-    assert cf_j["is_applicable"] is True
-    assert len(cf_j["aging_buckets"]) == 4
-    assert len(cf_j["top_overdue_parties"]) >= 2
+    # Build a self-contained synthetic run under runs/uploads/<run_id>/output (no untracked showcase dependency)
+    run_id = f"v8_ci_self_test_{uuid.uuid4().hex[:8]}"
+    run_root = api_server.WORKSPACE_ROOT / "runs" / "uploads" / run_id
+    out_dir = run_root / "output"
+    out_dir.mkdir(parents=True, exist_ok=True)
+    try:
+        rng = np.random.default_rng(42)
+        n = 120
+        df_syn = pd.DataFrame({
+            "order_date": pd.date_range("2025-01-01", "2025-06-30", periods=n).strftime("%Y-%m-%d"),
+            "party_name": (["Patel Agency", "Sharma Mart", "Verma Foods", "Safe Buyer"] * (n // 4))[:n],
+            "branch": (["North_Hub"] * (n // 2)) + (["South_Hub"] * (n - n // 2)),
+            "invoice_amount": rng.uniform(5000.0, 25000.0, n).round(2),
+            "days_overdue": np.where(np.arange(n) < 60, 15, 105),
+            "is_unpaid": np.concatenate([rng.binomial(1, 0.12, n // 2), rng.binomial(1, 0.45, n - n // 2)]),
+        })
+        df_syn.to_parquet(out_dir / "bi_ready_fact.parquet", index=False)
 
-    # 3. GET /api/v1/v8/compare/nexura_lifestyle_brand/options + POST compare
-    r_opt = client.get("/api/v1/v8/compare/nexura_lifestyle_brand/options")
-    assert r_opt.status_code == 200
-    opt_j = r_opt.json()
-    assert opt_j["has_periods"] is True
-    seg = opt_j["default_segment"]
-    r_cmp = client.post(
-        "/api/v1/v8/compare/nexura_lifestyle_brand",
-        json={"mode": "segment", "dimension": seg["column"], "value_a": seg["a"], "value_b": seg["b"]},
-    )
-    assert r_cmp.status_code == 200
-    assert len(r_cmp.json()["comparison"]["comparison_rows"]) >= 4
+        total_vol = float(df_syn["invoice_amount"].sum())
+        bad_mask = df_syn["is_unpaid"] == 1
+        total_drag = float(df_syn.loc[bad_mask, "invoice_amount"].sum())
+        total_events = int(bad_mask.sum())
+        manifest = {
+            "governance": {"audited_fact_records": n},
+            "target_outcome": {
+                "column_name": "is_unpaid",
+                "target_description": "Unpaid / Overdue Invoices",
+                "total_adverse_events": total_events,
+                "adverse_event_rate_pct": round((total_events / n) * 100.0, 2),
+            },
+            "financial_exposure": {
+                "monetary_column": "invoice_amount",
+                "currency_unit": "₹",
+                "total_adverse_capital_drag": round(total_drag, 2),
+                "total_portfolio_volume": round(total_vol, 2),
+            },
+        }
+        (out_dir / "semantic_metrics_manifest.json").write_text(json.dumps(manifest), encoding="utf-8")
+        (out_dir / "PLAIN_BUSINESS_SUMMARY.md").write_text(
+            "English summary.\n\n## 🇮🇳 Business X-Ray Summary\nHinglish summary.", encoding="utf-8"
+        )
 
-    # 4. GET & POST /api/v1/v8/goals/nexura_lifestyle_brand
-    r_g1 = client.get("/api/v1/v8/goals/nexura_lifestyle_brand")
-    assert r_g1.status_code == 200
-    assert len(r_g1.json()["goals"]["gauges"]) == 3
+        # 2. GET /api/v1/v8/cashflow/{run_id}
+        r_cf = client.get(f"/api/v1/v8/cashflow/{run_id}")
+        assert r_cf.status_code == 200
+        cf_j = r_cf.json()["cashflow"]
+        assert cf_j["is_applicable"] is True
+        assert len(cf_j["aging_buckets"]) == 4
+        assert len(cf_j["top_overdue_parties"]) >= 2
 
-    r_g2 = client.post(
-        "/api/v1/v8/goals/nexura_lifestyle_brand",
-        json={"sales_target": 2500000, "max_problem_rate_pct": 7.5, "max_at_risk_budget": 1200000, "horizon_days": 30},
-    )
-    assert r_g2.status_code == 200
-    assert r_g2.json()["goals"]["is_custom_saved"] is True
+        # 3. GET /api/v1/v8/compare/{run_id}/options + POST compare
+        r_opt = client.get(f"/api/v1/v8/compare/{run_id}/options")
+        assert r_opt.status_code == 200
+        opt_j = r_opt.json()
+        assert opt_j["has_periods"] is True
+        seg = opt_j["default_segment"]
+        r_cmp = client.post(
+            f"/api/v1/v8/compare/{run_id}",
+            json={"mode": "segment", "dimension": seg["column"], "value_a": seg["a"], "value_b": seg["b"]},
+        )
+        assert r_cmp.status_code == 200
+        assert len(r_cmp.json()["comparison"]["comparison_rows"]) >= 4
+
+        # 4. GET & POST /api/v1/v8/goals/{run_id}
+        r_g1 = client.get(f"/api/v1/v8/goals/{run_id}")
+        assert r_g1.status_code == 200
+        assert len(r_g1.json()["goals"]["gauges"]) == 3
+
+        r_g2 = client.post(
+            f"/api/v1/v8/goals/{run_id}",
+            json={"sales_target": 2500000, "max_problem_rate_pct": 7.5, "max_at_risk_budget": 1200000, "horizon_days": 30},
+        )
+        assert r_g2.status_code == 200
+        assert r_g2.json()["goals"]["is_custom_saved"] is True
+    finally:
+        shutil.rmtree(run_root, ignore_errors=True)

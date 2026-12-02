@@ -18,23 +18,75 @@ jobs:
         with:
           python-version: "3.12"
           cache: "pip"
+          cache-dependency-path: requirements.lock
 
       - name: Set up Node.js (for web_client.html JS syntax gate)
         uses: actions/setup-node@v4
         with:
           node-version: "20"
 
-      - name: Install verified dependencies
+      - name: Install verified dependencies (locked)
         run: |
           python -m pip install --upgrade pip
-          pip install -r requirements.txt
+          pip install -r requirements.lock
 
       - name: Run 360-Degree Release Gate, Frontend Parity & Cloud Preflight
         run: |
-          python -m autonomous_engine.build_web_client --check
-          python -m autonomous_engine.cloud_preflight_verifier
-          python -m pytest tests/test_release_gate_360.py tests/test_db_fortress_and_p0_hardening.py -v
+          mkdir -p ci_artifacts
+          set -o pipefail
+          python -m autonomous_engine.build_web_client --check | tee ci_artifacts/build_web_client.log
+          python -m autonomous_engine.cloud_preflight_verifier | tee ci_artifacts/cloud_preflight.log
+          python -m pytest tests/test_release_gate_360.py tests/test_db_fortress_and_p0_hardening.py tests/test_p0_api_route_contracts.py -v --junitxml=ci_artifacts/junit_release_gate.xml 2>&1 | tee ci_artifacts/pytest_release_gate.log
+
+      - name: Run Mandatory V8–V15.1 Regression Suite & Evidence Matrix
+        run: |
+          mkdir -p ci_artifacts
+          set -o pipefail
+          python -m pytest \
+            tests/test_v8_business_command_suite.py \
+            tests/test_v9_principal_analyst_architecture.py \
+            tests/test_v10_universal_business_strategist.py \
+            tests/test_v11_mastermind_brain.py \
+            tests/test_v12_profit_loss_human_mind.py \
+            tests/test_v13_adversarial_profit_critic.py \
+            tests/test_v14_target_polarity_and_campaign_econ.py \
+            tests/test_v15_domain_action_reaction_brain.py \
+            tests/test_v15_1_retail_pos_semantic_guards.py \
+            tests/test_v8_to_v15_regression_matrix.py \
+            -v --junitxml=ci_artifacts/junit_v8_to_v15.xml 2>&1 | tee ci_artifacts/pytest_v8_to_v15.log
 
       - name: Run Core Regression, Security, Self-Healing & 6-Workstream Suites
         run: |
-          python -m pytest tests/test_audit11_all_fixes.py tests/test_weakness1_sales_stock_engine.py tests/test_weakness2_tally_and_pdf.py tests/test_weakness3_askai_cache_hinglish.py tests/test_weakness4_large_scale_streaming.py tests/test_weakness5_cloud_preflight.py tests/test_weakness6_modular_architecture.py tests/test_weakness_redteam_fixes.py tests/test_batch1_critical_hardening.py tests/test_batch2_high_hardening.py tests/test_batch3_proactive_and_ford_fix.py tests/test_self_healing_supervisor.py tests/test_p0_global_launch_hardening.py tests/test_business_product_layer.py tests/test_stage7_bespoke_dashboard.py tests/test_stage9_boardroom_judge.py tests/test_stage8_decision_prediction.py tests/test_global_i18n_43_languages.py tests/test_security_and_hardening.py tests/test_target_resolver.py tests/test_round5_global_hardening.py -q
+          mkdir -p ci_artifacts
+          set -o pipefail
+          python -m pytest \
+            tests/test_audit11_all_fixes.py \
+            tests/test_weakness1_sales_stock_engine.py \
+            tests/test_weakness2_tally_and_pdf.py \
+            tests/test_weakness3_askai_cache_hinglish.py \
+            tests/test_weakness4_large_scale_streaming.py \
+            tests/test_weakness5_cloud_preflight.py \
+            tests/test_weakness6_modular_architecture.py \
+            tests/test_weakness_redteam_fixes.py \
+            tests/test_batch1_critical_hardening.py \
+            tests/test_batch2_high_hardening.py \
+            tests/test_batch3_proactive_and_ford_fix.py \
+            tests/test_self_healing_supervisor.py \
+            tests/test_p0_global_launch_hardening.py \
+            tests/test_business_product_layer.py \
+            tests/test_stage7_bespoke_dashboard.py \
+            tests/test_stage9_boardroom_judge.py \
+            tests/test_stage8_decision_prediction.py \
+            tests/test_global_i18n_43_languages.py \
+            tests/test_security_and_hardening.py \
+            tests/test_target_resolver.py \
+            tests/test_round5_global_hardening.py \
+            -q --junitxml=ci_artifacts/junit_core_regression.xml 2>&1 | tee ci_artifacts/pytest_core_regression.log
+
+      - name: Preserve CI Logs, JUnit Reports & Preflight Artifacts
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: dataxray-ci-logs-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ci_artifacts/
+          retention-days: 30

@@ -210,7 +210,7 @@ def test_ast_security_gate_never_weakened_by_tier0(tmp_path: Path):
 
 
 def test_tiered_model_escalation_routes_pro_on_reasoning(monkeypatch):
-    pacer = PacedGeminiClient(max_calls_per_minute=28, quiet=True)
+    pacer = PacedGeminiClient(api_key="test-ci-key", max_calls_per_minute=28, quiet=True)
     seen_models = []
 
     def _spy_generate_content(contents, system_instruction=None, max_retries=5):
