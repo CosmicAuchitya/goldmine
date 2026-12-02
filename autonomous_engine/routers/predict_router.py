@@ -3,6 +3,8 @@ from typing import Any, Callable, Dict, List, Optional
 from fastapi import APIRouter, HTTPException, Query, Request, status
 from pydantic import BaseModel, Field
 
+from . import import_engine_module
+
 
 class DecisionSimulateRequest(BaseModel):
     decision_text: Optional[str] = Field(None, max_length=600, description="Plain English or Hinglish business decision (supports single or 'A AND B' combos)")
@@ -47,7 +49,8 @@ def build_predict_router(
             if code not in ("en", "hi"):
                 try:
                     import copy
-                    from ..global_i18n_engine import normalize_lang_code, translate_string_map
+                    _gi = import_engine_module("global_i18n_engine")
+                    normalize_lang_code, translate_string_map = _gi.normalize_lang_code, _gi.translate_string_map
                     norm_c = normalize_lang_code(code)
                     if norm_c not in ("en", "hi"):
                         data = copy.deepcopy(data)
@@ -97,7 +100,8 @@ def build_predict_router(
             code = str(req.target_lang or "en").strip()
             if code not in ("en", "hi"):
                 try:
-                    from ..global_i18n_engine import normalize_lang_code, translate_string_map
+                    _gi = import_engine_module("global_i18n_engine")
+                    normalize_lang_code, translate_string_map = _gi.normalize_lang_code, _gi.translate_string_map
                     norm_c = normalize_lang_code(code)
                     if norm_c not in ("en", "hi"):
                         flat: Dict[str, str] = {}

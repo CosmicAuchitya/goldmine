@@ -452,7 +452,11 @@ async def api_key_auth_middleware(request: Request, call_next):
             rid = path[len("/api/v1/i18n/translate-run/"):].strip("/").split("/")[0]
             is_public_demo_route = rid in PUBLIC_BENCHMARK_IDS
         elif not is_public_demo_route and request.method == "POST" and path.startswith(("/api/v1/boardroom/discuss/", "/api/v1/v8/compare/", "/api/v1/v8/goals/")):
-            rid = path.split("/", 5)[4].strip("/") if len(path.split("/")) > 4 else ""
+            rid = ""
+            for pfx in ("/api/v1/boardroom/discuss/", "/api/v1/v8/compare/", "/api/v1/v8/goals/"):
+                if path.startswith(pfx):
+                    rid = path[len(pfx):].strip("/").split("/")[0]
+                    break
             is_public_demo_route = rid in PUBLIC_BENCHMARK_IDS
 
         is_exempt = (path in exempt_exact) or is_public_demo_route

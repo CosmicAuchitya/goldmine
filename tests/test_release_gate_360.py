@@ -175,15 +175,37 @@ def test_gate4_frontend_js_syntax_i18n_parity_and_live_api_route_contract():
     assert not (data_i18n - hi_keys), f"Missing HI i18n keys: {sorted(data_i18n - hi_keys)}"
     assert not (en_keys ^ hi_keys), f"EN/HI key drift: {sorted(en_keys ^ hi_keys)}"
 
-    # 3. Every frontend apiFetch('/api/v1/...') prefix MUST exist on live FastAPI app.routes!
-    fe_paths = set(re.findall(r'apiFetch\([`"\'](/api/v1/[^`"\'$\?]+)', html))
-    be_routes = {getattr(rt, "path", "") for rt in api_server.app.routes}
-    be_prefixes = {re.sub(r"\{[^}]+\}", "", p) for p in be_routes if p.startswith("/api/v1/")}
-    unmatched = [
-        fp for fp in sorted(fe_paths)
-        if not any(fp.startswith(bp) or bp.startswith(fp) for bp in be_prefixes)
+    # 3. Every frontend /api/v1/... URL template AND HTTP method MUST match a live FastAPI route!
+    be_compiled = [
+        (
+            getattr(rt, "path", ""),
+            set(getattr(rt, "methods", set()) or []),
+            re.compile("^" + re.sub(r"\{[^}]+\}", "[^/]+", getattr(rt, "path", "")) + "$"),
+        )
+        for rt in api_server.app.routes
+        if getattr(rt, "path", "").startswith("/api/v1/")
     ]
-    assert not unmatched, f"Frontend calls non-existent API routes: {unmatched}"
+    url_matches = list(re.finditer(r"([`'\"])(/api/v1/(?:[^`'\"\$\n]|\$\{[^}]+\})+)\1", html))
+    assert len(url_matches) >= 40, f"Unexpectedly few frontend API calls discovered: {len(url_matches)}"
+    unmatched = []
+    method_mismatches = []
+    for m in url_matches:
+        raw_url = m.group(2)
+        if raw_url.endswith("/auth/"):
+            continue
+        norm_path = re.sub(r"\$\{[^}]+\}", "__VAR__", raw_url).split("?")[0]
+        ctx_after = html[m.start():min(len(html), m.end() + 180)]
+        mm = re.search(r"method\s*:\s*['\"]([A-Z]+)['\"]", ctx_after)
+        req_method = mm.group(1) if mm else "GET"
+        if "authModalMode" in html[max(0, m.start() - 100):m.end()] and ("register" in raw_url or "login" in raw_url):
+            req_method = "POST"
+        matched_routes = [(bp, bms) for bp, bms, rgx in be_compiled if rgx.match(norm_path)]
+        if not matched_routes:
+            unmatched.append(f"{req_method} {norm_path}")
+        elif not any(req_method in bms for _, bms in matched_routes):
+            method_mismatches.append(f"{req_method} {norm_path} -> {[sorted(bms) for _, bms in matched_routes]}")
+    assert not unmatched, f"Frontend calls non-existent API routes: {sorted(set(unmatched))}"
+    assert not method_mismatches, f"Frontend/Backend HTTP method mismatches: {sorted(set(method_mismatches))}"
 
 
 def test_gate5_database_fortress_health_and_api_smoke(tmp_path: Path):

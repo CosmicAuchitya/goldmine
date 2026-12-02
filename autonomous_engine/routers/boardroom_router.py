@@ -3,6 +3,8 @@ from typing import Any, Callable, Dict, List
 from fastapi import APIRouter, HTTPException, Query, Request, status
 from pydantic import BaseModel, Field
 
+from . import import_engine_module
+
 
 class BoardroomDiscussRequest(BaseModel):
     message: str = Field(..., min_length=2, max_length=1500, description="Founder's open-ended business question, team debate, CapEx pitch, or follow-up")
@@ -23,7 +25,7 @@ def build_boardroom_router(
         staging_out, run_tenant = resolve_staging_out(run_id)
         enforce_tenant_access(request, run_tenant, run_id=run_id, allow_public_benchmark=True)
         try:
-            from ..boardroom_decision_judge import BoardroomDecisionJudge
+            BoardroomDecisionJudge = import_engine_module("boardroom_decision_judge").BoardroomDecisionJudge
             eng = get_cached_decision_engine(staging_out)
             judge = BoardroomDecisionJudge(str(staging_out), engine=eng)
             starters = judge.get_discussion_starters()
@@ -32,7 +34,8 @@ def build_boardroom_router(
             badge_copy = dict(eng.model_metrics.get("blind_backtest_badge") or {}) if isinstance(eng.model_metrics.get("blind_backtest_badge"), dict) else eng.model_metrics.get("blind_backtest_badge")
             if code not in ("en", "hi") and starters:
                 try:
-                    from ..global_i18n_engine import normalize_lang_code, translate_string_map
+                    _gi = import_engine_module("global_i18n_engine")
+                    normalize_lang_code, translate_string_map = _gi.normalize_lang_code, _gi.translate_string_map
                     norm_c = normalize_lang_code(code)
                     if norm_c not in ("en", "hi"):
                         s_map = {}
@@ -68,7 +71,7 @@ def build_boardroom_router(
         staging_out, run_tenant = resolve_staging_out(run_id)
         enforce_tenant_access(request, run_tenant, run_id=run_id, allow_public_benchmark=True)
         try:
-            from ..boardroom_decision_judge import BoardroomDecisionJudge
+            BoardroomDecisionJudge = import_engine_module("boardroom_decision_judge").BoardroomDecisionJudge
             eng = get_cached_decision_engine(staging_out)
             judge = BoardroomDecisionJudge(str(staging_out), engine=eng)
             result = judge.discuss(message=req.message, history=req.history)
@@ -77,7 +80,8 @@ def build_boardroom_router(
             code = str(req.target_lang or "en").strip()
             if code not in ("en", "hi"):
                 try:
-                    from ..global_i18n_engine import normalize_lang_code, translate_string_map
+                    _gi = import_engine_module("global_i18n_engine")
+                    normalize_lang_code, translate_string_map = _gi.normalize_lang_code, _gi.translate_string_map
                     norm_c = normalize_lang_code(code)
                     if norm_c not in ("en", "hi"):
                         flat: Dict[str, str] = {

@@ -5,6 +5,8 @@ from typing import Any, Callable, Dict
 from fastapi import APIRouter, Request
 from pydantic import BaseModel, Field
 
+from . import import_engine_module
+
 
 class TranslateUiRequest(BaseModel):
     target_lang: str = Field(..., min_length=2, max_length=12)
@@ -32,7 +34,7 @@ def build_i18n_router(
 
     @router.get("/api/v1/i18n/languages")
     def list_world_languages() -> Dict[str, Any]:
-        from ..global_i18n_engine import WORLD_LANGUAGES
+        WORLD_LANGUAGES = import_engine_module("global_i18n_engine").WORLD_LANGUAGES
         return {
             "status": "success",
             "count": len(WORLD_LANGUAGES),
@@ -41,7 +43,12 @@ def build_i18n_router(
 
     @router.post("/api/v1/i18n/translate-ui")
     def translate_portal_ui(req: TranslateUiRequest) -> Dict[str, Any]:
-        from ..global_i18n_engine import get_language_meta, normalize_lang_code, translate_ui_dictionary
+        _gi = import_engine_module("global_i18n_engine")
+        get_language_meta, normalize_lang_code, translate_ui_dictionary = (
+            _gi.get_language_meta,
+            _gi.normalize_lang_code,
+            _gi.translate_ui_dictionary,
+        )
         code = normalize_lang_code(req.target_lang)
         # Strictly bound unauthenticated UI dictionary payload to prevent DoS & quota drain
         safe_ui = {str(k)[:80]: str(v)[:300] for k, v in list((req.ui_dict or {}).items())[:250]}
@@ -57,7 +64,8 @@ def build_i18n_router(
     def translate_audited_run(run_id: str, req: TranslateRunRequest, request: Request) -> Dict[str, Any]:
         staging_out, run_tenant = resolve_staging_out(run_id)
         enforce_tenant_access(request, run_tenant, run_id=run_id, allow_public_benchmark=True)
-        from ..global_i18n_engine import normalize_lang_code, translate_full_run_bundle
+        _gi = import_engine_module("global_i18n_engine")
+        normalize_lang_code, translate_full_run_bundle = _gi.normalize_lang_code, _gi.translate_full_run_bundle
 
         code = normalize_lang_code(req.target_lang)
         manifest_data: Dict[str, Any] = {}
@@ -98,7 +106,12 @@ def build_i18n_router(
 
     @router.post("/api/v1/i18n/translate-texts")
     def translate_dynamic_texts(req: TranslateTextsRequest) -> Dict[str, Any]:
-        from ..global_i18n_engine import get_language_meta, normalize_lang_code, translate_string_map
+        _gi = import_engine_module("global_i18n_engine")
+        get_language_meta, normalize_lang_code, translate_string_map = (
+            _gi.get_language_meta,
+            _gi.normalize_lang_code,
+            _gi.translate_string_map,
+        )
         code = normalize_lang_code(req.target_lang)
         safe_map = {str(k)[:80]: str(v)[:2000] for k, v in list((req.texts or {}).items())[:40]}
         tr_map, engine = translate_string_map(safe_map, code, max_workers=6)

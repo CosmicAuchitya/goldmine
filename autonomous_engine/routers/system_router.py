@@ -3,6 +3,8 @@ from pathlib import Path
 from typing import Any, Callable, Dict
 from fastapi import APIRouter, Request
 
+from . import import_engine_module
+
 
 def build_system_router(
     *,
@@ -15,7 +17,7 @@ def build_system_router(
     def get_database_fortress_health(request: Request) -> Dict[str, Any]:
         """Admin-only live PRAGMA integrity_check & foreign-key audit across workspace SQLite DBs."""
         require_role(request, "admin")
-        from ..db_adapter import DatabaseAdapter
+        DatabaseAdapter = import_engine_module("db_adapter").DatabaseAdapter
 
         runs_dir = Path(workspace_root).resolve() / "runs"
         dbs = []
@@ -45,7 +47,7 @@ def build_system_router(
     def trigger_atomic_db_backup(request: Request) -> Dict[str, Any]:
         """Admin-only atomic WAL-safe online snapshot of all workspace SQLite databases."""
         require_role(request, "admin")
-        from ..db_adapter import backup_all_workspace_databases
+        backup_all_workspace_databases = import_engine_module("db_adapter").backup_all_workspace_databases
         return backup_all_workspace_databases(workspace_root, keep_last=10)
 
     return router

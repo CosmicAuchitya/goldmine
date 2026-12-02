@@ -28,6 +28,8 @@ import pandas as pd
 from fastapi import APIRouter, File, Form, HTTPException, Request, UploadFile, status
 from pydantic import BaseModel, Field
 
+from . import import_engine_module
+
 
 MAX_EXCEL_CLEAN_BYTES = 50 * 1024 * 1024  # 50 MB ceiling
 _DF_CACHE_LOCK = threading.Lock()
@@ -129,7 +131,7 @@ def build_v8_features_router(
                         raise HTTPException(status_code=413, detail="Excel file exceeds 50 MB cleaner limit.")
                     fh.write(chunk)
 
-            from ..excel_multisheet_cleaner import clean_and_merge_excel_workbook
+            clean_and_merge_excel_workbook = import_engine_module("excel_multisheet_cleaner").clean_and_merge_excel_workbook
 
             res = await asyncio.to_thread(
                 clean_and_merge_excel_workbook,
@@ -170,7 +172,7 @@ def build_v8_features_router(
 
         df = await asyncio.to_thread(_load_fact_df_cached, staging_out)
         hints = _load_manifest_hints(staging_out)
-        from ..cashflow_udhaar_engine import run_cashflow_udhaar_radar
+        run_cashflow_udhaar_radar = import_engine_module("cashflow_udhaar_engine").run_cashflow_udhaar_radar
 
         report = await asyncio.to_thread(
             run_cashflow_udhaar_radar,
@@ -191,7 +193,7 @@ def build_v8_features_router(
         enforce_tenant_access(request, tenant_id, run_id=run_id, allow_public_benchmark=True)
         df = await asyncio.to_thread(_load_fact_df_cached, staging_out)
         hints = _load_manifest_hints(staging_out)
-        from ..side_by_side_comparator import list_compare_options
+        list_compare_options = import_engine_module("side_by_side_comparator").list_compare_options
 
         opts = await asyncio.to_thread(list_compare_options, df, hints)
         return {"status": "success", "run_id": run_id, **opts}
@@ -202,7 +204,7 @@ def build_v8_features_router(
         enforce_tenant_access(request, tenant_id, run_id=run_id, allow_public_benchmark=True)
         df = await asyncio.to_thread(_load_fact_df_cached, staging_out)
         hints = _load_manifest_hints(staging_out)
-        from ..side_by_side_comparator import run_side_by_side_comparison
+        run_side_by_side_comparison = import_engine_module("side_by_side_comparator").run_side_by_side_comparison
 
         try:
             comp = await asyncio.to_thread(
@@ -234,7 +236,7 @@ def build_v8_features_router(
         plain_txt = plain_p.read_text(encoding="utf-8") if plain_p.exists() else ""
         pulse = await asyncio.to_thread(build_executive_pulse, staging_out, mf, plain_txt)
 
-        from ..goal_pace_tracker import evaluate_goal_pace
+        evaluate_goal_pace = import_engine_module("goal_pace_tracker").evaluate_goal_pace
 
         pace = await asyncio.to_thread(
             evaluate_goal_pace,
@@ -256,7 +258,8 @@ def build_v8_features_router(
         plain_txt = plain_p.read_text(encoding="utf-8") if plain_p.exists() else ""
         pulse = await asyncio.to_thread(build_executive_pulse, staging_out, mf, plain_txt)
 
-        from ..goal_pace_tracker import evaluate_goal_pace, save_goal_config
+        _gp = import_engine_module("goal_pace_tracker")
+        evaluate_goal_pace, save_goal_config = _gp.evaluate_goal_pace, _gp.save_goal_config
 
         cfg = save_goal_config(
             tenant_id=tenant_id,
