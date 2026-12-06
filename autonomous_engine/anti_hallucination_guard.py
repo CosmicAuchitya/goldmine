@@ -1608,6 +1608,18 @@ def _run_anti_hallucination_audit_body(
                         physics_violations.append(
                             f"Check 25 Cross-Artifact Forbidden Feature Violation ({_hit25['artifact']}, feature='{_hit25['feature']}'): '{_hit25['snippet']}'"
                         )
+                if _ceg_26 and isinstance(_ceg_26.get("recommendation_safe_hygiene_anomalies"), dict):
+                    _hyg_rec_blob = json.dumps(_ceg_26["recommendation_safe_hygiene_anomalies"], ensure_ascii=False)
+                    for _hit25 in audit_text_for_forbidden_features(
+                        _hyg_rec_blob,
+                        _fg_25_filtered,
+                        "canonical_evidence_graph.json(recommendation_safe_hygiene_anomalies)",
+                        strict_recommendation_zone=True,
+                    ):
+                        forbidden_feature_audit["violations"].append(_hit25)
+                        physics_violations.append(
+                            f"Check 25 Cross-Artifact Forbidden Feature Violation ({_hit25['artifact']}, feature='{_hit25['feature']}'): '{_hit25['snippet']}'"
+                        )
                 for _md_name, _md_txt in (("PLAIN_BUSINESS_SUMMARY.md", _plain_26), ("DATA_XRAY_EXECUTIVE_DOSSIER.md", dossier_text)):
                     if _md_txt:
                         for _hit25 in audit_text_for_forbidden_features(_md_txt, _fg_25_filtered, _md_name, strict_recommendation_zone=False):

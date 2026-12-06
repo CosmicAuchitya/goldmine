@@ -81,6 +81,11 @@ jobs:
             tests/test_security_and_hardening.py \
             tests/test_target_resolver.py \
             tests/test_round5_global_hardening.py \
+            tests/test_target_polarity_unresolved.py \
+            tests/test_financial_semantic_ledger.py \
+            tests/test_8_benchmark_ground_truth_contracts.py \
+            tests/test_phase1_6_currency_and_feature_governance.py \
+            tests/test_phase1_6_dossier_parity_and_unresolved_e2e.py \
             -q -rs --junitxml=ci_artifacts/junit_core_regression.xml 2>&1 | tee ci_artifacts/pytest_core_regression.log
 
       - name: Preserve CI Logs, JUnit Reports & Preflight Artifacts

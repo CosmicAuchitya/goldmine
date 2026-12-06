@@ -149,7 +149,9 @@ def build_and_persist_canonical_evidence_graph(
                 build_feature_governance_registry,
                 sanitize_hygiene_anomalies_for_recommendations,
             )
-        feature_governance = build_feature_governance_registry(df_fact, target_col, binary_target=binary_target)
+        feature_governance = build_feature_governance_registry(
+            df_fact, target_col, binary_target=binary_target, cost_col=cost_col
+        )
     except Exception:
         feature_governance = {
             "schema_version": "1.6",

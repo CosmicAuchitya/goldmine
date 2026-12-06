@@ -92,10 +92,28 @@ def _norm(name: str) -> str:
     return re.sub(r"[^a-z0-9]+", "_", s).strip("_")
 
 
+def _scoped_patterns_for_generic_col(col: str) -> List[str]:
+    """
+    For single alphabetic English words (e.g., `VISITS`, `SPEND`) discovered dynamically,
+    avoid bare `\\bword\\b` matches that false-trigger on prose (`Zero Targeted Spend Advised`).
+    Match explicit column references, logical expressions, or recommendation actions instead.
+    """
+    cl = col.lower().strip()
+    esc = re.escape(cl)
+    if re.fullmatch(r"[a-z]+", cl):
+        return [
+            rf"(?:`|'|\"|\[)\s*{esc}\s*(?:`|'|\"|\])",
+            rf"\b{esc}\s*(?:=|==|>|<|>=|<=|\bin\s*\()",
+            rf"\b(?:winsoriz\w*|target(?:ing)?|filter(?:ing)?\s+(?:on|by)|segment(?:ing)?\s+by|prioritiz\w*|cap(?:ping)?|threshold\s+on)\s+[`'\"]?{esc}\b",
+        ]
+    return [rf"\b{esc}\b"]
+
+
 def build_feature_governance_registry(
     df: pd.DataFrame,
     target_col: Optional[str],
     binary_target: Optional[pd.Series] = None,
+    cost_col: Optional[str] = None,
 ) -> Dict[str, Any]:
     """
     Constructs a machine-readable feature availability & leakage governance registry.
@@ -111,7 +129,7 @@ def build_feature_governance_registry(
         if col in seen_cols:
             return
         seen_cols.add(col)
-        pats = list(patterns or [rf"\b{re.escape(col.lower())}\b"])
+        pats = list(patterns or _scoped_patterns_for_generic_col(col))
         forbidden_entries.append({
             "column": col,
             "timing_class": "POST_EVENT_FORBIDDEN",
@@ -121,7 +139,7 @@ def build_feature_governance_registry(
 
     # 1. Explicit domain post-event rules
     for col in cols:
-        if col == target_col or str(col).startswith("_"):
+        if col == target_col or (cost_col and col == cost_col) or str(col).startswith("_"):
             continue
         cl = col.lower().strip()
         cn = _norm(col)
@@ -137,7 +155,7 @@ def build_feature_governance_registry(
     # 2. Reuse deterministic target-leakage detector from target_resolver
     if binary_target is not None:
         for col in cols:
-            if col == target_col or col in seen_cols or str(col).startswith("_"):
+            if col == target_col or (cost_col and col == cost_col) or col in seen_cols or str(col).startswith("_"):
                 continue
             try:
                 if is_deterministic_target_leakage(col, df[col], binary_target, target_col):
@@ -186,11 +204,16 @@ def sanitize_hygiene_anomalies_for_recommendations(
         return hygiene_report
     clean = copy.deepcopy(hygiene_report)
     if isinstance(clean.get("anomalies"), list):
-        clean["anomalies"] = [
+        kept = [
             a for a in clean["anomalies"]
             if str((a or {}).get("column") or "").lower().strip() not in forb_low
         ]
-        if not clean["anomalies"]:
+        clean["anomalies"] = kept
+        clean["anomaly_count"] = len(kept)
+        if kept:
+            clean["summary_en"] = " | ".join(str(a.get("detail_en") or "") for a in kept[:4] if a.get("detail_en")) or None
+            clean["summary_hi"] = " | ".join(str(a.get("detail_hi") or "") for a in kept[:4] if a.get("detail_hi")) or None
+        else:
             clean["summary_en"] = None
             clean["summary_hi"] = None
     return clean

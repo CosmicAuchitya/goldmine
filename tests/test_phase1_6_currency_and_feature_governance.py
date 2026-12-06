@@ -230,3 +230,68 @@ def test_bank_telemarketing_forbidden_feature_governance_and_4_adversarial_scena
         f["artifact"] == "universal_strategy_playbook.json" and f["feature"] == "duration"
         for f in audit_bad["forbidden_feature_audit"]["violations"]
     )
+
+
+def test_dunnhumby_cost_col_spend_exempt_and_multi_anomaly_hygiene_summary_sanitized(tmp_path: Path):
+    """
+    Phase 1.7 Regression Locks:
+      1. Verified monetary ledger `cost_col='SPEND'` must NOT be flagged as `POST_EVENT_FORBIDDEN`,
+         and Circuit-Breaker English prose ('$0 Extra Targeted Spend Needed' / 'Zero Targeted Spend Advised')
+         must NOT false-trigger Check 25 even when other single-word leakage cols (e.g. `VISITS`) exist.
+      2. When multiple hygiene anomalies exist (e.g. `duration` + `default`), stripping `duration`
+         must ALSO rebuild `anomaly_count`, `summary_en`, and `summary_hi` from remaining safe entries.
+    """
+    from autonomous_engine.feature_governance import build_feature_governance_registry
+
+    rng = np.random.RandomState(55)
+    n = 150
+    units = rng.choice([1, 2, 3, 6, 12, 20], size=n)
+    visits = np.where(units <= 4, rng.randint(1, 3, size=n), rng.randint(8, 25, size=n))
+    spend = np.round(units * rng.uniform(2.5, 4.5, size=n), 2)
+    df_dun = pd.DataFrame({
+        "STORE_NUM": rng.randint(100, 120, size=n),
+        "TPR_ONLY": rng.choice([0, 1], size=n),
+        "UNITS": units,
+        "VISITS": visits,
+        "SPEND": spend,
+    })
+    bin_t = (df_dun["UNITS"] <= 4).astype(int)
+    reg = build_feature_governance_registry(df_dun, target_col="UNITS", binary_target=bin_t, cost_col="SPEND")
+    assert "SPEND" not in reg["forbidden_column_names"]
+    assert "VISITS" in reg["forbidden_column_names"]
+
+    # Prose with 'Spend' and normal English 'visits' passes cleanly; explicit column ref/winsorize `VISITS` is blocked
+    safe_prose = "Statistical Circuit-Breaker ACTIVE: $0 Extra Targeted Spend Needed across TPR_ONLY; Zero Targeted Spend Advised."
+    assert audit_text_for_forbidden_features(safe_prose, reg, "PLAIN_BUSINESS_SUMMARY.md", strict_recommendation_zone=False) == []
+    unsafe_action = "Filter on `VISITS` > 2 or winsorize VISITS immediately."
+    assert audit_text_for_forbidden_features(unsafe_action, reg, "universal_strategy_playbook.json", strict_recommendation_zone=True)
+
+    # Multi-anomaly hygiene summary sanitization check
+    hyg = {
+        "anomaly_count": 2,
+        "anomalies": [
+            {
+                "type": "EXTREME_NUMERIC_OUTLIER",
+                "column": "duration",
+                "severity": "HIGH",
+                "count": 276,
+                "detail_en": "`duration` has **276 extreme outlier(s)** spiking to **4,918** — cap/winsorize before mean budgeting.",
+                "detail_hi": "`duration` में **276 अत्यधिक आउटलायर** हैं — कैप करें।",
+            },
+            {
+                "type": "MICRO_COUNT_JUNK_CATEGORY",
+                "column": "default",
+                "severity": "MEDIUM",
+                "count": 1,
+                "detail_en": "`default` contains noisy micro-count categories ('yes' (3)).",
+                "detail_hi": "`default` में छोटे लेबल मौजूद हैं।",
+            },
+        ],
+        "summary_en": "`duration` has **276 extreme outlier(s)** | `default` contains noisy micro-count categories ('yes' (3)).",
+        "summary_hi": "`duration` में **276 अत्यधिक आउटलायर** | `default` में छोटे लेबल मौजूद हैं।",
+    }
+    clean_hyg = sanitize_hygiene_anomalies_for_recommendations(hyg, ["duration"])
+    assert clean_hyg["anomaly_count"] == 1
+    assert len(clean_hyg["anomalies"]) == 1 and clean_hyg["anomalies"][0]["column"] == "default"
+    assert "duration" not in str(clean_hyg.get("summary_en") or "").lower()
+    assert "duration" not in str(clean_hyg.get("summary_hi") or "").lower()
