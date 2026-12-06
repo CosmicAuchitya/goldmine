@@ -121,13 +121,26 @@ def generate_actionable_priority_worklist(
     target_col = canonical.get("target_col")
     cost_col = canonical.get("cost_col")
     s_bin = canonical.get("binary_target")
-    is_pos_conv = str(canonical.get("target_polarity") or "ADVERSE_FAILURE").upper() == "POSITIVE_CONVERSION"
+    _pol_str = str(canonical.get("target_polarity") or "UNRESOLVED").upper()
+    is_pos_conv = (_pol_str == "POSITIVE_CONVERSION")
+    is_unresolved_pol = (_pol_str == "UNRESOLVED")
 
     df_work = df_fact.copy()
     if "_is_target_event" not in df_work.columns:
         df_work["_is_target_event"] = s_bin.astype(int)
 
     pk_col = detect_primary_key_column(df_work, blueprint)
+
+    if is_unresolved_pol:
+        worklist_csv_path = out_dir / "actionable_priority_worklist.csv"
+        empty_cols = [
+            pk_col, "priority_rank", "action_queue", "_is_target_event",
+            "empirical_cohort_risk_pct", "monetary_exposure", "exposure_column_source",
+            "primary_risk_reason", "recommended_next_step", "human_confirmation_status",
+        ]
+        pd.DataFrame(columns=empty_cols).to_csv(worklist_csv_path, index=False)
+        print(f"[!] UNRESOLVED target polarity for '{target_col}' — halted worklist actions (0 rows emitted pending human confirmation): {worklist_csv_path}")
+        return worklist_csv_path
 
     synthetic_from_bp = set()
     if blueprint:
@@ -608,7 +621,9 @@ def generate_plain_business_summary(
     target_col = canonical.get("target_col")
     cost_col = canonical.get("cost_col")
     s_bin = canonical.get("binary_target")
-    is_pos_conv = str(canonical.get("target_polarity") or "ADVERSE_FAILURE").upper() == "POSITIVE_CONVERSION"
+    _pol_str = str(canonical.get("target_polarity") or "UNRESOLVED").upper()
+    is_pos_conv = (_pol_str == "POSITIVE_CONVERSION")
+    is_unresolved_pol = (_pol_str == "UNRESOLVED")
 
     total_records = len(df_fact)
     target_count = int(s_bin.sum())
@@ -657,7 +672,39 @@ def generate_plain_business_summary(
         if _cc_norm in ("income", "annual_income", "customer_income", "estimatedsalary", "estimated_salary", "household_income") and not _has_hr_cols:
             _is_cust_income_col = True
 
-    if is_pos_conv and _camp_econ_sum.get("has_unit_economics"):
+    try:
+        try:
+            from .financial_semantic_ledger import resolve_financial_semantic_ledger
+        except ImportError:
+            from financial_semantic_ledger import resolve_financial_semantic_ledger
+        _fin_ledger = resolve_financial_semantic_ledger(
+            df_fact=df_fact,
+            binary_target=s_bin,
+            target_col=target_col,
+            cost_col=cost_col,
+            canonical=canonical,
+            target_polarity=_pol_str,
+        )
+    except Exception:
+        _fin_ledger = {"ledger_role": "GROSS_LEDGER_EXPOSURE" if has_cost else "NON_MONETARY", "currency_verified": bool(canonical.get("currency_verified", False))}
+
+    _l_role = str(_fin_ledger.get("ledger_role") or "")
+    _ce_sym = str(_fin_ledger.get("currency_unit") or "MU ")
+    if _ce_sym == "MU":
+        _ce_sym = "MU "
+    elif _ce_sym.lower() in ("events", "units", "none", ""):
+        _ce_sym = "$" if _fin_ledger.get("currency_verified") else "MU "
+
+    if is_unresolved_pol:
+        cost_drag_en = (
+            f"**{target_count:,} flagged `{target_col}` records ({target_rate_pct}%)** — "
+            f"**Target Polarity UNRESOLVED**: human confirmation required before interpreting `{target_col}` as gain or loss."
+        )
+        cost_drag_hi = (
+            f"कुल **{target_count:,} `{target_col}` रिकॉर्ड ({target_rate_pct}%)** — "
+            f"**पोलैरिटी अपुष्ट (UNRESOLVED)**: `{target_col}` अच्छा परिणाम है या समस्या, इसकी मानवीय पुष्टि ज़रूरी है।"
+        )
+    elif is_pos_conv and _camp_econ_sum.get("has_unit_economics"):
         _p_net = float(_camp_econ_sum.get("pilot_net_profit", 0.0))
         _p_cost = float(_camp_econ_sum.get("pilot_total_cost", 0.0))
         _p_rev = float(_camp_econ_sum.get("pilot_total_revenue", 0.0))
@@ -665,14 +712,14 @@ def generate_plain_business_summary(
         _best_p = _camp_econ_sum.get("best_propensity_policy") or {}
         _opt_net = float(_best_p.get("net_profit", 0.0))
         cost_drag_en = (
-            f"**{unit_sym}{_p_net:,.2f} pilot campaign net P&L** ({unit_sym}{_p_rev:,.2f} conversion revenue vs "
-            f"{unit_sym}{_p_cost:,.2f} outreach cost; exact break-even conversion: **{_be_pct:.2f}%**; "
-            f"propensity targeting unlocks **+{unit_sym}{_opt_net:,.2f}** net profit)"
+            f"**{_ce_sym}{_p_net:,.2f} pilot campaign net P&L** ({_ce_sym}{_p_rev:,.2f} conversion revenue vs "
+            f"{_ce_sym}{_p_cost:,.2f} outreach cost; exact break-even conversion: **{_be_pct:.2f}%**; "
+            f"propensity targeting unlocks **+{_ce_sym}{_opt_net:,.2f}** net profit — *unit-economics model assuming declared per-contact/conversion rates*)"
         )
         cost_drag_hi = (
-            f"**{unit_sym}{_p_net:,.2f} पायलट कैंपेन शुद्ध P&L** ({unit_sym}{_p_rev:,.2f} कमाई बनाम "
-            f"{unit_sym}{_p_cost:,.2f} संपर्क खर्च; सटीक ब्रेक-ईवन: **{_be_pct:.2f}%**; "
-            f"सही टारगेटिंग से **+{unit_sym}{_opt_net:,.2f}** शुद्ध मुनाफ़ा संभव)"
+            f"**{_ce_sym}{_p_net:,.2f} पायलट कैंपेन शुद्ध P&L** ({_ce_sym}{_p_rev:,.2f} कमाई बनाम "
+            f"{_ce_sym}{_p_cost:,.2f} संपर्क खर्च; सटीक ब्रेक-ईवन: **{_be_pct:.2f}%**; "
+            f"सही टारगेटिंग से **+{_ce_sym}{_opt_net:,.2f}** शुद्ध मुनाफ़ा संभव)"
         )
     elif is_pos_conv:
         cost_drag_en = f"**{target_count:,} positive conversions** ({target_rate_pct}% conversion rate)"
@@ -687,6 +734,46 @@ def generate_plain_business_summary(
         cost_drag_hi = (
             f"कुल **{target_count:,} प्रभावित खाते** ({target_rate_pct}% दर; ध्यान दें: `{cost_col}` ग्राहकों की निजी आय "
             f"{unit_sym}{adverse_cost:,.2f} है, कंपनी का सीधा नकद घाटा नहीं)"
+        )
+    elif has_cost and _l_role == "SEPARATED_GROSS_SALES_AND_ACTUAL_PROFIT_LOSS":
+        _gs_loss = float(_fin_ledger.get("gross_sales_on_loss_orders", 0.0))
+        _tot_sales = float(_fin_ledger.get("total_portfolio_sales", 0.0))
+        _act_loss = float(_fin_ledger.get("actual_loss_amount", 0.0))
+        _net_prof = float(_fin_ledger.get("net_portfolio_profit", 0.0))
+        cost_drag_en = (
+            f"**-{unit_sym}{_act_loss:,.2f}** in actual negative profit (realized loss) across "
+            f"**{unit_sym}{_gs_loss:,.2f}** in gross sales on loss-making orders "
+            f"(out of {unit_sym}{_tot_sales:,.2f} total sales; overall net profit: {unit_sym}{_net_prof:,.2f} — "
+            f"Gross Sales on loss orders is NOT realized loss)"
+        )
+        cost_drag_hi = (
+            f"वास्तविक शुद्ध घाटा (Actual Negative Profit) **-{unit_sym}{_act_loss:,.2f}** है, जो घाटे वाले ऑर्डर्स की "
+            f"**{unit_sym}{_gs_loss:,.2f}** कुल बिक्री (Gross Sales) से जुड़ा है (कुल बिक्री {unit_sym}{_tot_sales:,.2f}, शुद्ध लाभ {unit_sym}{_net_prof:,.2f})"
+        )
+    elif has_cost and _l_role == "HOTEL_ADR_AND_UNADJUSTED_GBV":
+        _adr_adv = float(_fin_ledger.get("adr_sum_adverse", 0.0))
+        _adr_tot = float(_fin_ledger.get("adr_sum_total", 0.0))
+        _gbv_adv = float(_fin_ledger.get("gross_booking_value_adverse", 0.0))
+        _gbv_tot = float(_fin_ledger.get("gross_booking_value_total", 0.0))
+        cost_drag_en = (
+            f"**{unit_sym}{_gbv_adv:,.2f}** in **Unadjusted Gross Booking Value Exposure** (`ADR × Nights`; "
+            f"out of {unit_sym}{_gbv_tot:,.2f} total GBV; separate 1-night ADR sum = {unit_sym}{_adr_adv:,.2f} / {unit_sym}{_adr_tot:,.2f} — "
+            f"NOT Net Lost Revenue, as resold rooms, cancellation fees & commissions are unadjusted)"
+        )
+        cost_drag_hi = (
+            f"**{unit_sym}{_gbv_adv:,.2f}** की **Unadjusted Gross Booking Value (ADR × Nights)** (कुल GBV {unit_sym}{_gbv_tot:,.2f}; "
+            f"1-नाइट ADR योग {unit_sym}{_adr_adv:,.2f} अलग है — यह Net Lost Revenue नहीं है)"
+        )
+    elif has_cost and _l_role == "PRODUCT_VALUE_ASSOCIATED_WITH_EVENTS":
+        _pv_adv = float(_fin_ledger.get("associated_product_value_adverse", 0.0))
+        _pv_tot = float(_fin_ledger.get("total_product_value", 0.0))
+        cost_drag_en = (
+            f"**{unit_sym}{_pv_adv:,.2f}** in **Associated Product Value (`{cost_col}`)** across flagged orders "
+            f"(out of {unit_sym}{_pv_tot:,.2f} catalog product value — NOT verified shipping cost or direct cash loss)"
+        )
+        cost_drag_hi = (
+            f"फ्लैग किए गए ऑर्डर्स से जुड़ा **Product Value (`{cost_col}`)** **{unit_sym}{_pv_adv:,.2f}** है "
+            f"(कुल {unit_sym}{_pv_tot:,.2f} में से — यह सीधा शिपिंग घाटा नहीं है)"
         )
     elif has_cost:
         adverse_cost = float(pd.to_numeric(df_fact.loc[s_bin == 1, cost_col], errors='coerce').fillna(0.0).sum())
@@ -827,7 +914,12 @@ def generate_plain_business_summary(
                 infer_domain_vocab,
                 rate_out_of_ten_phrase,
             )
-        vocab = infer_domain_vocab(list(df_fact.columns), target_col=target_col, is_financial=has_cost)
+        vocab = infer_domain_vocab(
+            list(df_fact.columns),
+            target_col=target_col,
+            is_financial=has_cost,
+            target_desc=canonical.get("target_desc"),
+        )
     except Exception:
         vocab = {
             "domain": "general", "entity_en": "cases", "entity_hi": "केस",
@@ -877,7 +969,21 @@ def generate_plain_business_summary(
                         rest_rate = _ro_td
                 break
 
-    if not is_cb_active and prim_dim and top_leak_seg and top_leak_seg != "N/A" and top_leak_rate > 0.0 and top_leak_rate > rest_rate:
+    if is_unresolved_pol:
+        _unres_scope_en = (
+            f"Observed segment patterns across `{prim_dim}` are withheld"
+            if (prim_dim and top_leak_seg and str(top_leak_seg) != "N/A")
+            else "Directional bottleneck prescriptions are withheld"
+        )
+        bottleneck_en = (
+            f"- **⏸️ Human Confirmation Required (Target Polarity UNRESOLVED)**: Target `{target_col}` polarity (`POSITIVE_CONVERSION` vs `ADVERSE_FAILURE`) could not be unambiguously verified.\n"
+            f"- **Prescriptive Advice Halted**: {_unres_scope_en} from directional optimization until a human confirms whether `1` is a positive win or an adverse event."
+        )
+        bottleneck_hi = (
+            f"- **⏸️ मानवीय पुष्टि ज़रूरी (Target Polarity UNRESOLVED)**: टारगेट `{target_col}` अच्छा परिणाम (`POSITIVE_CONVERSION`) है या समस्या (`ADVERSE_FAILURE`), यह स्पष्ट नहीं है।\n"
+            f"- **सलाह अस्थायी रूप से रोकी गई**: गलत दिशा में निर्णय से बचने के लिए मानवीय पुष्टि के बाद ही सुधारात्मक या ग्रोथ सलाह जारी होगी।"
+        )
+    elif not is_cb_active and prim_dim and top_leak_seg and top_leak_seg != "N/A" and top_leak_rate > 0.0 and top_leak_rate > rest_rate:
         _bn_seg_en = humanize_segment(prim_dim, top_leak_seg, "en", vocab)
         _bn_seg_hi = humanize_segment(prim_dim, top_leak_seg, "hi", vocab)
         _bn_10_en = rate_out_of_ten_phrase(top_leak_rate, "en")
@@ -910,12 +1016,12 @@ def generate_plain_business_summary(
     else:
         dim_name_str = f"`{prim_dim}`" if prim_dim else "sub-segment"
         bottleneck_en = (
-            f"- **🛑 $0 Spend Advisory (No Cherry-Picking)**: Our Statistical Circuit-Breaker proves that failure rates across {dim_name_str} are **uniformly distributed (random noise)**.\n"
-            f"- **Action**: Do NOT waste capital targeting individual groups within {dim_name_str}. Focus instead on steady daily quality across all {ent_en}."
+            f"- **🛑 $0 Spend Advisory (Insufficient Statistical Evidence · $0 CapEx on Unproven Sub-Segments)**: Statistical testing shows differences across {dim_name_str} do not pass significance thresholds (indistinguishable from random sampling variation — this does NOT imply $0 total business exposure).\n"
+            f"- **Action**: Do NOT allocate targeted cohort spend within {dim_name_str} without stronger causal evidence. Maintain baseline quality monitoring across all {ent_en}."
         )
         bottleneck_hi = (
-            f"- **🛑 $0 Spend Advisory (Targeted Paisa Barbaad Mat Karein)**: Statistical Circuit-Breaker ne confirm kiya hai ki {dim_name_str} ke alag-alag groups mein farak sirf **random luck / noise** hai.\n"
-            f"- **Sahi Action**: Kisi ek group par alag se paisa mat lagayein. Sabhi {ent_hi} ke standard process ko globally improve karein."
+            f"- **🛑 $0 Spend Advisory (Paisa Bachao — अपर्याप्त सांख्यिकीय प्रमाण)**: {dim_name_str} के समूहों में अंतर सांख्यिकीय रूप से सार्थक (statistically significant) नहीं पाया गया (इसका अर्थ यह नहीं कि पूरे बिज़नेस में कोई आर्थिक जोखिम नहीं है)।\n"
+            f"- **Sahi Action**: कमजोर साक्ष्य के आधार पर किसी एक उप-समूह पर अतिरिक्त बजट न लगाएं।"
         )
 
     # =========================================================================
@@ -1004,34 +1110,46 @@ def generate_plain_business_summary(
     # =========================================================================
     # BLOCK 4: 3 Strategic Choices (Pathways A, B, C)
     # =========================================================================
-    if is_cb_active:
+    if is_unresolved_pol:
         pathways_en = (
-            "- **Pathway A (Capital Preservation & Freeze — $0 CapEx)**: $0.00 targeted spend advised. Statistical Circuit-Breaker confirms rates across cohorts are random sampling noise. Freeze targeted budget to prevent wasting capital on phantom patterns.\n"
-            "- **Pathway B (Data & Telemetry Audit)**: $0.00 cohort spend. Audit upstream operational data collection to capture missing operational drivers that truly separate outcomes.\n"
-            "- **Pathway C (Global System Hygiene)**: Implement global standard operating procedure upgrades across all accounts equally, rather than cherry-picking statistically uniform cohorts."
+            f"- **Pathway A (Paused — Target Polarity UNRESOLVED)**: Confirm whether `{target_col}` denotes a desirable outcome (`POSITIVE_CONVERSION`) or an adverse risk (`ADVERSE_FAILURE`) before taking action.\n"
+            f"- **Pathway B (Do Not Optimize Unverified Direction)**: Directional maximize/minimize actions are blocked to prevent inverted recommendations.\n"
+            f"- **Pathway C (Re-Run with Explicit Polarity)**: Supply `target_polarity` after domain owner verification."
         )
         pathways_hi = (
-            "- **Pathway A (Paisa Bachao / Budget Freeze — $0 CapEx)**: $0 targeted kharch ki salah. Statistical Circuit-Breaker ne confirm kiya hai ki alag-alag groups ka farak sirf random chance hai. Targeted budget freeze rakhein taaki bekar kharch na ho.\n"
-            "- **Pathway B (Data Telemetry Audit)**: $0 cohort kharch. Apne data collection system ko audit karein taaki wo missing variables capture ho sakein jo sach mein asar dalte hain.\n"
+            f"- **Pathway A (अस्थायी रोक — Polarity UNRESOLVED)**: कोई भी कदम उठाने से पहले पुष्टि करें कि `{target_col}` सफलता है या समस्या।\n"
+            f"- **Pathway B (गलत दिशा से बचाव)**: अपुष्ट टारगेट पर maximize/minimize सलाह रोक दी गई है।\n"
+            f"- **Pathway C (स्पष्ट पोलैरिटी के साथ दोबारा चलाएँ)**: डोमेन विशेषज्ञ की पुष्टि के बाद `target_polarity` दर्ज कर पुनः चलाएँ।"
+        )
+    elif is_cb_active:
+        pathways_en = (
+            "- **Pathway A (Capital Preservation — Insufficient Statistical Evidence / $0 Targeted Cohort Spend)**: Statistical evidence does not justify targeted cohort spend; rates across checked segments are indistinguishable from random variation (this does NOT mean $0 total business exposure).\n"
+            "- **Pathway B (Data & Telemetry Audit)**: $0 cohort spend. Audit upstream operational data collection to capture missing operational drivers that truly separate outcomes.\n"
+            "- **Pathway C (Global System Hygiene)**: Implement global standard operating procedure upgrades across all accounts equally, rather than cherry-picking statistically unsupported cohorts."
+        )
+        pathways_hi = (
+            "- **Pathway A (पूंजी संरक्षण — अपर्याप्त सांख्यिकीय प्रमाण)**: लक्षित कोहोर्ट खर्च के लिए पर्याप्त सांख्यिकीय साक्ष्य नहीं हैं (इसका अर्थ पूरे बिज़नेस में शून्य जोखिम नहीं है)।\n"
+            "- **Pathway B (Data Telemetry Audit)**: $0 cohort kharch. Apne data collection system ko audit karein taaki missing operational variables capture ho sakein.\n"
             "- **Pathway C (Global Process Sudhar)**: Kisi ek group ko target karne ke bajay poori company ke basic process ko ek sath sudharein."
         )
     elif is_pos_conv:
         _win_lbl = f"{prim_dim} = {top_leak_seg}" if (prim_dim and top_leak_seg) else "high-propensity buyers"
         if _camp_econ_sum.get("has_unit_economics"):
+            _ce_sym_p = _ce_sym
             _pols = {p.get("policy", ""): p for p in (_camp_econ_sum.get("all_propensity_policies") or [])}
             _t10p = next((v for k, v in _pols.items() if "Top-10%" in k), _camp_econ_sum.get("best_propensity_policy") or {})
             _optp = _camp_econ_sum.get("best_propensity_policy") or _t10p
             _t30p = next((v for k, v in _pols.items() if "Top-30%" in k), _optp)
             _be_r = float(_camp_econ_sum.get("breakeven_conversion_rate_pct", 27.27))
             pathways_en = (
-                f"- **Pathway A (Conservative Cherry-Pick — Top-10% Queue)**: **+{unit_sym}{float(_t10p.get('net_profit', 0.0)):,.2f} net profit** ({int(_t10p.get('contacts_sent', 0)):,} contacts, {float(_t10p.get('conversion_rate_pct', 0.0)):.1f}% conversion). Timeline: 1 - 2 Weeks. *Advantage*: Lowest outreach spend ({unit_sym}{float(_t10p.get('campaign_cost', 0.0)):,.2f}) with highest per-contact ROI. *2nd-Order Reaction Trade-Off*: Captures {float(_t10p.get('capture_recall_pct', 0.0)):.1f}% of buyers while leaving mid-propensity buyers untouched.\n"
-                f"- **Pathway B (Profit-Maximizing Break-Even Cutoff `p >= {_be_r:.1f}%` — Recommended)**: **+{unit_sym}{float(_optp.get('net_profit', 0.0)):,.2f} net profit** (+{unit_sym}{float(_optp.get('net_profit_swing_vs_pilot', 0.0)):,.2f} swing vs pilot loss across {int(_optp.get('contacts_sent', 0)):,} contacts at {float(_optp.get('conversion_rate_pct', 0.0)):.1f}% conversion). Timeline: 14 - 30 Days. *Advantage*: Mathematically maximizes net cash by contacting every cohort above `{_be_r:.2f}%` break-even and halting sub-break-even burn. *2nd-Order Reaction Trade-Off*: Reduces gross reach by {100.0 - float(_optp.get('contacts_pct', 0.0)):.1f}% to protect bottom-line profit.\n"
-                f"- **Pathway C (Expanded Reach + Funnel Conversion Lift — Top-30% + CRM Nurture)**: **+{unit_sym}{float(_t30p.get('net_profit', 0.0)):,.2f} net profit** ({int(_t30p.get('contacts_sent', 0)):,} contacts, capturing **{float(_t30p.get('capture_recall_pct', 0.0)):.1f}%** of all responders). Timeline: 60 - 90 Days. *Advantage*: Preserves brand reach while staying cash-positive, pairing paid outreach on `{_win_lbl}` with zero-cost digital nurture on cold segments. *2nd-Order Reaction Trade-Off*: Lower marginal ROI on the 20%–30% tier."
+                f"- **Pathway A (Conservative Cherry-Pick — Top-10% Queue)**: **+{_ce_sym_p}{float(_t10p.get('net_profit', 0.0)):,.2f} net profit** ({int(_t10p.get('contacts_sent', 0)):,} contacts, {float(_t10p.get('conversion_rate_pct', 0.0)):.1f}% conversion, 3-fold OOF validated). Timeline: 1 - 2 Weeks. *Advantage*: Lowest outreach spend ({_ce_sym_p}{float(_t10p.get('campaign_cost', 0.0)):,.2f}) with highest per-contact ROI. *2nd-Order Reaction Trade-Off*: Captures {float(_t10p.get('capture_recall_pct', 0.0)):.1f}% of buyers while leaving mid-propensity buyers untouched.\n"
+                f"- **Pathway B (Profit-Maximizing Break-Even Cutoff `p >= {_be_r:.1f}%` — Recommended)**: **+{_ce_sym_p}{float(_optp.get('net_profit', 0.0)):,.2f} net profit** (+{_ce_sym_p}{float(_optp.get('net_profit_swing_vs_pilot', 0.0)):,.2f} swing vs pilot loss across {int(_optp.get('contacts_sent', 0)):,} contacts at {float(_optp.get('conversion_rate_pct', 0.0)):.1f}% conversion, 3-fold OOF validated). Timeline: 14 - 30 Days. *Advantage*: Mathematically maximizes net cash by contacting every cohort above `{_be_r:.2f}%` break-even and halting sub-break-even burn. *2nd-Order Reaction Trade-Off*: Reduces gross reach by {100.0 - float(_optp.get('contacts_pct', 0.0)):.1f}% to protect bottom-line profit.\n"
+                f"- **Pathway C (Expanded Reach + Funnel Conversion Lift — Top-30% + CRM Nurture)**: **+{_ce_sym_p}{float(_t30p.get('net_profit', 0.0)):,.2f} net profit** ({int(_t30p.get('contacts_sent', 0)):,} contacts, capturing **{float(_t30p.get('capture_recall_pct', 0.0)):.1f}%** of all responders, 3-fold OOF validated). Timeline: 60 - 90 Days. *Advantage*: Preserves brand reach while staying cash-positive, pairing paid outreach on `{_win_lbl}` with zero-cost digital nurture on cold segments. *2nd-Order Reaction Trade-Off*: Lower marginal ROI on the 20%–30% tier."
             )
             pathways_hi = (
-                f"- **Pathway A (सुरक्षित शुरुआत — केवल Top-10% हाई-प्रॉपेंसिटी ग्राहक)**: **+{unit_sym}{float(_t10p.get('net_profit', 0.0)):,.2f} शुद्ध मुनाफ़ा** ({int(_t10p.get('contacts_sent', 0)):,} संपर्क, {float(_t10p.get('conversion_rate_pct', 0.0)):.1f}% कन्वर्ज़न)। समय: 1 - 2 हफ़्ते। *फ़ायदा*: सबसे कम खर्च में सबसे ऊँचा ROI। *रिएक्शन ट्रेड-ऑफ़*: बाकी संभावित खरीदारों तक पहुँच सीमित रहती है।\n"
-                f"- **Pathway B (अधिकतम मुनाफ़ा — ब्रेक-ईवन कटऑफ़ `p >= {_be_r:.1f}%` — सर्वोत्तम)**: **+{unit_sym}{float(_optp.get('net_profit', 0.0)):,.2f} शुद्ध मुनाफ़ा** (पायलट घाटे के मुकाबले +{unit_sym}{float(_optp.get('net_profit_swing_vs_pilot', 0.0)):,.2f} का सुधार, {int(_optp.get('contacts_sent', 0)):,} संपर्क)। समय: 14 - 30 दिन। *फ़ायदा*: `{_be_r:.2f}%` ब्रेक-ईवन से नीचे का सारा फालतू खर्च रोककर अधिकतम नेट कैश देता है। *रिएक्शन ट्रेड-ऑफ़*: कुल रीच {100.0 - float(_optp.get('contacts_pct', 0.0)):.1f}% कम होती है लेकिन हर संपर्क मुनाफ़ा देता है।\n"
-                f"- **Pathway C (विस्तारित रीच + डिजिटल नर्चर — Top-30%)**: **+{unit_sym}{float(_t30p.get('net_profit', 0.0)):,.2f} शुद्ध मुनाफ़ा** ({int(_t30p.get('contacts_sent', 0)):,} संपर्क, कुल खरीदारों का **{float(_t30p.get('capture_recall_pct', 0.0)):.1f}%** कैप्चर)। समय: 60 - 90 दिन। *फ़ायदा*: ज़्यादा मार्केट रीच के साथ मुनाफ़ा बरकरार रखता है। *रिएक्शन ट्रेड-ऑफ़*: निचले टियर पर मार्जिन थोड़ा कम मिलता है।"
+                f"- **Pathway A (सुरक्षित शुरुआत — केवल Top-10% हाई-प्रॉपेंसिटी ग्राहक)**: **+{_ce_sym_p}{float(_t10p.get('net_profit', 0.0)):,.2f} शुद्ध मुनाफ़ा** ({int(_t10p.get('contacts_sent', 0)):,} संपर्क, {float(_t10p.get('conversion_rate_pct', 0.0)):.1f}% कन्वर्ज़न)। समय: 1 - 2 हफ़्ते। *फ़ायदा*: सबसे कम खर्च में सबसे ऊँचा ROI। *रिएक्शन ट्रेड-ऑफ़*: बाकी संभावित खरीदारों तक पहुँच सीमित रहती है।\n"
+                f"- **Pathway B (अधिकतम मुनाफ़ा — ब्रेक-ईवन कटऑफ़ `p >= {_be_r:.1f}%` — सर्वोत्तम)**: **+{_ce_sym_p}{float(_optp.get('net_profit', 0.0)):,.2f} शुद्ध मुनाफ़ा** (पायलट घाटे के मुकाबले +{_ce_sym_p}{float(_optp.get('net_profit_swing_vs_pilot', 0.0)):,.2f} का सुधार, {int(_optp.get('contacts_sent', 0)):,} संपर्क)। समय: 14 - 30 दिन। *फ़ायदा*: `{_be_r:.2f}%` ब्रेक-ईवन से नीचे का सारा फालतू खर्च रोककर अधिकतम नेट कैश देता है। *रिएक्शन ट्रेड-ऑफ़*: कुल रीच {100.0 - float(_optp.get('contacts_pct', 0.0)):.1f}% कम होती है लेकिन हर संपर्क मुनाफ़ा देता है।\n"
+                f"- **Pathway C (विस्तारित रीच + डिजिटल नर्चर — Top-30%)**: **+{_ce_sym_p}{float(_t30p.get('net_profit', 0.0)):,.2f} शुद्ध मुनाफ़ा** ({int(_t30p.get('contacts_sent', 0)):,} संपर्क, कुल खरीदारों का **{float(_t30p.get('capture_recall_pct', 0.0)):.1f}%** कैप्चर)। समय: 60 - 90 दिन। *फ़ायदा*: ज़्यादा मार्केट रीच के साथ मुनाफ़ा बरकरार रखता है। *रिएक्शन ट्रेड-ऑफ़*: निचले टियर पर मार्जिन थोड़ा कम मिलता है।"
             )
         else:
             _t10_n = max(1, int(round(total_records * 0.10)))
@@ -1156,8 +1274,20 @@ def generate_plain_business_summary(
                 causal_sec_en += "\n" + str(_ceg["causal_narrative_md_en"])
             if _ceg.get("causal_narrative_md_hi"):
                 causal_sec_hi += "\n" + str(_ceg["causal_narrative_md_hi"])
-            _hyg = _ceg.get("data_hygiene_anomalies") or {}
-            _high_med = [a for a in (_hyg.get("anomalies") or []) if a.get("severity") in ("HIGH", "MEDIUM")]
+            _hyg = _ceg.get("recommendation_safe_hygiene_anomalies")
+            if _hyg is None:
+                _hyg = _ceg.get("data_hygiene_anomalies") or {}
+                _fg_bae_cols = list((_ceg.get("feature_governance") or {}).get("forbidden_column_names") or [])
+                if _fg_bae_cols:
+                    try:
+                        try:
+                            from .feature_governance import sanitize_hygiene_anomalies_for_recommendations
+                        except ImportError:
+                            from feature_governance import sanitize_hygiene_anomalies_for_recommendations
+                        _hyg = sanitize_hygiene_anomalies_for_recommendations(_hyg, _fg_bae_cols) or {}
+                    except Exception:
+                        pass
+            _high_med = [a for a in ((_hyg or {}).get("anomalies") or []) if a.get("severity") in ("HIGH", "MEDIUM")]
             if _high_med:
                 hygiene_sec_en = "\n### Data Hygiene & Outlier Radar (Clean Before Campaign / Model Scoring)\n" + "\n".join(
                     f"- {a['detail_en']}" for a in _high_med[:4]

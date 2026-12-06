@@ -451,6 +451,62 @@ def generate_semantic_metrics_manifest(
 
     dax_filter = build_dax_target_filter(df_fact, target_col, canonical["binary_target"])
     sql_filter = build_sql_target_filter(df_fact, target_col, canonical["binary_target"])
+    target_polarity = str(canonical.get("target_polarity") or "UNRESOLVED").upper()
+    if target_polarity not in ("POSITIVE_CONVERSION", "ADVERSE_FAILURE", "UNRESOLVED"):
+        target_polarity = "UNRESOLVED"
+    is_pos_conv = (target_polarity == "POSITIVE_CONVERSION")
+    is_unresolved = (target_polarity == "UNRESOLVED")
+
+    try:
+        try:
+            from .financial_semantic_ledger import resolve_financial_semantic_ledger
+        except ImportError:
+            from financial_semantic_ledger import resolve_financial_semantic_ledger
+        fin_ledger = resolve_financial_semantic_ledger(
+            df_fact=df_fact,
+            binary_target=canonical["binary_target"],
+            target_col=target_col,
+            cost_col=cost_col,
+            canonical=canonical,
+            target_polarity=target_polarity,
+        )
+    except Exception:
+        fin_ledger = {
+            "ledger_role": "GROSS_LEDGER_EXPOSURE" if cost_col else "NON_MONETARY",
+            "currency_verified": bool(canonical.get("currency_verified", False)),
+            "currency_unit": (canonical.get("unit_symbol") or "$") if cost_col else "events",
+            "blocked_personal_income_columns": [],
+            "semantic_warning": None,
+            "extra_certified_metrics": [],
+        }
+
+    dir_primary = "unresolved" if is_unresolved else ("maximize" if is_pos_conv else "minimize")
+    dir_complement = "unresolved" if is_unresolved else ("minimize" if is_pos_conv else "maximize")
+    mf_curr_unit = fin_ledger.get("currency_unit") or ((canonical.get("unit_symbol") or "$") if cost_col else "events")
+
+    fin_exposure_obj: Dict[str, Any] = {
+        "monetary_column": cost_col,
+        "has_monetary_ledger": bool(cost_col),
+        "ledger_role": fin_ledger.get("ledger_role", "NON_MONETARY"),
+        "currency_verified": bool(fin_ledger.get("currency_verified", False)),
+        "total_adverse_capital_drag": total_adverse_cost,
+        "total_portfolio_volume": total_portfolio_cost,
+        "currency_unit": mf_curr_unit,
+    }
+    if fin_ledger.get("semantic_warning"):
+        fin_exposure_obj["semantic_warning"] = fin_ledger["semantic_warning"]
+    if fin_ledger.get("blocked_personal_income_columns"):
+        fin_exposure_obj["blocked_personal_income_columns"] = fin_ledger["blocked_personal_income_columns"]
+    for opt_k in (
+        "campaign_unit_assumptions",
+        "gross_sales_column", "profit_column", "gross_sales_on_loss_orders",
+        "actual_negative_profit", "actual_loss_amount", "net_portfolio_profit", "total_portfolio_sales",
+        "adr_column", "nights_columns", "rooms_column", "adr_sum_adverse", "adr_sum_total",
+        "gross_booking_value_adverse", "gross_booking_value_total", "mean_nights_adverse", "gbv_formula",
+        "product_value_column", "associated_product_value_adverse", "total_product_value",
+    ):
+        if opt_k in fin_ledger:
+            fin_exposure_obj[opt_k] = fin_ledger[opt_k]
 
     metrics_manifest = {
         "manifest_version": "1.0.0",
@@ -458,7 +514,12 @@ def generate_semantic_metrics_manifest(
         "semantic_model_name": "bi_ready_fact",
         "physical_source": "bi_ready_fact.parquet",
         "governance": {
-            "certification_status": "Pending Human Sign-off",
+            "certification_status": (
+                "BLOCKED - UNRESOLVED TARGET POLARITY (Human Confirmation Required)"
+                if is_unresolved
+                else "Pending Human Sign-off"
+            ),
+            "requires_human_confirmation": is_unresolved,
             "sha256_invariant_hash": sha256_hash,
             "audited_fact_records": total_records,
             "cartesian_multiplicity_drift": 0,
@@ -467,19 +528,19 @@ def generate_semantic_metrics_manifest(
         },
         "target_outcome": {
             "column_name": target_col,
-            "target_description": canonical.get("target_desc", f"{target_col} Adverse Breach"),
+            "target_polarity": target_polarity,
+            "requires_human_confirmation": is_unresolved,
+            "raw_positive_labels": canonical.get("raw_target_positive_labels", []),
+            "target_description": canonical.get(
+                "target_desc",
+                f"{target_col} Positive Conversion" if is_pos_conv else (f"{target_col} (Polarity Unresolved)" if is_unresolved else f"{target_col} Adverse Breach"),
+            ),
             "adverse_condition_dax": dax_filter,
             "adverse_condition_sql": sql_filter,
             "total_adverse_events": target_count,
             "adverse_event_rate_pct": target_rate_pct
         },
-        "financial_exposure": {
-            "monetary_column": cost_col,
-            "has_monetary_ledger": bool(cost_col),
-            "total_adverse_capital_drag": total_adverse_cost,
-            "total_portfolio_volume": total_portfolio_cost,
-            "currency_unit": (canonical.get("unit_symbol") or "$") if cost_col else "events"
-        },
+        "financial_exposure": fin_exposure_obj,
         "certified_metrics": [
             {
                 "id": "m_total_volume",
@@ -493,32 +554,44 @@ def generate_semantic_metrics_manifest(
             },
             {
                 "id": "m_target_events",
-                "name": "Target Events",
+                "name": (
+                    "Target Events (Polarity Unresolved)"
+                    if is_unresolved
+                    else ("Positive Conversions" if is_pos_conv else "Target Events")
+                ),
                 "dax_formula": f"CALCULATE(COUNTROWS('bi_ready_fact'), {dax_filter})",
                 "sql_formula": f"COALESCE(SUM(CASE WHEN {sql_filter} THEN 1 ELSE 0 END), 0)",
                 "metric_type": "filtered_count",
                 "format": "#,0",
-                "direction": "minimize",
+                "direction": dir_primary,
                 "audited_value": target_count
             },
             {
                 "id": "m_adverse_rate",
-                "name": "Adverse Event Rate %",
+                "name": (
+                    "Target Rate % (Polarity Unresolved)"
+                    if is_unresolved
+                    else ("Conversion Rate %" if is_pos_conv else "Adverse Event Rate %")
+                ),
                 "dax_formula": "DIVIDE([Target Events], [Total Volume], 0)",
                 "sql_formula": f"ROUND(100.0 * COALESCE(SUM(CASE WHEN {sql_filter} THEN 1 ELSE 0 END), 0) / NULLIF(COUNT(*), 0), 2)",
                 "metric_type": "ratio",
                 "format": "0.00%",
-                "direction": "minimize",
+                "direction": dir_primary,
                 "audited_value": target_rate_pct
             },
             {
                 "id": "m_system_reliability",
-                "name": "System Reliability %",
+                "name": (
+                    "Complement Rate % (Polarity Unresolved)"
+                    if is_unresolved
+                    else ("Non-Conversion Rate %" if is_pos_conv else "System Reliability %")
+                ),
                 "dax_formula": "1 - [Adverse Event Rate %]",
                 "sql_formula": f"ROUND(100.0 - (100.0 * COALESCE(SUM(CASE WHEN {sql_filter} THEN 1 ELSE 0 END), 0) / NULLIF(COUNT(*), 0)), 2)",
                 "metric_type": "derived_ratio",
                 "format": "0.00%",
-                "direction": "maximize",
+                "direction": dir_complement,
                 "audited_value": round(100.0 - target_rate_pct, 2)
             }
         ],
@@ -541,15 +614,28 @@ def generate_semantic_metrics_manifest(
         cost_num_sql = f"COALESCE(TRY_CAST({q_cost} AS DOUBLE), 0.0)"
         mf_sym = str(canonical.get("unit_symbol") or "$").strip() or "$"
         mf_fmt = f"{mf_sym}#,0" if mf_sym in ("¥", "₩") else f"{mf_sym}#,0.00"
+        l_role = fin_ledger.get("ledger_role", "GROSS_LEDGER_EXPOSURE")
+        if is_unresolved:
+            drag_metric_name = f"Target-Cohort Ledger Sum ({mf_sym} — Polarity Unresolved)"
+        elif is_pos_conv:
+            drag_metric_name = f"Converted Cohort Volume ({mf_sym})"
+        elif l_role == "SEPARATED_GROSS_SALES_AND_ACTUAL_PROFIT_LOSS":
+            drag_metric_name = f"Gross Sales on Loss-Making Orders ({mf_sym})"
+        elif l_role == "HOTEL_ADR_AND_UNADJUSTED_GBV":
+            drag_metric_name = f"Canceled 1-Night ADR Sum ({mf_sym})"
+        elif l_role == "PRODUCT_VALUE_ASSOCIATED_WITH_EVENTS":
+            drag_metric_name = f"Associated Product Value ({mf_sym})"
+        else:
+            drag_metric_name = f"Total Adverse Capital Drag ({mf_sym})"
         metrics_manifest["certified_metrics"].extend([
             {
                 "id": "m_adverse_capital_drag",
-                "name": f"Total Adverse Capital Drag ({mf_sym})",
+                "name": drag_metric_name,
                 "dax_formula": f"CALCULATE(SUM('bi_ready_fact'[{cost_col}]), {dax_filter})",
                 "sql_formula": f"COALESCE(SUM(CASE WHEN {sql_filter} THEN {cost_num_sql} ELSE 0.0 END), 0.0)",
                 "metric_type": "financial_sum",
                 "format": mf_fmt,
-                "direction": "minimize",
+                "direction": dir_primary,
                 "audited_value": total_adverse_cost
             },
             {
@@ -563,6 +649,24 @@ def generate_semantic_metrics_manifest(
                 "audited_value": total_portfolio_cost
             }
         ])
+        for ex_m in (fin_ledger.get("extra_certified_metrics") or []):
+            ex_copy = dict(ex_m)
+            if is_unresolved:
+                ex_copy["direction"] = "unresolved"
+            metrics_manifest["certified_metrics"].append(ex_copy)
+        if l_role == "HOTEL_ADR_AND_UNADJUSTED_GBV" and fin_ledger.get("_sql_gbv_expr"):
+            gbv_expr = fin_ledger["_sql_gbv_expr"]
+            gbv_val = float(fin_ledger.get("_gbv_adverse_val", 0.0))
+            metrics_manifest["certified_metrics"].append({
+                "id": "m_gross_booking_value_exposure",
+                "name": f"Unadjusted Gross Booking Value Exposure ({mf_sym})",
+                "dax_formula": f"CALCULATE(SUMX('bi_ready_fact', {fin_ledger.get('_gbv_formula', cost_col)}), {dax_filter})",
+                "sql_formula": f"COALESCE(SUM(CASE WHEN {sql_filter} THEN {gbv_expr} ELSE 0.0 END), 0.0)",
+                "metric_type": "financial_gbv_sum",
+                "format": mf_fmt,
+                "direction": dir_primary,
+                "audited_value": gbv_val,
+            })
 
     manifest_path = out_dir / "semantic_metrics_manifest.json"
     with open(manifest_path, "w", encoding="utf-8") as f:
@@ -611,31 +715,40 @@ def generate_vega_lite_visual_specs(
             })
         dim_data.sort(key=lambda x: x["adverse_rate_pct"], reverse=True)
 
-    # 1. Vega-Lite Spec: Primary Dimension Risk & Drag
+    # 1. Vega-Lite Spec: Primary Dimension Risk & Drag (polarity-aware titles)
+    is_pos_conv = str(canonical.get("target_polarity") or "ADVERSE_FAILURE").upper() == "POSITIVE_CONVERSION"
+    ev_lbl = "Conversions" if is_pos_conv else "Adverse Events"
+    rate_lbl = "Conversion Rate (%)" if is_pos_conv else "Adverse Failure Rate (%)"
+    rate_short = "Conversion Rate %" if is_pos_conv else "Failure Rate %"
     vl_sym = str(canonical.get("unit_symbol") or "$").strip() or "$"
     vl_num_fmt = ",.0f" if vl_sym in ("¥", "₩") else ",.2f"
+    drag_lbl = f"Converted Volume ({vl_sym})" if is_pos_conv else f"Capital Drag ({vl_sym})"
     spec_dim = {
         "$schema": "https://vega.github.io/schema/vega-lite/v5.json",
-        "title": f"Risk Exposure & Capital Drag across {prim_dim or 'Segment'}",
+        "title": (
+            f"Conversion Performance & Volume across {prim_dim or 'Segment'}"
+            if is_pos_conv
+            else f"Risk Exposure & Capital Drag across {prim_dim or 'Segment'}"
+        ),
         "width": 600,
         "height": 280,
         "data": {"values": dim_data[:12]},
         "mark": {"type": "bar", "cornerRadiusEnd": 4},
         "encoding": {
             "y": {"field": "segment", "type": "nominal", "sort": "-x", "title": prim_dim or "Segment"},
-            "x": {"field": "adverse_rate_pct", "type": "quantitative", "title": "Adverse Failure Rate (%)"},
+            "x": {"field": "adverse_rate_pct", "type": "quantitative", "title": rate_lbl},
             "color": {
                 "field": "adverse_rate_pct",
                 "type": "quantitative",
-                "scale": {"scheme": "redyellowblue", "reverse": True},
-                "legend": {"title": "Risk %"}
+                "scale": {"scheme": "redyellowblue", "reverse": not is_pos_conv},
+                "legend": {"title": "Conv %" if is_pos_conv else "Risk %"}
             },
             "tooltip": [
                 {"field": "segment", "type": "nominal", "title": "Segment"},
                 {"field": "volume", "type": "quantitative", "title": "Volume", "format": ","},
-                {"field": "target_events", "type": "quantitative", "title": "Adverse Events", "format": ","},
-                {"field": "adverse_rate_pct", "type": "quantitative", "title": "Failure Rate (%)", "format": ".2f"},
-                {"field": "capital_drag", "type": "quantitative", "title": f"Capital Drag ({vl_sym})", "format": vl_num_fmt}
+                {"field": "target_events", "type": "quantitative", "title": ev_lbl, "format": ","},
+                {"field": "adverse_rate_pct", "type": "quantitative", "title": rate_lbl, "format": ".2f"},
+                {"field": "capital_drag", "type": "quantitative", "title": drag_lbl, "format": vl_num_fmt}
             ]
         }
     }
@@ -655,30 +768,31 @@ def generate_vega_lite_visual_specs(
                 "failure_rate_pct": b.get("rate_pct")
             })
 
+    cliff_color = "#10b981" if is_pos_conv else "#e63946"
     spec_cliff = {
         "$schema": "https://vega.github.io/schema/vega-lite/v5.json",
-        "title": f"Non-Linear Threshold Cliff Inflection: {top_cliff_col}",
+        "title": f"{'Conversion Propensity' if is_pos_conv else 'Non-Linear Threshold'} Cliff Inflection: {top_cliff_col}",
         "width": 600,
         "height": 260,
         "data": {"values": cliff_chart_data},
         "layer": [
             {
-                "mark": {"type": "area", "opacity": 0.25, "color": "#e63946"},
+                "mark": {"type": "area", "opacity": 0.25, "color": cliff_color},
                 "encoding": {
                     "x": {"field": "quantile_tier", "type": "nominal", "sort": "tier_index", "title": f"Quantile Tier ({top_cliff_col})"},
-                    "y": {"field": "failure_rate_pct", "type": "quantitative", "title": "Failure Rate (%)"}
+                    "y": {"field": "failure_rate_pct", "type": "quantitative", "title": rate_lbl}
                 }
             },
             {
-                "mark": {"type": "line", "point": {"size": 80, "filled": True}, "color": "#e63946", "strokeWidth": 3},
+                "mark": {"type": "line", "point": {"size": 80, "filled": True}, "color": cliff_color, "strokeWidth": 3},
                 "encoding": {
                     "x": {"field": "quantile_tier", "type": "nominal", "sort": "tier_index"},
                     "y": {"field": "failure_rate_pct", "type": "quantitative"},
                     "tooltip": [
                         {"field": "quantile_tier", "type": "nominal", "title": "Stratum"},
                         {"field": "volume", "type": "quantitative", "title": "Monitored Volume", "format": ","},
-                        {"field": "adverse_events", "type": "quantitative", "title": "Adverse Events", "format": ","},
-                        {"field": "failure_rate_pct", "type": "quantitative", "title": "Failure Rate %", "format": ".2f"}
+                        {"field": "adverse_events", "type": "quantitative", "title": ev_lbl, "format": ","},
+                        {"field": "failure_rate_pct", "type": "quantitative", "title": rate_short, "format": ".2f"}
                     ]
                 }
             }
@@ -721,14 +835,14 @@ def generate_vega_lite_visual_specs(
             "color": {
                 "field": "failure_rate_pct",
                 "type": "quantitative",
-                "scale": {"scheme": "spectral", "reverse": True},
-                "legend": {"title": "Failure %"}
+                "scale": {"scheme": "spectral", "reverse": not is_pos_conv},
+                "legend": {"title": "Conv %" if is_pos_conv else "Failure %"}
             },
             "tooltip": [
                 {"field": "label", "type": "nominal", "title": "Quadrant"},
                 {"field": "volume", "type": "quantitative", "title": "Volume", "format": ","},
-                {"field": "events", "type": "quantitative", "title": "Adverse Events", "format": ","},
-                {"field": "failure_rate_pct", "type": "quantitative", "title": "Failure Rate %", "format": ".2f"}
+                {"field": "events", "type": "quantitative", "title": ev_lbl, "format": ","},
+                {"field": "failure_rate_pct", "type": "quantitative", "title": rate_short, "format": ".2f"}
             ]
         }
     }
@@ -747,19 +861,19 @@ def generate_vega_lite_visual_specs(
 
     spec_triage = {
         "$schema": "https://vega.github.io/schema/vega-lite/v5.json",
-        "title": "Operational Triage Filter: Scrap % vs Defect Recall %",
+        "title": "Propensity Targeting Frontier: Audience % vs Conversion Recall %" if is_pos_conv else "Operational Triage Filter: Scrap % vs Defect Recall %",
         "width": 460,
         "height": 240,
         "data": {"values": triage_chart_data},
         "mark": {"type": "line", "point": {"size": 100, "filled": True}, "strokeWidth": 2.5, "color": "#1d3557"},
         "encoding": {
-            "x": {"field": "scrap_pct", "type": "quantitative", "title": "Flagged / Discard Volume (%)"},
-            "y": {"field": "recall_pct", "type": "quantitative", "title": "Defect Recall (%)"},
+            "x": {"field": "scrap_pct", "type": "quantitative", "title": "Targeted / Flagged Volume (%)"},
+            "y": {"field": "recall_pct", "type": "quantitative", "title": "Conversion Capture (%)" if is_pos_conv else "Defect Recall (%)"},
             "tooltip": [
                 {"field": "policy", "type": "nominal", "title": "Triage Policy"},
-                {"field": "scrap_pct", "type": "quantitative", "title": "Flagged / Scrapped %", "format": ".1f"},
-                {"field": "recall_pct", "type": "quantitative", "title": "Defect Recall %", "format": ".1f"},
-                {"field": "retained_defect_rate", "type": "quantitative", "title": "Retained Failure %", "format": ".2f"}
+                {"field": "scrap_pct", "type": "quantitative", "title": "Targeted / Flagged %", "format": ".1f"},
+                {"field": "recall_pct", "type": "quantitative", "title": "Conversion Recall %" if is_pos_conv else "Defect Recall %", "format": ".1f"},
+                {"field": "retained_defect_rate", "type": "quantitative", "title": "Residual Rate %", "format": ".2f"}
             ]
         }
     }
@@ -785,7 +899,7 @@ def generate_vega_lite_visual_specs(
                 spec_temporal = {
                     "$schema": "https://vega.github.io/schema/vega-lite/v5.json",
                     "id": "v5_temporal_risk_trend",
-                    "title": f"Temporal Failure Rate Trend over Time ({temp_data.get('date_column')})",
+                    "title": f"Temporal {'Conversion' if is_pos_conv else 'Failure'} Rate Trend over Time ({temp_data.get('date_column')})",
                     "width": 600,
                     "height": 260,
                     "data": {"values": temp_data.get("periods", [])},
@@ -794,13 +908,13 @@ def generate_vega_lite_visual_specs(
                             "mark": {"type": "line", "point": {"size": 70, "filled": True}, "color": "#0077b6", "strokeWidth": 2.5},
                             "encoding": {
                                 "x": {"field": "period", "type": "nominal", "title": f"Period ({temp_data.get('granularity')})"},
-                                "y": {"field": "adverse_rate_pct", "type": "quantitative", "title": "Failure Rate (%)"},
+                                "y": {"field": "adverse_rate_pct", "type": "quantitative", "title": rate_lbl},
                                 "tooltip": [
                                     {"field": "period", "type": "nominal", "title": "Period"},
                                     {"field": "total_records", "type": "quantitative", "title": "Volume", "format": ","},
-                                    {"field": "adverse_events", "type": "quantitative", "title": "Adverse Events", "format": ","},
-                                    {"field": "adverse_rate_pct", "type": "quantitative", "title": "Failure Rate %", "format": ".2f"},
-                                    {"field": "adverse_capital_drag", "type": "quantitative", "title": f"Capital Drag ({vl_sym})", "format": vl_num_fmt}
+                                    {"field": "adverse_events", "type": "quantitative", "title": ev_lbl, "format": ","},
+                                    {"field": "adverse_rate_pct", "type": "quantitative", "title": rate_short, "format": ".2f"},
+                                    {"field": "adverse_capital_drag", "type": "quantitative", "title": drag_lbl, "format": vl_num_fmt}
                                 ]
                             }
                         }
@@ -851,12 +965,13 @@ def generate_interactive_html_dashboard(
         .replace(">", "\\u003e")
     )
 
+    is_pos_conv = str(canonical.get("target_polarity") or "ADVERSE_FAILURE").upper() == "POSITIVE_CONVERSION"
     has_temporal = "temporal_risk_trend" in vega_bundle.get("specs", {})
-    temporal_card_html = """
+    temporal_card_html = f"""
         <div class="chart-card">
             <div class="chart-header">
-                <div class="chart-title">Temporal Failure Rate Trend over Time</div>
-                <div class="chart-desc">Period-over-period adverse event rate evolution and momentum tracking.</div>
+                <div class="chart-title">Temporal {'Conversion' if is_pos_conv else 'Failure'} Rate Trend over Time</div>
+                <div class="chart-desc">Period-over-period {'positive conversion' if is_pos_conv else 'adverse event'} rate evolution and momentum tracking.</div>
             </div>
             <div id="vis-temporal" class="chart-container"></div>
         </div>
@@ -865,15 +980,15 @@ def generate_interactive_html_dashboard(
     html_sym = html.escape(str(canonical.get("unit_symbol") or "$").strip() or "$")
     cost_card_html = f"""
         <div class="kpi-card">
-            <div class="kpi-title">Adverse Capital Drag</div>
-            <div class="kpi-value text-red">{html_sym}{total_adverse_cost:,.2f}</div>
-            <div class="kpi-subtitle">Across {target_count:,} adverse events ({html_sym}{total_portfolio_cost:,.2f} portfolio)</div>
+            <div class="kpi-title">{'Converted Cohort Volume' if is_pos_conv else 'Adverse Capital Drag'}</div>
+            <div class="kpi-value {'text-green' if is_pos_conv else 'text-red'}">{html_sym}{total_adverse_cost:,.2f}</div>
+            <div class="kpi-subtitle">Across {target_count:,} {'conversions' if is_pos_conv else 'adverse events'} ({html_sym}{total_portfolio_cost:,.2f} portfolio)</div>
         </div>
     """ if cost_col else f"""
         <div class="kpi-card">
-            <div class="kpi-title">Adverse Event Footprint</div>
-            <div class="kpi-value text-red">{target_count:,}</div>
-            <div class="kpi-subtitle">Physical Defect Units Audited</div>
+            <div class="kpi-title">{'Positive Conversion Volume' if is_pos_conv else 'Adverse Event Footprint'}</div>
+            <div class="kpi-value {'text-green' if is_pos_conv else 'text-red'}">{target_count:,}</div>
+            <div class="kpi-subtitle">{'Physical Converted Units Audited' if is_pos_conv else 'Physical Defect Units Audited'}</div>
         </div>
     """
 
@@ -947,14 +1062,14 @@ def generate_interactive_html_dashboard(
             <div class="kpi-subtitle">Zero Cartesian duplication</div>
         </div>
         <div class="kpi-card">
-            <div class="kpi-title">Adverse Events ({safe_target_col})</div>
-            <div class="kpi-value text-red">{target_count:,}</div>
-            <div class="kpi-subtitle">Adverse rate: {target_rate_pct}%</div>
+            <div class="kpi-title">{'Positive Conversions' if is_pos_conv else 'Adverse Events'} ({safe_target_col})</div>
+            <div class="kpi-value {'text-green' if is_pos_conv else 'text-red'}">{target_count:,}</div>
+            <div class="kpi-subtitle">{'Conversion rate' if is_pos_conv else 'Adverse rate'}: {target_rate_pct}%</div>
         </div>
         <div class="kpi-card">
-            <div class="kpi-title">System Reliability</div>
-            <div class="kpi-value text-green">{100.0 - target_rate_pct:.2f}%</div>
-            <div class="kpi-subtitle">Unbreached operating profile</div>
+            <div class="kpi-title">{'Non-Conversion Share' if is_pos_conv else 'System Reliability'}</div>
+            <div class="kpi-value {'text-blue' if is_pos_conv else 'text-green'}">{100.0 - target_rate_pct:.2f}%</div>
+            <div class="kpi-subtitle">{'Unconverted audience share' if is_pos_conv else 'Unbreached operating profile'}</div>
         </div>
         {cost_card_html}
     </div>
@@ -962,8 +1077,8 @@ def generate_interactive_html_dashboard(
     <div class="dashboard-grid">
         <div class="chart-card">
             <div class="chart-header">
-                <div class="chart-title">Primary Node Vulnerability ({safe_prim_dim})</div>
-                <div class="chart-desc">Adverse failure rate spread &amp; capital drag across primary business segments.</div>
+                <div class="chart-title">{'Primary Segment Conversion Lift' if is_pos_conv else 'Primary Node Vulnerability'} ({safe_prim_dim})</div>
+                <div class="chart-desc">{'Conversion rate spread &amp; volume across primary business segments.' if is_pos_conv else 'Adverse failure rate spread &amp; capital drag across primary business segments.'}</div>
             </div>
             <div id="vis-dim" class="chart-container"></div>
         </div>
@@ -1136,7 +1251,7 @@ The following physical checks have been deterministically audited by the engine:
 Please check each box after validating with business stakeholders:
 
 #### A. Metric Definition & Grain Verification
-- [ ] **Target Outcome Meaning**: Confirmed that `{target_desc}` (DAX: `{dax_filter}`) reflects true operational adverse breach per organizational risk policy.
+- [ ] **Target Outcome Meaning**: Confirmed that `{target_desc}` (DAX: `{dax_filter}`) reflects true {'UNRESOLVED POLARITY — HUMAN CONFIRMATION REQUIRED before directional optimization' if str(canonical.get('target_polarity') or '').upper() == 'UNRESOLVED' else ('positive conversion target per business policy' if str(canonical.get('target_polarity') or 'ADVERSE_FAILURE').upper() == 'POSITIVE_CONVERSION' else 'operational adverse breach per organizational risk policy')}.
 - [ ] {ledger_review_line}
 - [ ] **Grain Integrity**: Confirmed that 1 row = 1 distinct business entity without temporal duplication.
 

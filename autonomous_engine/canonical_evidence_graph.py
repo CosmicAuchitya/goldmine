@@ -112,9 +112,56 @@ def build_and_persist_canonical_evidence_graph(
         and pd.api.types.is_numeric_dtype(df_aug[c])
     ]
 
-    resolved_polarity = target_polarity or resolve_target_polarity(target_col=target_col, binary_target=binary_target)
+    explicit_pol = blueprint.get("target_polarity") if isinstance(blueprint, dict) else None
+    resolved_polarity = target_polarity or resolve_target_polarity(
+        target_col=target_col,
+        binary_target=binary_target,
+        explicit_polarity=explicit_pol,
+    )
     is_pos_conv = (resolved_polarity == "POSITIVE_CONVERSION")
+    is_unresolved_pol = (resolved_polarity == "UNRESOLVED")
 
+    _is_fin_col = bool(cost_col and cost_col in df_fact.columns)
+    try:
+        try:
+            from .financial_semantic_ledger import get_canonical_currency_display, resolve_financial_semantic_ledger
+        except ImportError:
+            from financial_semantic_ledger import get_canonical_currency_display, resolve_financial_semantic_ledger
+        fin_ledger = resolve_financial_semantic_ledger(
+            df_fact=df_fact,
+            binary_target=binary_target,
+            target_col=target_col,
+            cost_col=cost_col,
+            canonical={"unit_symbol": unit_symbol, "target_polarity": resolved_polarity},
+            target_polarity=resolved_polarity,
+        )
+    except Exception:
+        fin_ledger = {"ledger_role": "GROSS_LEDGER_EXPOSURE" if cost_col else "NON_MONETARY", "currency_verified": bool(_is_fin_col), "currency_unit": unit_symbol or ("$" if _is_fin_col else "events")}
+
+    try:
+        try:
+            from .feature_governance import (
+                build_feature_governance_registry,
+                sanitize_hygiene_anomalies_for_recommendations,
+            )
+        except ImportError:
+            from feature_governance import (
+                build_feature_governance_registry,
+                sanitize_hygiene_anomalies_for_recommendations,
+            )
+        feature_governance = build_feature_governance_registry(df_fact, target_col, binary_target=binary_target)
+    except Exception:
+        feature_governance = {
+            "schema_version": "1.6",
+            "target_col": target_col,
+            "forbidden_post_event_features": [],
+            "forbidden_column_names": [],
+            "in_session_only_features": [],
+            "in_session_column_names": [],
+        }
+        sanitize_hygiene_anomalies_for_recommendations = lambda h, f: h
+
+    _curr_disp = fin_ledger.get("currency_display") or {}
     mv_res = run_multivariate_causal_analysis(
         df_aug,
         binary_target=binary_target,
@@ -125,14 +172,24 @@ def build_and_persist_canonical_evidence_graph(
         target_col=target_col,
     )
 
+    if _curr_disp.get("currency_verified") and _is_fin_col and unit_symbol and str(unit_symbol).lower() not in ("events", "units", "none"):
+        _camp_sym = str(unit_symbol)
+    elif fin_ledger.get("currency_verified") and fin_ledger.get("currency_unit") not in ("events", "units", "none", ""):
+        _camp_sym = str(fin_ledger.get("currency_unit"))
+    else:
+        _camp_sym = "MU "
     campaign_econ = detect_campaign_unit_economics(
         df_fact,
         binary_target=binary_target,
         target_col=target_col,
         target_polarity=resolved_polarity,
-        sym=unit_symbol or "$",
+        sym=_camp_sym,
     )
     hygiene_radar = scan_data_hygiene_anomalies(df_fact)
+    hygiene_radar_rec = sanitize_hygiene_anomalies_for_recommendations(
+        hygiene_radar,
+        feature_governance.get("forbidden_column_names") or [],
+    )
 
     # 5. Layer 5 Systems-Thinking Domain-Native Playbook & Confounder-First Headline
     total_rows = len(df_fact)
@@ -149,11 +206,18 @@ def build_and_persist_canonical_evidence_graph(
 
     playbooks = domain_contract.get("pathway_playbooks") or {}
     cohort_label = primary_driver or "top risk cohort"
-    domain_native_pathways = {
-        "Pathway_A": str(playbooks.get("A_en", "")).format(cohort=cohort_label),
-        "Pathway_B": str(playbooks.get("B_en", "")).format(cohort=cohort_label),
-        "Pathway_C": str(playbooks.get("C_en", "")).format(cohort=cohort_label),
-    }
+    if is_unresolved_pol:
+        domain_native_pathways = {
+            "Pathway_A": f"UNRESOLVED TARGET POLARITY: Confirm whether `{target_col} == 1` is POSITIVE_CONVERSION or ADVERSE_FAILURE before deploying changes on {cohort_label}.",
+            "Pathway_B": f"Hold directional optimization until target meaning for `{target_col}` is verified.",
+            "Pathway_C": "Re-run with explicit `target_polarity` once confirmed.",
+        }
+    else:
+        domain_native_pathways = {
+            "Pathway_A": str(playbooks.get("A_en", "")).format(cohort=cohort_label),
+            "Pathway_B": str(playbooks.get("B_en", "")).format(cohort=cohort_label),
+            "Pathway_C": str(playbooks.get("C_en", "")).format(cohort=cohort_label),
+        }
 
     # Build concise Markdown summary for Dossier / Plain Summary
     md_en_lines: List[str] = []
@@ -193,11 +257,13 @@ def build_and_persist_canonical_evidence_graph(
                     f"- **स्मार्ट फोकस प्लान (Top {t10['top_pct_capacity']}% प्रायोरिटी)**: आधे बिज़नेस को अलर्ट भेजने के बजाय सिर्फ़ **सबसे ज़्यादा जोखिम वाले Top {t10['top_pct_capacity']}% {domain_contract['vocab']['entity_hi']} (~{t10['flagged_records_est']:,})** पर ध्यान देने से **{t10['precision_pct']:.1f}% सटीकता** (**{t10['lift_vs_baseline']:.2f}× लिफ़्ट**) के साथ कुल समस्याओं का **{t10['recall_pct']:.1f}%** हिस्सा पकड़ा जा सकता है।"
                 )
         if isinstance(campaign_econ, dict) and campaign_econ.get("has_unit_economics"):
+            _ce_u_lbl = "monetary units (MU)" if not fin_ledger.get("currency_verified") else str(campaign_econ.get("currency_symbol") or _camp_sym).strip()
+            _ce_pref = "MU " if not fin_ledger.get("currency_verified") else (str(campaign_econ.get("currency_symbol") or _camp_sym).strip() or "")
             md_en_lines.append(
-                f"- **Verified Campaign Break-Even Law**: At `{campaign_econ['cost_per_contact_col']}={campaign_econ['unit_contact_cost']:g}` vs `{campaign_econ['revenue_per_conversion_col']}={campaign_econ['unit_conversion_revenue']:g}`, exact break-even conversion is **{campaign_econ['breakeven_conversion_rate_pct']:.2f}%**. Blanket rollout netted **{campaign_econ['pilot_net_profit']:+,.0f}** ({campaign_econ['overall_conversion_rate_pct']:.2f}% < {campaign_econ['breakeven_conversion_rate_pct']:.2f}%)."
+                f"- **Verified Campaign Break-Even Law ({_ce_u_lbl})**: At `{campaign_econ['cost_per_contact_col']}={_ce_pref}{campaign_econ['unit_contact_cost']:g}` vs `{campaign_econ['revenue_per_conversion_col']}={_ce_pref}{campaign_econ['unit_conversion_revenue']:g}`, exact break-even conversion is **{campaign_econ['breakeven_conversion_rate_pct']:.2f}%**. Blanket rollout netted **{_ce_pref}{campaign_econ['pilot_net_profit']:+,.0f}** ({campaign_econ['overall_conversion_rate_pct']:.2f}% < {campaign_econ['breakeven_conversion_rate_pct']:.2f}%)."
             )
             md_hi_lines.append(
-                f"- **कैंपेन ब्रेक-ईवन नियम**: प्रति संपर्क लागत `{campaign_econ['unit_contact_cost']:g}` और बिक्री कमाई `{campaign_econ['unit_conversion_revenue']:g}` के हिसाब से कम से कम **{campaign_econ['breakeven_conversion_rate_pct']:.2f}% कन्वर्ज़न** पर मुनाफ़ा शुरू होता है। पूरे बेस पर चलाने से **{campaign_econ['pilot_net_profit']:+,.0f}** का नेट नतीजा रहा।"
+                f"- **कैंपेन ब्रेक-ईवन नियम ({_ce_u_lbl})**: प्रति संपर्क लागत `{_ce_pref}{campaign_econ['unit_contact_cost']:g}` और बिक्री कमाई `{_ce_pref}{campaign_econ['unit_conversion_revenue']:g}` के हिसाब से कम से कम **{campaign_econ['breakeven_conversion_rate_pct']:.2f}% कन्वर्ज़न** पर मुनाफ़ा शुरू होता है। पूरे बेस पर चलाने से **{_ce_pref}{campaign_econ['pilot_net_profit']:+,.0f}** का नेट नतीजा रहा।"
             )
         elif not is_financial:
             md_en_lines.append(
@@ -241,13 +307,19 @@ def build_and_persist_canonical_evidence_graph(
             "baseline_rate_pct": baseline_rate_pct,
             "target_col": target_col,
             "target_polarity": resolved_polarity,
+            "polarity_requires_human_confirmation": is_unresolved_pol,
             "cost_col": cost_col if is_financial else None,
             "is_financial": is_financial,
-            "unit_symbol": unit_symbol if is_financial else None,
+            "currency_verified": bool(fin_ledger.get("currency_verified", False)),
+            "currency_unit": _curr_disp.get("currency_unit") or fin_ledger.get("currency_unit") or ("events" if not is_financial else unit_symbol),
+            "unit_symbol": (unit_symbol if is_financial else ("MU " if fin_ledger.get("ledger_role") == "CAMPAIGN_UNIT_ECONOMICS" and not fin_ledger.get("currency_verified") else None)),
             "existing_columns": [str(c) for c in df_fact.columns if not str(c).startswith("_")],
         },
+        "feature_governance": feature_governance,
+        "financial_semantic_ledger": fin_ledger,
         "campaign_unit_economics": campaign_econ,
         "data_hygiene_anomalies": hygiene_radar,
+        "recommendation_safe_hygiene_anomalies": hygiene_radar_rec,
         "domain_world_model": domain_world_model,
         "unified_domain": {
             "domain_key": domain_contract["domain_key"],

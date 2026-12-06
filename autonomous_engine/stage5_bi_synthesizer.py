@@ -499,14 +499,80 @@ System Reliability Rate % =
         top_leaks = sorted(prim_summary, key=lambda x: x.get("friction_loss", 0.0) if cost_col else x.get("target_events", 0), reverse=True)[:5]
 
     has_monetary_cost = bool(cost_col and total_cost > 0)
-    unit_sym = canonical.get("unit_symbol") or "$"
-    if not has_monetary_cost or unit_sym == "Events":
-        unit_sym = "$"
-    macro_drag_line = (
-        f"- **Total Friction / Capital Drag**: **{unit_sym}{total_cost:,.2f}**"
-        if has_monetary_cost
-        else f"- **Physical Event Footprint**: **Non-Monetary Operational Telemetry (`{target_count:,}` adverse events)**"
-    )
+    try:
+        try:
+            from .financial_semantic_ledger import resolve_financial_semantic_ledger
+        except ImportError:
+            from financial_semantic_ledger import resolve_financial_semantic_ledger
+        fin_ledger_s5 = resolve_financial_semantic_ledger(
+            df_fact=df_fact,
+            binary_target=df_fact["_is_target_event"],
+            target_col=target_col,
+            cost_col=cost_col,
+            canonical=canonical,
+            target_polarity=canonical.get("target_polarity"),
+        )
+    except Exception:
+        fin_ledger_s5 = {"ledger_role": "GROSS_LEDGER_EXPOSURE" if has_monetary_cost else "NON_MONETARY", "currency_verified": bool(has_monetary_cost), "currency_unit": canonical.get("unit_symbol") or ("$" if has_monetary_cost else "events"), "currency_display": {}}
+
+    _s5_curr_disp = fin_ledger_s5.get("currency_display") or {}
+    _s5_fin_role = str(fin_ledger_s5.get("ledger_role") or "NON_MONETARY").upper()
+    _s5_curr_verified = bool(fin_ledger_s5.get("currency_verified", canonical.get("currency_verified", False)))
+    _s5_pol = str(canonical.get("target_polarity") or "ADVERSE_FAILURE").upper()
+    _s5_is_unresolved = (_s5_pol == "UNRESOLVED")
+    _s5_is_pos_conv = (_s5_pol == "POSITIVE_CONVERSION")
+
+    if _s5_fin_role == "CAMPAIGN_UNIT_ECONOMICS" and not _s5_curr_verified:
+        unit_sym = "MU "
+    elif has_monetary_cost:
+        unit_sym = str(_s5_curr_disp.get("display_prefix") or canonical.get("unit_symbol") or "$")
+    else:
+        unit_sym = ""
+
+    if _s5_is_unresolved:
+        macro_drag_line = (
+            f"- **⏸️ Target Polarity Status (`{target_col}`)**: **`UNRESOLVED` — HUMAN CONFIRMATION REQUIRED** "
+            f"(Observed count where `{target_col} == 1`: `{target_count:,}` / `{total_records:,}`, `{target_rate_pct}%`; directional optimization `maximize`/`minimize` is halted pending human confirmation)."
+        )
+    elif _s5_fin_role == "SEPARATED_GROSS_SALES_AND_ACTUAL_PROFIT_LOSS":
+        _gs_loss = float(fin_ledger_s5.get("gross_sales_on_loss_orders", total_cost))
+        _tot_sales = float(fin_ledger_s5.get("total_portfolio_sales", total_portfolio_volume))
+        _act_loss = float(fin_ledger_s5.get("actual_loss_amount", 0.0))
+        _net_prof = float(fin_ledger_s5.get("net_portfolio_profit", 0.0))
+        macro_drag_line = (
+            f"- **Gross Sales on Loss-Making Orders (`{cost_col}`)**: **{unit_sym}{_gs_loss:,.2f}** (out of **{unit_sym}{_tot_sales:,.2f}** Total Sales — **NOT realized loss**)\n"
+            f"- **Aggregate Negative Order Profit (Realized Loss on Loss-Making Orders)**: **-{unit_sym}{_act_loss:,.2f}** (NOT overall business net loss)\n"
+            f"- **Overall Portfolio Net Profit**: **{'+' if _net_prof >= 0 else ''}{unit_sym}{_net_prof:,.2f}**"
+        )
+    elif _s5_fin_role == "HOTEL_ADR_AND_UNADJUSTED_GBV":
+        _adr_adv = float(fin_ledger_s5.get("adr_sum_adverse", total_cost))
+        _adr_tot = float(fin_ledger_s5.get("adr_sum_total", total_portfolio_volume))
+        _gbv_adv = float(fin_ledger_s5.get("gross_booking_value_adverse", 0.0))
+        _gbv_tot = float(fin_ledger_s5.get("gross_booking_value_total", 0.0))
+        macro_drag_line = (
+            f"- **1-Night ADR Sum (Canceled Bookings, `{cost_col}`)**: **{unit_sym}{_adr_adv:,.2f}** (out of **{unit_sym}{_adr_tot:,.2f}** total ADR)\n"
+            f"- **Unadjusted Gross Booking Value Exposure (`ADR × Nights`)**: **{unit_sym}{_gbv_adv:,.2f}** (out of **{unit_sym}{_gbv_tot:,.2f}** total GBV — **NOT Net Lost Revenue**, as resold rooms, cancellation fees, and commissions are unadjusted)"
+        )
+    elif _s5_fin_role == "PRODUCT_VALUE_ASSOCIATED_WITH_EVENTS":
+        _pv_adv = float(fin_ledger_s5.get("associated_product_value_adverse", total_cost))
+        _pv_tot = float(fin_ledger_s5.get("total_product_value", total_portfolio_volume))
+        macro_drag_line = (
+            f"- **Associated Product Value (`{cost_col}`)**: **{unit_sym}{_pv_adv:,.2f}** across flagged records "
+            f"(out of **{unit_sym}{_pv_tot:,.2f}** total product catalog value — **NOT verified shipping cost or direct cash loss**)"
+        )
+    elif _s5_fin_role == "CAMPAIGN_UNIT_ECONOMICS":
+        _ca = fin_ledger_s5.get("campaign_unit_assumptions") or {}
+        _u_lbl = "monetary units (MU)" if not _s5_curr_verified else unit_sym.strip()
+        macro_drag_line = (
+            f"- **Campaign Unit Economics (`{_u_lbl}`)**: Pilot Cost = **{unit_sym}{float(_ca.get('pilot_total_cost', 0.0)):,.2f}**, "
+            f"Pilot Gross Revenue = **{unit_sym}{float(_ca.get('pilot_total_revenue', 0.0)):,.2f}**, "
+            f"Pilot Net = **{'-' if float(_ca.get('pilot_net_profit', 0.0)) < 0 else ''}{unit_sym}{abs(float(_ca.get('pilot_net_profit', 0.0))):,.2f}** "
+            f"(Break-Even Conversion = **{float(_ca.get('breakeven_conversion_rate_pct', 0.0)):.2f}%**; unverified source currency — reported strictly in **monetary units (MU)**)"
+        )
+    elif has_monetary_cost:
+        macro_drag_line = f"- **Total Friction / Capital Drag**: **{unit_sym}{total_cost:,.2f}** (out of **{unit_sym}{total_portfolio_volume:,.2f}** total portfolio volume)"
+    else:
+        macro_drag_line = f"- **Physical Event Footprint**: **Non-Monetary Operational Telemetry (`{target_count:,}` {'conversions' if _s5_is_pos_conv else 'adverse events'})**"
 
     # 2. Executive Forensic Dossier (Unbiased)
     dossier_content = f"""# ENTERPRISE DATAX-RAY FORENSIC DOSSIER
@@ -653,17 +719,54 @@ System Reliability Rate % =
         )
 
     # Calculate What-If Counterfactual Capital Recovery or Event Containment
-    if cost_col and total_cost > 0:
+    if _s5_is_unresolved:
+        what_if_table = (
+            f"\n> [!CAUTION]\n"
+            f"> **⏸️ HUMAN CONFIRMATION REQUIRED — TARGET POLARITY UNRESOLVED (`{target_col}`)**:\n"
+            f"> Downstream optimization presets, directional (`maximize` / `minimize`) targets, and counterfactual ROI simulations are **halted** "
+            f"until a domain owner confirms whether `{target_col} == 1` represents a positive win or an adverse loss.\n"
+        )
+    elif cost_col and total_cost > 0:
         save_10 = total_cost * 0.10
         save_20 = total_cost * 0.20
         save_30 = total_cost * 0.30
-        what_if_table = f"""{circuit_breaker_note}
+        if _s5_fin_role == "SEPARATED_GROSS_SALES_AND_ACTUAL_PROFIT_LOSS":
+            _scope_lbl = f"Gross Sales on Loss-Making Orders (`{cost_col}`, NOT realized loss)"
+            _rec_col_hdr = f"Gross Sales Scope Reduction ({unit_sym})"
+            _rem_col_hdr = f"Remaining Loss-Order Gross Sales ({unit_sym})"
+            _note_hdr = (
+                f"\n> [!NOTE]\n"
+                f"> **Accounting Distinction**: Gross Sales on loss-making orders is **{unit_sym}{fin_ledger_s5.get('gross_sales_on_loss_orders', total_cost):,.2f}**, "
+                f"Aggregate Negative Order Profit (realized loss on loss orders) is **-{unit_sym}{fin_ledger_s5.get('actual_loss_amount', 0.0):,.2f}**, "
+                f"and Overall Portfolio Net Profit is **+{unit_sym}{fin_ledger_s5.get('net_portfolio_profit', 0.0):,.2f}**.\n"
+            )
+        elif _s5_fin_role == "HOTEL_ADR_AND_UNADJUSTED_GBV":
+            _scope_lbl = f"Canceled 1-Night ADR Sum (`{cost_col}`)"
+            _rec_col_hdr = f"1-Night ADR Scope ({unit_sym})"
+            _rem_col_hdr = f"Remaining ADR Exposure ({unit_sym})"
+            _note_hdr = (
+                f"\n> [!NOTE]\n"
+                f"> **Hotel Accounting Distinction**: 1-Night ADR Sum is **{unit_sym}{fin_ledger_s5.get('adr_sum_adverse', total_cost):,.2f}**, while "
+                f"`ADR × Nights` **Unadjusted Gross Booking Value Exposure** is **{unit_sym}{fin_ledger_s5.get('gross_booking_value_adverse', 0.0):,.2f}** "
+                f"(**NOT Net Lost Revenue** — unadjusted for resold rooms, cancellation fees, and commissions).\n"
+            )
+        elif _s5_fin_role == "PRODUCT_VALUE_ASSOCIATED_WITH_EVENTS":
+            _scope_lbl = f"Associated Product Value (`{cost_col}`, NOT Shipping Loss)"
+            _rec_col_hdr = f"Product Value Scope ({unit_sym})"
+            _rem_col_hdr = f"Remaining Product Value ({unit_sym})"
+            _note_hdr = ""
+        else:
+            _scope_lbl = "Direct financial exposure on flagged events"
+            _rec_col_hdr = f"Projected Capital Recovered ({unit_sym})"
+            _rem_col_hdr = f"Remaining Capital Drag ({unit_sym})"
+            _note_hdr = ""
+        what_if_table = f"""{circuit_breaker_note}{_note_hdr}
 | Metric Scope | Physical Volume | Monetary Exposure ({unit_sym}) | Operational Meaning |
 | :--- | :--- | :--- | :--- |
 | **Total Portfolio Footprint** | **{total_records:,} physical records** | **{unit_sym}{total_portfolio_volume:,.2f}** | Total baseline portfolio volume |
-| **Adverse Capital at Risk (`_is_target_event == 1`)** | **{target_count:,} records ({target_rate_pct}%)** | **{unit_sym}{total_cost:,.2f}** | Direct financial exposure on defaulted/adverse events |
+| **Flagged Ledger Footprint (`_is_target_event == 1`)** | **{target_count:,} records ({target_rate_pct}%)** | **{unit_sym}{total_cost:,.2f}** | {_scope_lbl} |
 
-| Global System Friction Mitigation Scenario | Projected Capital Recovered ({unit_sym}) | Remaining Capital Drag ({unit_sym}) | Operational Feasibility |
+| Global System Friction Mitigation Scenario | {_rec_col_hdr} | {_rem_col_hdr} | Operational Feasibility |
 | :--- | :--- | :--- | :--- |
 | **Conservative (10% Global Fix)** | **{unit_sym}{save_10:,.2f}** | {unit_sym}{total_cost - save_10:,.2f} | Immediate (Process hygiene & queue alerts) |
 | **Targeted (20% Global Fix)** | **{unit_sym}{save_20:,.2f}** | {unit_sym}{total_cost - save_20:,.2f} | 30-60 Days (Buffer allocation & SLA caps) |
@@ -674,7 +777,7 @@ System Reliability Rate % =
         save_20_cnt = int(round(target_count * 0.20))
         save_30_cnt = int(round(target_count * 0.30))
         what_if_table = f"""{circuit_breaker_note}
-| Global Event Mitigation Scenario | Defective Outcomes Averted | Remaining Vulnerability Volume | Operational Feasibility |
+| Global Event Mitigation Scenario | {'Conversions Replicated / Retained' if _s5_is_pos_conv else 'Defective Outcomes Averted'} | Remaining Baseline Volume | Operational Feasibility |
 | :--- | :--- | :--- | :--- |
 | **Conservative (10% Global Fix)** | **{save_10_cnt:,} events** | {target_count - save_10_cnt:,} events | Immediate (Process hygiene & queue alerts) |
 | **Targeted (20% Global Fix)** | **{save_20_cnt:,} events** | {target_count - save_20_cnt:,} events | 30-60 Days (Dedicated protocol buffer & monitoring) |
@@ -699,41 +802,67 @@ System Reliability Rate % =
 """
 
     # 9. Dynamic Boardroom Script
-    top_leak_loss = top_leaks[0].get('friction_loss', 0.0) if top_leaks else 0.0
-    if total_cost > 0:
-        share_str = f"{round((top_leak_loss / max(total_cost, 0.01) * 100.0), 1)}% of total adverse financial liability ({unit_sym}{total_cost:,.2f})"
-        drag_str = f"an aggregate adverse financial liability / capital at risk of **{unit_sym}{total_cost:,.2f}** (across {target_count:,} defaulted/adverse events out of {unit_sym}{total_portfolio_volume:,.2f} total portfolio volume)"
-        remedy_str = f"autonomously unlock **{unit_sym}{save_10:,.2f} in direct capital recovery** within the next fiscal quarter"
+    if _s5_is_unresolved:
+        briefing_script = (
+            f"\n### 9. Human Confirmation Hold Notice (Target Polarity UNRESOLVED)\n"
+            f"> *\"Target `{target_col}` polarity (`POSITIVE_CONVERSION` vs `ADVERSE_FAILURE`) could not be unambiguously resolved (`{target_count:,}` flagged / `{total_records:,}` rows, `{target_rate_pct}%`). "
+            f"Per DataX-Ray safety governance, directional actions and boardroom optimization prescriptions are suspended until human domain confirmation is provided.\"*\n"
+        )
     else:
-        top_leak_events = top_leaks[0].get('target_events', 0) if top_leaks else 0
-        share_pct = round((top_leak_events / max(target_count, 1) * 100.0), 1)
-        share_str = f"{share_pct}% of all adverse quality events"
-        drag_str = f"an aggregate volume of **{target_count:,} critical quality events ({target_rate_pct}%)**"
-        remedy_str = f"autonomously prevent **{int(round(target_count * 0.10)):,} defective outcomes** within the next operational cycle"
+        top_leak_loss = top_leaks[0].get('friction_loss', 0.0) if top_leaks else 0.0
+        if total_cost > 0:
+            if _s5_fin_role == "SEPARATED_GROSS_SALES_AND_ACTUAL_PROFIT_LOSS":
+                share_str = f"{round((top_leak_loss / max(total_cost, 0.01) * 100.0), 1)}% of gross sales on loss-making orders ({unit_sym}{total_cost:,.2f})"
+                drag_str = (
+                    f"**{unit_sym}{total_cost:,.2f}** in Gross Sales on loss-making orders (distinct from **-{unit_sym}{float(fin_ledger_s5.get('actual_loss_amount', 0.0)):,.2f}** "
+                    f"Aggregate Negative Order Profit and **+{unit_sym}{float(fin_ledger_s5.get('net_portfolio_profit', 0.0)):,.2f}** Overall Net Profit)"
+                )
+                remedy_str = f"conservatively address **{unit_sym}{save_10:,.2f}** of gross loss-order exposure"
+            elif _s5_fin_role == "HOTEL_ADR_AND_UNADJUSTED_GBV":
+                share_str = f"{round((top_leak_loss / max(total_cost, 0.01) * 100.0), 1)}% of canceled 1-night ADR ({unit_sym}{total_cost:,.2f})"
+                drag_str = (
+                    f"**{unit_sym}{total_cost:,.2f}** in 1-Night ADR Sum across cancellations "
+                    f"(corresponding to **{unit_sym}{float(fin_ledger_s5.get('gross_booking_value_adverse', 0.0)):,.2f}** in Unadjusted Gross Booking Value Exposure — NOT Net Lost Revenue)"
+                )
+                remedy_str = f"mitigate **{unit_sym}{save_10:,.2f}** in 1-night ADR cancellation exposure"
+            elif _s5_fin_role == "PRODUCT_VALUE_ASSOCIATED_WITH_EVENTS":
+                share_str = f"{round((top_leak_loss / max(total_cost, 0.01) * 100.0), 1)}% of associated product value ({unit_sym}{total_cost:,.2f})"
+                drag_str = f"**{unit_sym}{total_cost:,.2f}** in Associated Product Value (`{cost_col}` — NOT verified shipping cost or direct cash loss)"
+                remedy_str = f"reduce exposure across **{unit_sym}{save_10:,.2f}** of flagged product value"
+            else:
+                share_str = f"{round((top_leak_loss / max(total_cost, 0.01) * 100.0), 1)}% of total adverse financial liability ({unit_sym}{total_cost:,.2f})"
+                drag_str = f"an aggregate adverse financial liability / capital at risk of **{unit_sym}{total_cost:,.2f}** (across {target_count:,} defaulted/adverse events out of {unit_sym}{total_portfolio_volume:,.2f} total portfolio volume)"
+                remedy_str = f"autonomously unlock **{unit_sym}{save_10:,.2f} in direct capital recovery** within the next fiscal quarter"
+        else:
+            top_leak_events = top_leaks[0].get('target_events', 0) if top_leaks else 0
+            share_pct = round((top_leak_events / max(target_count, 1) * 100.0), 1)
+            share_str = f"{share_pct}% of all {'conversion' if _s5_is_pos_conv else 'adverse'} events"
+            drag_str = f"an aggregate volume of **{target_count:,} flagged events ({target_rate_pct}%)**"
+            remedy_str = f"impact **{int(round(target_count * 0.10)):,} events** within the next operational cycle"
 
-    if is_prim_significant:
-        briefing_script = (
-            f"\n### 9. Data Analyst Executive Boardroom Briefing Script\n"
-            f"*Use this verbatim script when presenting these forensic findings to the CFO, VP, or Board:*\n\n"
-            f"> *\"Good morning. Across our audited footprint of **{total_records:,} physical records**, "
-            f"our system identified **{target_count:,} critical events ({target_rate_pct}%)**, driving {drag_str}.*\n> \n"
-            f"> *Our root-cause forensic analysis proves that this drag is statistically concentrated across `{prim_dim}` (rate spread: {prim_rate_spread:.2f} percentage points, {prim_rel_lift:.2f}x relative separation, Chi-Square p = {prim_p_val:.4e}): the top leak segment accounts for **{share_str}**.*\n> \n"
-            f"> *Rather than speculative intuition, we recommend an initial targeted operational remediation on our excess-risk bottleneck cohort (detailed in the Strategic Decision Matrix below), while a 10% global baseline improvement models {remedy_str}.\"*\n"
-        )
-    else:
-        noise_desc = (
-            f"Chi-Square p = {prim_p_val:.4f} >= 0.05 — statistically indistinguishable from random sampling noise"
-            if prim_p_val >= 0.05
-            else f"Chi-Square p = {prim_p_val:.4f}, negligible {prim_rate_spread:.2f} pp / {prim_rel_lift:.2f}x practical separation"
-        )
-        briefing_script = (
-            f"\n### 9. Data Analyst Executive Boardroom Briefing Script\n"
-            f"*Use this verbatim script when presenting these forensic findings to the CFO, VP, or Board:*\n\n"
-            f"> *\"Good morning. Across our audited footprint of **{total_records:,} physical records**, "
-            f"our system identified **{target_count:,} critical events ({target_rate_pct}%)**, driving {drag_str}.*\n> \n"
-            f"> *Crucially, our Statistical Circuit-Breaker proves that failure rates across `{prim_dim}` lack actionable concentration (rate spread: only {prim_rate_spread:.2f} percentage points, {noise_desc}), even though the largest volume segment accounts for {share_str} simply due to headcount/volume.* \n> \n"
-            f"> *Therefore, we advise an immediate **$0 CapEx freeze on `{prim_dim}`-targeted interventions** to avoid wasting capital on statistical noise, and recommend either auditing missing upstream telemetry or pursuing global system-wide process hygiene.\"*\n"
-        )
+        if is_prim_significant:
+            briefing_script = (
+                f"\n### 9. Data Analyst Executive Boardroom Briefing Script\n"
+                f"*Use this verbatim script when presenting these forensic findings to the CFO, VP, or Board:*\n\n"
+                f"> *\"Good morning. Across our audited footprint of **{total_records:,} physical records**, "
+                f"our system identified **{target_count:,} critical events ({target_rate_pct}%)**, driving {drag_str}.*\n> \n"
+                f"> *Our root-cause forensic analysis proves that this drag is statistically concentrated across `{prim_dim}` (rate spread: {prim_rate_spread:.2f} percentage points, {prim_rel_lift:.2f}x relative separation, Chi-Square p = {prim_p_val:.4e}): the top leak segment accounts for **{share_str}**.*\n> \n"
+                f"> *Rather than speculative intuition, we recommend an initial targeted operational remediation on our excess-risk bottleneck cohort (detailed in the Strategic Decision Matrix below), while a 10% global baseline improvement models {remedy_str}.\"*\n"
+            )
+        else:
+            noise_desc = (
+                f"Chi-Square p = {prim_p_val:.4f} >= 0.05 — statistically indistinguishable from random sampling noise"
+                if prim_p_val >= 0.05
+                else f"Chi-Square p = {prim_p_val:.4f}, negligible {prim_rate_spread:.2f} pp / {prim_rel_lift:.2f}x practical separation"
+            )
+            briefing_script = (
+                f"\n### 9. Data Analyst Executive Boardroom Briefing Script\n"
+                f"*Use this verbatim script when presenting these forensic findings to the CFO, VP, or Board:*\n\n"
+                f"> *\"Good morning. Across our audited footprint of **{total_records:,} physical records**, "
+                f"our system identified **{target_count:,} critical events ({target_rate_pct}%)**, driving {drag_str}.*\n> \n"
+                f"> *Crucially, our Statistical Circuit-Breaker proves that failure rates across `{prim_dim}` lack actionable concentration (rate spread: only {prim_rate_spread:.2f} percentage points, {noise_desc}), even though the largest volume segment accounts for {share_str} simply due to headcount/volume.* \n> \n"
+                f"> *Therefore, we advise an immediate **$0 CapEx freeze on `{prim_dim}`-targeted interventions** to avoid wasting capital on statistical noise, and recommend either auditing missing upstream telemetry or pursuing global system-wide process hygiene.\"*\n"
+            )
     dossier_content += briefing_script
 
     # Autonomous Multi-Pathway Strategic Decision Matrix & Devil's Advocate Defense
@@ -750,7 +879,8 @@ System Reliability Rate % =
             cliffs_data = strat_engine.micro_engine.analyze_quantile_cliffs()
         except Exception:
             cliffs_data = None
-        dossier_content += "\n" + strat_md
+        if not _s5_is_unresolved:
+            dossier_content += "\n" + strat_md
     except Exception as e:
         print(f"[-] Strategic Decision Matrix skipped due to: {e}")
 
@@ -815,8 +945,15 @@ System Reliability Rate % =
         temp_sum = analyze_temporal_trends(df_fact, out, blueprint=blueprint)
 
         canon = canonical
-        unit_symbol = canonical.get("unit_symbol") or "$"
         is_financial = bool(canonical.get("is_financial", False))
+        if _s5_fin_role == "CAMPAIGN_UNIT_ECONOMICS" and not _s5_curr_verified:
+            unit_symbol = "MU "
+        elif is_financial and _s5_curr_disp.get("display_prefix"):
+            unit_symbol = str(_s5_curr_disp["display_prefix"])
+        elif is_financial:
+            unit_symbol = canonical.get("unit_symbol") or "$"
+        else:
+            unit_symbol = None
 
         # Layer 4 Canonical Evidence Graph (Single Source of Truth: Semantics + Join Audit + Multivariate Causal Chain + Top-K Triage)
         try:
@@ -856,7 +993,7 @@ System Reliability Rate % =
                     blueprint=blueprint,
                     use_llm=True,
                 )
-                if strat_v10.get("mastermind_markdown_en") and dossier_md_path.exists():
+                if not _s5_is_unresolved and strat_v10.get("mastermind_markdown_en") and dossier_md_path.exists():
                     with open(dossier_md_path, "a", encoding="utf-8") as _df_app_mm:
                         _df_app_mm.write("\n---\n" + str(strat_v10["mastermind_markdown_en"]) + "\n")
                 if strat_v10.get("strategy_markdown_en") and dossier_md_path.exists():

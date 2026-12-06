@@ -52,6 +52,7 @@ def infer_domain_vocab(
     columns: List[str],
     target_col: Optional[str] = None,
     is_financial: bool = False,
+    target_desc: Optional[str] = None,
 ) -> Dict[str, str]:
     """
     Infers everyday business nouns and verbs from schema columns so a dairy owner
@@ -117,8 +118,31 @@ def infer_domain_vocab(
             "action_owner_hi": "रेस्टोरेंट मैनेजर",
         }
 
-    # Aviation / Airlines / Flight Operations (checked before generic logistics/ecommerce)
-    if any(k in joined for k in ("airline", "airportfrom", "airportto", "flight", "dep_delay", "arr_delay", "runway", "tailnum", "origin_airport")):
+    # Aviation / Airlines / Flight Operations & Passenger Satisfaction (checked before generic logistics/ecommerce)
+    if any(k in joined for k in ("airline", "airportfrom", "airportto", "flight", "dep_delay", "arr_delay", "runway", "tailnum", "origin_airport", "online boarding", "inflight")):
+        is_cx = (
+            any(k in t_low for k in ("satisf", "csat", "rating", "sentiment", "nps", "experience"))
+            and not any(k in t_low for k in ("delay", "cancel"))
+        )
+        if is_cx:
+            _td_low = str(target_desc or "").lower()
+            _is_nd = "neutral or dissatisfied" in _td_low
+            return {
+                "domain": "aviation",
+                "entity_en": "passengers",
+                "entity_sg_en": "passenger",
+                "entity_hi": "यात्री",
+                "entity_sg_hi": "यात्री",
+                "fail_en": "are neutral or dissatisfied" if _is_nd else "report dissatisfaction",
+                "fail_short_en": "neutral/dissatisfied" if _is_nd else "are dissatisfied",
+                "fail_hi": "तटस्थ या असंतुष्ट हैं" if _is_nd else "यात्रा अनुभव से असंतुष्ट हैं",
+                "safe_en": "report satisfaction",
+                "safe_hi": "यात्रा से संतुष्ट हैं",
+                "leak_label_en": "dissatisfaction driver",
+                "leak_label_hi": "असंतोष का बड़ा कारण",
+                "action_owner_en": "cabin experience & digital onboarding team",
+                "action_owner_hi": "कैबिन एक्सपीरियंस व डिजिटल बोर्डिंग टीम",
+            }
         return {
             "domain": "aviation",
             "entity_en": "flights",

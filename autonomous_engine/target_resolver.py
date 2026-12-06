@@ -301,6 +301,7 @@ def resolve_currency_metadata(
             "unit_symbol": "events",
             "numbering_system": "western",
             "is_financial": False,
+            "currency_verified": False,
             "is_multi_currency": False,
             "currency_col": None,
             "detected_currencies": [],
@@ -445,11 +446,16 @@ def resolve_currency_metadata(
         unit_symbol = "$"
         numbering_system = "western"
 
+    has_explicit_currency_proof = bool(
+        dominant_col_currency or is_in or is_uk or is_eu or is_jp or is_kr or is_br or is_ae or is_ch or is_us
+    )
+
     return {
         "currency_code": currency_code,
         "unit_symbol": unit_symbol,
         "numbering_system": numbering_system,
         "is_financial": True,
+        "currency_verified": has_explicit_currency_proof,
         "is_multi_currency": is_multi_currency,
         "currency_col": currency_col,
         "detected_currencies": detected_currencies,
@@ -555,6 +561,7 @@ def resolve_canonical_target_and_cost(
         str(blueprint.get("target_variable_candidate")) if isinstance(blueprint, dict) else None,
         str(region_profile or (blueprint.get("region_profile") if isinstance(blueprint, dict) else None)),
         str(blueprint.get("business_category") if isinstance(blueprint, dict) else None),
+        str(blueprint.get("target_polarity") if isinstance(blueprint, dict) else None),
         tuple(sorted(raw_source_cols)) if raw_source_cols else None,
     )
     with _TARGET_CACHE_LOCK:
@@ -983,11 +990,14 @@ def resolve_canonical_target_and_cost(
         'test results', 'test_results', 'admission'
     ])
 
+    raw_pos_labels: List[str] = []
     if erp_credit_note_target is not None:
         binary_target = erp_credit_note_target
+        raw_pos_labels = [f"{target_col} < 0"]
         target_desc = erp_credit_note_desc or f"{target_col} < 0 (ERP Return)"
     elif pnl_loss_target is not None:
         binary_target = pnl_loss_target
+        raw_pos_labels = [f"{target_col} < 0"]
         target_desc = pnl_loss_desc or f"{target_col} < 0 (Money-Losing Order)"
     elif not is_num:
         s_str = s_raw.astype(str).str.lower().str.strip()
@@ -1033,9 +1043,11 @@ def resolve_canonical_target_and_cost(
             if 5 <= int(t1_severe.sum()) <= int(0.85 * n_clean_tot):
                 is_adv = t1_severe
 
+        raw_pos_labels: List[str] = []
         if target_col.lower() == 'cut' and any(k in s_str.unique() for k in ['ideal', 'premium', 'fair']):
             is_cut_sub = s_str.isin(['fair', 'good'])
             binary_target = is_cut_sub.astype(int)
+            raw_pos_labels = sorted(s_raw[is_cut_sub].dropna().astype(str).unique().tolist())
             target_desc = f"{target_col} in ['Fair', 'Good'] (Substandard Cut)"
         elif any(k in target_col.lower() for k in ['quality', 'grade', 'rating', 'condition']) and s_str_norm.str.contains(
             r'\b(?:low|poor|substandard|bad|weak|inferior|rejected|spoiled|grade\s*[cdf])\b', regex=True
@@ -1044,20 +1056,29 @@ def resolve_canonical_target_and_cost(
                 r'\b(?:low|poor|substandard|bad|weak|inferior|rejected|spoiled|grade\s*[cdf])\b', regex=True
             ) & clean_mask
             binary_target = is_low_q.astype(int)
+            raw_pos_labels = sorted(s_raw[is_low_q].dropna().astype(str).unique().tolist())
             target_desc = f"{target_col} Low / Substandard Quality"
         elif is_adv.sum() > 0:
             binary_target = is_adv.astype(int)
-            target_desc = f"{target_col} Adverse State"
+            raw_pos_labels = sorted(s_raw[is_adv].dropna().astype(str).unique().tolist())
+            if len(raw_pos_labels) == 1:
+                target_desc = f"{target_col} == '{raw_pos_labels[0]}'"
+            elif raw_pos_labels:
+                target_desc = f"{target_col} in {raw_pos_labels[:5]}"
+            else:
+                target_desc = f"{target_col} Adverse State"
         elif col_denotes_adverse:
             is_cond = s_str_norm.str.contains(conditional_adverse, regex=True) & clean_mask
             if is_cond.sum() > 0:
                 binary_target = is_cond.astype(int)
+                raw_pos_labels = sorted(s_raw[is_cond].dropna().astype(str).unique().tolist())
                 adv_name = s_raw[is_cond].iloc[0] if is_cond.sum() > 0 else 'Positive'
                 target_desc = f"{target_col} == {adv_name}"
             elif len(clean_unique) == 2:
                 # Minority class as adverse among clean records
                 min_val = s_raw[clean_mask].value_counts().index[-1]
                 binary_target = ((s_raw == min_val) & clean_mask).astype(int)
+                raw_pos_labels = [str(min_val)]
                 target_desc = f"{target_col} == {min_val}"
             else:
                 binary_target = pd.Series(0, index=df.index)
@@ -1065,27 +1086,34 @@ def resolve_canonical_target_and_cost(
             # Positive column name (e.g. good/bad): look for 'good', 'success', 'pass', '0', 'no'
             is_pos = s_str_norm.str.contains(r'\b(?:good|success|pass|approved|performing|normal|clean)\b', regex=True)
             if is_pos.sum() > 0:
-                binary_target = ((~is_pos) & clean_mask).astype(int)
+                adv_mask = (~is_pos) & clean_mask
+                binary_target = adv_mask.astype(int)
+                raw_pos_labels = sorted(s_raw[adv_mask].dropna().astype(str).unique().tolist())
                 target_desc = f"{target_col} Non-Good Event"
             else:
                 min_val = s_raw[clean_mask].value_counts().index[-1]
                 binary_target = ((s_raw == min_val) & clean_mask).astype(int)
+                raw_pos_labels = [str(min_val)]
                 target_desc = f"{target_col} == {min_val}"
         else:
             binary_target = pd.Series(0, index=df.index)
     else:
+        raw_pos_labels = []
         s_clean = pd.to_numeric(s_raw, errors='coerce').fillna(0)
         if s_raw.nunique() <= 2 and set(s_clean.unique()).issubset({0, 1, 0.0, 1.0}):
             tc_norm = re.sub(r'[.\-\s]+', '_', target_col.lower())
             is_neg_prefix = any(k in tc_norm for k in ('not_', 'unpaid', 'non_', 'undelivered', 'incomplete', 'failed', 'default'))
             if (not is_neg_prefix) and any(k in tc_norm for k in ['survive', 'survival', 'pass', 'retention', 'policy', 'approved', 'delivered', 'retained']):
                 binary_target = (s_clean == 0).astype(int)
+                raw_pos_labels = ["0"]
                 target_desc = f"{target_col} == 0 (Casualty / Mortality)" if any(k in tc_norm for k in ['survive', 'survival']) else f"{target_col} == 0 (Non-Compliant / Breach)"
             else:
                 binary_target = s_clean.astype(int)
                 if pd.api.types.is_bool_dtype(s_raw) and tc_norm in {'revenue', 'converted', 'purchased', 'purchase', 'subscribed', 'response', 'clicked', 'won'}:
+                    raw_pos_labels = ["True"]
                     target_desc = f"{target_col} == True (Purchase / Conversion)"
                 else:
+                    raw_pos_labels = ["1"]
                     target_desc = f"{target_col} == 1"
         elif any(k in target_col.lower() for k in ['quality', 'score', 'rating', 'grade']):
             # For quality ratings (e.g. 1 to 5, or 1 to 10): lower ratings are adverse
@@ -1162,6 +1190,32 @@ def resolve_canonical_target_and_cost(
     # -------------------------------------------------------------
     # 3. Canonical Physical Financial / Cost Column Detection
     # -------------------------------------------------------------
+    _explicit_pol = blueprint.get("target_polarity") if isinstance(blueprint, dict) else None
+    target_polarity = resolve_target_polarity(
+        target_col=target_col,
+        target_desc=target_desc,
+        binary_target=binary_target,
+        explicit_polarity=_explicit_pol,
+    )
+    _is_pos_conv_target = (target_polarity == "POSITIVE_CONVERSION")
+    _cols_low_str = " ".join(c.lower() for c in cols)
+    _has_hr_context = any(k in _cols_low_str for k in ("attrition", "jobrole", "overtime", "department", "yearscompanies"))
+    _has_campaign_context = any(
+        any(k in c.lower() for k in ("z_cost", "z_revenue", "costcontact", "cost_per_contact", "revenue_per_conversion", "acceptedcmp"))
+        for c in cols
+    )
+    _personal_income_norms = {
+        "income", "annual_income", "customer_income", "person_income",
+        "household_income", "client_income", "applicant_income", "borrower_income",
+        "estimatedsalary", "estimated_salary",
+    }
+
+    def _is_blocked_personal_income_col(col_name: str) -> bool:
+        cl_raw = str(col_name or "").lower().strip()
+        c_norm_clean = re.sub(r'[^a-z0-9]+', '_', cl_raw).strip('_')
+        is_personal_inc = (c_norm_clean in _personal_income_norms) or (c_norm_clean.replace('_', '') == 'estimatedsalary')
+        return bool(is_personal_inc and not _has_hr_context and (_is_pos_conv_target or _has_campaign_context))
+
     # Strict financial keywords representing physical currency ledgers
     cost_keywords = [
         'loan_amount', 'loanamount', 'gross_approval', 'grossapproval', 'guaranteed_approval', 'guaranteedapproval', 'loan_approval', 'disbursed_amount', 'funded_amount', 'sanctioned_amount', 'loan', 'credit_amount', 'installment', 'instalment', 'emi', 'monthly_payment', 'amount', 'credit', 'price', 'cost', 'revenue', 'mrr', 'sales', 'spend', 'total_spend', 'net_spend', 'gross_spend', 'balance',
@@ -1242,6 +1296,10 @@ def resolve_canonical_target_and_cost(
             # Exclude constant campaign metadata parameters (e.g. Z_CostContact=3, Z_Revenue=11) from variable transaction cost_col
             if len(s_nonnull) > 0 and s_nonnull.nunique() <= 1 and any(k in c_low for k in ('z_cost', 'z_revenue', 'costcontact', 'cost_per_contact', 'revenue_per_conversion')):
                 continue
+            # Exclude customer personal household income (`Income`/`EstimatedSalary`) on CRM/marketing conversion campaigns
+            # so personal income is never misreported as company revenue or adverse capital drag (campaign P&L uses unit economics).
+            if _is_blocked_personal_income_col(c):
+                continue
             if len(s_nonnull) >= max(1, int(len(df) * 0.50)) and (s_nonnull > 0).mean() > 0.85 and float(s_nonnull.sum()) > 0:
                 # On credit-note return ledgers, avoid signed negative line_revenue as adverse exposure column when unsigned line_gross_value exists
                 if c_low == 'line_revenue' and 'line_gross_value' in cols:
@@ -1276,8 +1334,11 @@ def resolve_canonical_target_and_cost(
             _ov_valid = is_valid_monetary_column(str(_ov_cost), df[_ov_cost])
         except Exception:
             _ov_valid = True
-        if _ov_valid:
+        if _ov_valid and not _is_blocked_personal_income_col(str(_ov_cost)):
             cost_col = _ov_cost
+        elif _is_blocked_personal_income_col(str(_ov_cost)):
+            print(f"    [!] Campaign/Income Money Guard: Rejected customer personal income cost_override '{_ov_cost}' on marketing/conversion table.")
+            cost_col = candidate_cost_cols[0] if candidate_cost_cols else None
         else:
             print(f"    [!] Semantic Money Guard: Rejected non-monetary cost_override '{_ov_cost}' (identifier/code/time/geo — zero fake currency).")
             cost_col = candidate_cost_cols[0] if candidate_cost_cols else None
@@ -1307,17 +1368,19 @@ def resolve_canonical_target_and_cost(
     is_financial = (cost_col is not None)
     curr_meta = resolve_currency_metadata(df, cost_col, eff_region)
     unit_symbol = curr_meta["unit_symbol"]
-    target_polarity = resolve_target_polarity(target_col=target_col, target_desc=target_desc, binary_target=binary_target)
 
     result = {
         "target_col": target_col,
         "binary_target": binary_target,
         "target_desc": target_desc,
         "target_polarity": target_polarity,
+        "polarity_requires_human_confirmation": (target_polarity == "UNRESOLVED"),
+        "raw_target_positive_labels": raw_pos_labels if target_col else [],
         "cost_col": cost_col,
         "is_financial": is_financial,
         "unit_symbol": unit_symbol,
         "currency_code": curr_meta["currency_code"],
+        "currency_verified": bool(curr_meta.get("currency_verified", False)),
         "numbering_system": curr_meta["numbering_system"],
         "is_multi_currency": bool(curr_meta.get("is_multi_currency", False)),
         "currency_col": curr_meta.get("currency_col"),
@@ -1335,25 +1398,42 @@ def resolve_target_polarity(
     target_col: Optional[str],
     target_desc: Optional[str] = None,
     binary_target: Optional[pd.Series] = None,
+    explicit_polarity: Optional[str] = None,
 ) -> str:
     """
-    V14.0 Target-Polarity Intelligence:
-    Determines whether `binary_target == 1` represents:
-      - `POSITIVE_CONVERSION`: A desirable business win/sale/conversion to MAXIMIZE
-        (e.g., Response=1, Subscribed=yes, Converted=1, Purchased=1, Won=1, Clicked=1).
-      - `ADVERSE_FAILURE`: An adverse risk/failure/loss/churn event to MINIMIZE
-        (e.g., Churn=1, Default=1, Delay>15, IsCanceled=1, Profit<0, Mortality=1).
+    3-State Target-Polarity Intelligence:
+      - `POSITIVE_CONVERSION`: Desirable business win/sale/conversion to MAXIMIZE
+        (e.g., Response=1, Subscribed=yes, Converted=1, Purchased=1, Won=1, y=yes, boolean Revenue=True).
+      - `ADVERSE_FAILURE`: Explicit risk/failure/loss/churn/dissatisfaction event to MINIMIZE
+        (e.g., Churn=1, Default=1, Delay>15, IsCanceled=1, Profit<0, Mortality=1, Dissatisfied).
+      - `UNRESOLVED`: Unknown or ambiguous target (e.g., binary `flag_x`, `label`, `target_bin`,
+        `class_code`, `outcome`) where neither target name nor target description proves
+        win vs failure semantics — halts directional advice until a human confirms.
     """
+    if explicit_polarity:
+        exp_norm = str(explicit_polarity).strip().upper()
+        if exp_norm in ("POSITIVE_CONVERSION", "ADVERSE_FAILURE", "UNRESOLVED"):
+            return exp_norm
+
     tc = re.sub(r"[^a-z0-9]+", "_", str(target_col or "").lower()).strip("_")
     td = str(target_desc or "").lower()
     if not tc:
+        return "UNRESOLVED"
+
+    # 1. Explicit adverse description tokens (e.g., Profit < 0, Survival == 0, Canceled, Dissatisfied, Failed)
+    if any(k in td for k in (
+        "< 0", "<=", "> ", "adverse", "casualty", "mortality", "non-compliant", "breach",
+        "substandard", "low /", "low fuel", "flight delay", "money-losing", "distressed",
+        "slow-moving", "negative profit", "cancel", "dissatisf", "neutral or dissatisfied",
+        "poor", "fail", "defect", "loss", "churn", "default", "attrition", "delay", "fraud",
+        "rto", "return", "complaint", "smoker", "death", "stroke", "diabetes", "readmit",
+        "injury", "malfunction", "downtime", "scrap", "overdue", "unpaid", "not fully paid",
+        "not_fully_paid", "rejected", "spoiled", "low quality", "non-good", "inactive",
+        "dropped", "expired", "chargeback", "dispute", "no_show", "no-show",
+    )):
         return "ADVERSE_FAILURE"
 
-    # Never flip explicit inverted/failure descriptions (e.g., Profit < 0, Survival == 0, Fair/Good Cut)
-    if any(k in td for k in ("< 0", "<=", "adverse", "casualty", "mortality", "non-compliant", "breach", "substandard", "low /", "low fuel", "flight delay", "money-losing", "distressed")):
-        return "ADVERSE_FAILURE"
-
-    # Explicit positive conversion / campaign response column names
+    # 2. Explicit positive conversion / campaign response column names
     pos_exact = {
         "response", "subscribed", "is_subscribed", "converted", "is_converted", "conversion",
         "purchased", "purchase", "is_purchased", "accepted", "clicked", "click", "is_clicked",
@@ -1366,4 +1446,40 @@ def resolve_target_polarity(
     if tc == "revenue" and ("== true" in td or "== 1" in td or "conversion" in td):
         return "POSITIVE_CONVERSION"
 
-    return "ADVERSE_FAILURE"
+    # 3. Explicit adverse domain/failure column names (returns ADVERSE_FAILURE cleanly)
+    tc_tokens = set(tc.split("_"))
+    adverse_tokens = {
+        "churn", "churned", "is_churn", "is_churned", "exited", "exit", "attrition",
+        "default", "defaulted", "is_default", "fraud", "is_fraud", "cancel", "canceled",
+        "cancelled", "is_canceled", "is_cancelled", "booking_status", "delay", "delayed",
+        "is_delayed", "dep_delay", "arr_delay", "late", "rto", "is_rto", "returned",
+        "return", "refund", "refunded", "defect", "defective", "is_defect", "fail",
+        "failed", "failure", "broken", "fault", "faulty", "downtime", "scrap", "spoiled",
+        "spoilage", "error", "incident", "breach", "violation", "complain", "complaint",
+        "dissatisfied", "dissatisfaction", "satisfaction", "csat", "rating", "quality",
+        "grade", "cut", "profit", "loss", "margin", "ebitda", "net_income", "death",
+        "death_event", "mortality", "fatal", "fatality", "survived", "survival",
+        "stroke", "diabetes", "readmit", "readmitted", "claim", "smoker", "overdue",
+        "delinquent", "npa", "dpd", "not_fully_paid", "unpaid", "charged_off",
+        "units", "mpg", "house_value", "median_house_value", "property_value",
+        "asset_value", "risk", "severity", "harm", "adverse", "burnout", "absent",
+        "no_show", "dropout", "chargeback", "dispute", "escalated", "ticket",
+        "heart_disease", "disease", "cancer", "diagnosis", "malfunction", "recall",
+        "quantity", "order_status", "delivery_status", "payment_status", "loan_status",
+        "is_bad", "bad", "problem", "issue", "reject", "rejected", "denied", "bounce",
+        "unsubscribe", "unsubscribed", "reached_on_time_y_n", "machine_failure",
+        "passenger_satisfied",
+    }
+    adverse_substrings = (
+        "churn", "default", "fraud", "cancel", "attrition", "delay", "defect",
+        "fail", "rto", "refund", "complain", "dissatisf", "satisf", "death",
+        "mortal", "surviv", "stroke", "diabet", "readmit", "overdue", "delinq",
+        "unpaid", "not_fully_paid", "chargeback", "downtime", "malfunction",
+        "profit", "loss", "smoker", "rating", "quality", "csat", "nps", "mpg",
+        "house_value", "property_value", "asset_value", "reached_on_time",
+    )
+    if (tc in adverse_tokens) or bool(tc_tokens & adverse_tokens) or any(sub in tc for sub in adverse_substrings):
+        return "ADVERSE_FAILURE"
+
+    # 4. Unknown / ambiguous targets (e.g., flag_x, label, class_code, target_bin, status_bit, outcome)
+    return "UNRESOLVED"

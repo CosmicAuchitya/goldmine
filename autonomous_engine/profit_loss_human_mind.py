@@ -126,7 +126,22 @@ def _compute_counterfactual_loss_and_profit_math(
 
     is_fin = bool(scope.get("is_financial", False))
     cost_col = scope.get("cost_col") if is_fin else None
-    sym = str(scope.get("unit_symbol") or "$")
+    _fin_led_scope = evidence_graph.get("financial_semantic_ledger") or {}
+    _curr_disp = _fin_led_scope.get("currency_display") or {}
+    _raw_scope_sym = scope.get("unit_symbol")
+    _camp_econ_probe = evidence_graph.get("campaign_unit_economics") or {}
+    _has_camp_probe = bool(isinstance(_camp_econ_probe, dict) and _camp_econ_probe.get("has_unit_economics"))
+    _curr_verified = bool(_fin_led_scope.get("currency_verified", scope.get("currency_verified", is_fin)))
+    if _has_camp_probe and not _curr_verified:
+        sym = "MU "
+    elif _curr_disp.get("display_prefix"):
+        sym = str(_curr_disp["display_prefix"])
+    elif _raw_scope_sym and str(_raw_scope_sym).lower() not in ("events", "units", "none", ""):
+        sym = str(_raw_scope_sym)
+    elif unit_failure_cost is not None and unit_failure_cost > 0:
+        sym = "$"
+    else:
+        sym = "$" if is_fin else ""
     ent_en = str(vocab.get("entity_en", "records"))
     ent_sg = str(vocab.get("entity_sg_en", "record"))
     ent_hi = str(vocab.get("entity_hi", "रिकॉर्ड्स"))
@@ -159,15 +174,23 @@ def _compute_counterfactual_loss_and_profit_math(
 
     # V14.0 Campaign Unit Economics override when Z_CostContact + Z_Revenue pair is present!
     has_camp_econ = bool(isinstance(camp_econ, dict) and camp_econ.get("has_unit_economics"))
+    _fin_led_scope = evidence_graph.get("financial_semantic_ledger") or {}
     if has_camp_econ:
+        if not _curr_verified or str(_fin_led_scope.get("currency_unit") or "").upper() == "MU" or str(sym).strip() in ("", "events", "units", "none"):
+            sym = "MU "
+            camp_econ = dict(camp_econ)
+            camp_econ["currency_symbol"] = "MU "
         money_meta = {
             "money_class": "CAMPAIGN_UNIT_ECONOMICS",
+            "currency_verified": _curr_verified,
+            "currency_unit": "MU" if not _curr_verified else sym.strip(),
             "can_claim_net_profit": True,
             "can_set_dollar_breakeven": True,
             "default_margin_multiplier": 1.0,
             "cfo_label": (
-                f"Verified Campaign Unit Economics (`{camp_econ.get('cost_per_contact_col')}`={camp_econ.get('unit_contact_cost'):g} "
-                f"vs `{camp_econ.get('revenue_per_conversion_col')}`={camp_econ.get('unit_conversion_revenue'):g})"
+                f"Campaign Unit Economics (`{camp_econ.get('cost_per_contact_col')}`={sym}{camp_econ.get('unit_contact_cost'):g} "
+                f"vs `{camp_econ.get('revenue_per_conversion_col')}`={sym}{camp_econ.get('unit_conversion_revenue'):g}, "
+                + ("unverified currency — monetary units (MU))" if not _curr_verified else "verified currency)")
             ),
         }
         m_class = "CAMPAIGN_UNIT_ECONOMICS"
@@ -426,6 +449,8 @@ def _compute_counterfactual_loss_and_profit_math(
         return {
             "audited_fact_records": n_total,
             "is_financial": allow_money,
+            "currency_verified": _curr_verified,
+            "currency_unit_label": "monetary units (MU)" if (has_camp_econ and not _curr_verified) else (_curr_disp.get("unit_label_en") or (sym.strip() if allow_money else "events")),
             "has_real_profit_ledger": has_camp_econ,
             "money_semantics": money_meta,
             "currency_symbol": sym if allow_money else None,
@@ -999,19 +1024,58 @@ def verify_profit_loss_grounding(
         str(pl_playbook.get("human_mind_verdict_hi") or ""),
     ]
     for lv in (pl_playbook.get("loss_cutting_levers") or []):
-        for k in ("title_en", "where_bleeding", "gross_loss_stopped_fmt", "honest_friction_cost", "realistic_net_gain_fmt", "breakeven_rule", "monday_morning_action_en"):
+        for k in ("title_en", "title_hi", "target_label", "where_bleeding", "gross_loss_stopped_fmt", "honest_friction_cost", "realistic_net_gain_fmt", "breakeven_rule", "monday_morning_action_en", "monday_morning_action_hi"):
             blob_parts.append(str(lv.get(k) or ""))
     for lv in (pl_playbook.get("profit_creation_levers") or []):
-        for k in ("title_en", "where_hidden_gold", "why_customers_buy", "realistic_upside_fmt", "honest_risk_and_guardrail", "test_in_14_days_en"):
+        for k in ("title_en", "title_hi", "target_label", "where_hidden_gold", "why_customers_buy", "realistic_upside_fmt", "honest_risk_and_guardrail", "test_in_14_days_en", "test_in_14_days_hi"):
             blob_parts.append(str(lv.get(k) or ""))
     full_blob = "\n".join(blob_parts)
     low_blob = full_blob.lower()
 
+    _fin_led_pl = evidence_graph.get("financial_semantic_ledger") or {}
+    _curr_ver_pl = bool(_fin_led_pl.get("currency_verified", pl_playbook.get("currency_verified", is_fin)))
+    _fin_role_pl = str(_fin_led_pl.get("ledger_role") or "").upper()
+    _fin_cunit_pl = str(
+        (_fin_led_pl.get("currency_display") or {}).get("currency_unit")
+        or _fin_led_pl.get("currency_unit")
+        or ""
+    ).upper()
+    _is_unverified_mu_pl = (not _curr_ver_pl) and (
+        not bool(_fin_led_pl.get("has_monetary_ledger", is_fin))
+        or _fin_cunit_pl in ("MU", "EVENTS")
+        or _fin_role_pl in ("CAMPAIGN_UNIT_ECONOMICS", "NON_MONETARY", "CUSTOMER_PERSONAL_INCOME_BLOCKED")
+    )
+
     if not allow_currency:
-        if re.search(r"(?:\$|₹|€|£)\s*\d[\d,\.]*", full_blob):
+        if re.search(r"(?<![A-Za-z0-9_\\])(?:\$|₹|€|£)\s*\d[\d,\.]*", full_blob):
             violations.append(
                 f"Fabricated or invalid currency figure detected (money_class='{m_class or 'NON_MONETARY'}') inside Human Profit & Loss Mind."
             )
+    elif _is_unverified_mu_pl and (unit_failure_cost is None or unit_failure_cost <= 0):
+        _scrubbed_cb = re.sub(r"\$0(?:\.0+)?\s*(?:CapEx|Spend Advisory)", "", full_blob, flags=re.IGNORECASE)
+        if re.search(r"(?<![A-Za-z0-9_\\])\$\s*[1-9]\d*(?:,\d+)*(?:\.\d+)?", _scrubbed_cb) or re.search(r"\bUSD\b", _scrubbed_cb):
+            violations.append(
+                "Unverified-currency violation inside Human Profit & Loss Mind: emitted '$' or 'USD' when currency_verified=False (must use 'MU' / 'monetary units (MU)')."
+            )
+
+    # Check forbidden post-event features inside P&L levers
+    _fg_pl = evidence_graph.get("feature_governance") or {}
+    if _fg_pl.get("forbidden_post_event_features"):
+        try:
+            try:
+                from .feature_governance import audit_text_for_forbidden_features
+            except ImportError:
+                from feature_governance import audit_text_for_forbidden_features
+            _fg_hits = audit_text_for_forbidden_features(full_blob, _fg_pl, "profit_loss_human_mind.json", strict_recommendation_zone=True)
+            for _fh in _fg_hits:
+                violations.append(f"Forbidden post-event feature '{_fh['feature']}' referenced in P&L lever recommendation: '{_fh['snippet']}'.")
+        except Exception:
+            pass
+
+    if str(pl_playbook.get("polarity_status") or "").upper() == "UNRESOLVED" or pl_playbook.get("requires_human_confirmation") is True:
+        if (pl_playbook.get("loss_cutting_levers") or []) or (pl_playbook.get("profit_creation_levers") or []):
+            violations.append("UNRESOLVED polarity safety breach: prescriptive loss/profit levers MUST NOT be emitted.")
+        return (len(violations) == 0), violations
 
     for bad_geo in ("longitude", "latitude", "heading_deg", "displaced_threshold", "airport_ref"):
         if re.search(rf"(?:reduce|lower|keep|change|adjust|move|cap)\s+[^.\n]{{0,30}}{re.escape(bad_geo)}", low_blob):
@@ -1064,16 +1128,33 @@ def _try_llm_human_owner_refinement(
         return None
 
     scope = evidence_graph.get("dataset_scope") or {}
+    _fg_pkt = evidence_graph.get("feature_governance") or {}
+    _fin_pkt = evidence_graph.get("financial_semantic_ledger") or {}
+    _curr_ver_pkt = bool(_fin_pkt.get("currency_verified", base_pl.get("currency_verified", base_pl["is_financial"])))
+    _fin_role_pkt = str(_fin_pkt.get("ledger_role") or "").upper()
+    _fin_cunit_pkt = str((_fin_pkt.get("currency_display") or {}).get("currency_unit") or _fin_pkt.get("currency_unit") or "").upper()
+    _is_unverified_mu_pkt = (not _curr_ver_pkt) and (
+        not bool(_fin_pkt.get("has_monetary_ledger", base_pl["is_financial"]))
+        or _fin_cunit_pkt in ("MU", "EVENTS")
+        or _fin_role_pkt in ("CAMPAIGN_UNIT_ECONOMICS", "NON_MONETARY", "CUSTOMER_PERSONAL_INCOME_BLOCKED")
+    )
+    _curr_lbl_pkt = base_pl.get("currency_unit_label") or (_fin_pkt.get("currency_display") or {}).get("unit_label_en") or "monetary units (MU)"
     packet = {
         "domain": (evidence_graph.get("unified_domain") or {}).get("domain_name"),
         "target_col": scope.get("target_col"),
         "target_polarity": scope.get("target_polarity", "ADVERSE_FAILURE"),
         "campaign_unit_economics": base_pl.get("campaign_unit_economics"),
+        "forbidden_post_event_features_DO_NOT_RECOMMEND": [
+            {"column": e.get("column"), "reason": e.get("reason")}
+            for e in (_fg_pkt.get("forbidden_post_event_features") or [])
+        ],
         "domain_world_model": {
             k: (evidence_graph.get("domain_world_model") or {}).get(k)
             for k in ("entity_grain", "channel_guardrail_en", "in_flight_behavioral_columns", "domain_paradoxes")
         },
         "is_financial": base_pl["is_financial"],
+        "currency_verified": _curr_ver_pkt,
+        "currency_unit_label": _curr_lbl_pkt,
         "money_semantics": base_pl.get("money_semantics"),
         "currency_symbol": base_pl.get("currency_symbol"),
         "total_rows": scope.get("total_rows"),
@@ -1094,9 +1175,10 @@ def _try_llm_human_owner_refinement(
         "2. Check `target_polarity`: when `POSITIVE_CONVERSION` (e.g., Response=1, Subscribed=yes, Revenue=True), 1 is a SALE/WIN and 0 is non-conversion — NEVER confuse high-converting segments with 'bleed'!\n"
         "3. Respect `domain_world_model`: if `entity_grain == ANONYMOUS_WEB_SESSION`, NEVER say 'outbound outreach', 'manual calls', or 'outbound capacity' — speak in paid-media ad spend, live on-site UX, and cart-rescue triggers! Honor every `domain_paradoxes` rule (never recommend stopping sales of high-ARPU flagship tiers like Fiber Optic).\n"
         "4. NEVER invent a single number or dollar figure not in the JSON packet, and NEVER double-count overlapping levers.\n"
-        "5. If `is_financial` is false OR `money_semantics.money_class` is `CUSTOMER_PERSONAL_INCOME`, NEVER write ANY currency symbol ($/₹/€/£) — speak strictly in physical accounts/units saved or gained!\n"
-        "6. Respect every Controllability Guard: NEVER recommend discriminating on Age/Gender, changing physical product weight, or forcing unrelated category buyers to switch products.\n"
-        "7. Return ONLY valid JSON with the exact requested keys."
+        "5. Currency truthfulness rule: If `currency_verified` is false and `currency_unit_label` is `monetary units (MU)`, write ONLY `MU` (e.g. `MU 4,192`) and NEVER emit `$` or `USD`. If `is_financial` is false OR `money_semantics.money_class` is `CUSTOMER_PERSONAL_INCOME`, NEVER write ANY currency symbol ($/₹/€/£) — speak strictly in physical accounts/units saved or gained!\n"
+        "6. Forbidden features rule: NEVER mention or recommend any column listed in `forbidden_post_event_features_DO_NOT_RECOMMEND` (neither directly nor indirectly, e.g. never recommend duration winsorization or talk-time rules).\n"
+        "7. Respect every Controllability Guard: NEVER recommend discriminating on Age/Gender, changing physical product weight, or forcing unrelated category buyers to switch products.\n"
+        "8. Return ONLY valid JSON with the exact requested keys."
     )
 
     user_prompt = (
@@ -1139,13 +1221,17 @@ def _try_llm_human_owner_refinement(
             merged["llm_profit_creation_moves"] = parsed["genuine_profit_creation_moves"][:3]
         merged["synthesis_mode"] = "HUMAN_FOUNDER_MIND_GEMINI_GROUNDED"
 
-        # Check currency & geo safety on LLM text too!
+        # Check currency, unverified MU, & forbidden-feature safety on LLM text too!
         ok, viols = verify_profit_loss_grounding(merged, evidence_graph, unit_failure_cost=unit_failure_cost)
         extra_blob = json.dumps(parsed, ensure_ascii=False)
         if not (base_pl["is_financial"] or (unit_failure_cost and unit_failure_cost > 0)):
             if re.search(r"(?:\$|₹|€|£)\s*\d[\d,\.]*", extra_blob):
                 ok = False
                 viols.append("LLM Human Mind emitted currency on non-monetary dataset.")
+        elif _is_unverified_mu_pkt and (unit_failure_cost is None or unit_failure_cost <= 0):
+            if re.search(r"(?<![A-Za-z0-9_\\])\$\s*[1-9]\d*(?:,\d+)*(?:\.\d+)?", extra_blob) or re.search(r"\bUSD\b", extra_blob):
+                ok = False
+                viols.append("LLM Human Mind emitted '$' or 'USD' on unverified-currency (MU) dataset.")
         if ok:
             merged["grounding_verified"] = True
             return merged
@@ -1238,6 +1324,38 @@ def build_and_persist_human_profit_loss_mind(
       4. Verifies Guard Check 23+24 and persists `profit_loss_human_mind.json`.
     """
     out_path = Path(out_dir).resolve()
+    _sc_pl = evidence_graph.get("dataset_scope") or {}
+    if str(_sc_pl.get("target_polarity") or "").upper() == "UNRESOLVED":
+        t_c = _sc_pl.get("target_col") or "target"
+        halted_pl: Dict[str, Any] = {
+            "schema_version": "13.0",
+            "synthesis_mode": "HALTED_UNRESOLVED_POLARITY",
+            "polarity_status": "UNRESOLVED",
+            "requires_human_confirmation": True,
+            "grounding_verified": True,
+            "audited_fact_records": len(df_fact),
+            "is_financial": False,
+            "money_semantics": {"money_class": "UNRESOLVED_HALT", "cfo_label": "Prescriptive P&L paused pending polarity confirmation."},
+            "loss_cutting_levers": [],
+            "profit_creation_levers": [],
+            "traps_to_avoid": [],
+            "adversarial_critic_audit": {"adversarial_rigor_score": 100, "killed_levers_count": 0, "status": "HALTED_UNRESOLVED_POLARITY"},
+            "human_mind_verdict_en": (
+                f"UNRESOLVED TARGET POLARITY: Confirm whether `{t_c} == 1` is a positive win (POSITIVE_CONVERSION) "
+                f"or an adverse loss (ADVERSE_FAILURE) before generating loss-cutting or profit-scaling actions."
+            ),
+            "human_mind_verdict_hi": (
+                f"अपुष्ट टारगेट पोलैरिटी (UNRESOLVED): `{t_c}` अच्छा परिणाम है या समस्या, इसकी पुष्टि होने तक कोई व्यावसायिक सलाह जारी नहीं की गई है।"
+            ),
+            "markdown_en": f"### Human Confirmation Required\nTarget `{t_c}` polarity is **UNRESOLVED** — prescriptive P&L levers paused.",
+            "markdown_hi": f"### मानवीय पुष्टि ज़रूरी\nटारगेट `{t_c}` की पोलैरिटी **UNRESOLVED** है — सलाह रोकी गई है।",
+        }
+        try:
+            (out_path / "profit_loss_human_mind.json").write_text(json.dumps(halted_pl, indent=2, ensure_ascii=False), encoding="utf-8")
+        except Exception:
+            pass
+        return halted_pl
+
     raw_math = _compute_counterfactual_loss_and_profit_math(
         df=df_fact,
         binary_target=binary_target,

@@ -603,6 +603,7 @@ def _run_anti_hallucination_audit_body(
             t_out = m_data.get("target_outcome", {})
             m_target_col = t_out.get("column_name", "")
             m_adv_events = int(t_out.get("total_adverse_events", 0) or 0)
+            m_polarity = str(t_out.get("target_polarity") or "").upper()
             if m_target_col and m_target_col in fact_cols:
                 q_mt = quote_sql_ident(m_target_col)
                 n_distinct_t = int(con.execute(f"SELECT COUNT(DISTINCT {q_mt}) FROM fact WHERE {q_mt} IS NOT NULL").fetchall()[0][0])
@@ -611,8 +612,24 @@ def _run_anti_hallucination_audit_body(
                         f"Zero-Event Target Collapse in Semantic Manifest: '{m_target_col}' has {n_distinct_t} distinct values in Parquet, but total_adverse_events is 0!"
                     )
 
+            # 9.1b UNRESOLVED polarity MUST NEVER assert maximize/minimize objective direction
+            if m_polarity == "UNRESOLVED":
+                for _ms in (m_data.get("certified_metrics") or []):
+                    _mdir = str(_ms.get("direction") or "").lower()
+                    if _mdir in ("maximize", "minimize"):
+                        physics_violations.append(
+                            f"Check 9.1b Unresolved Polarity Direction Violation ({_ms.get('id')}): target_polarity is UNRESOLVED, so direction MUST NOT be '{_mdir}'!"
+                        )
+
             # 9.2 Physically execute every certified SQL formula in DuckDB and verify audited_value
-            verified_ids = {"m_total_volume", "m_target_events", "m_adverse_capital_drag", "m_portfolio_volume"}
+            verified_ids = {
+                "m_total_volume",
+                "m_target_events",
+                "m_adverse_capital_drag",
+                "m_portfolio_volume",
+                "m_actual_negative_profit",
+                "m_gross_booking_value_exposure",
+            }
             for metric_spec in m_data.get("certified_metrics", []):
                 m_id = metric_spec.get("id", "")
                 if m_id not in verified_ids:
@@ -1418,7 +1435,8 @@ def _run_anti_hallucination_audit_body(
                         f"Check 22 Mastermind Cognitive Graph Row Drift: {mm_rows:,} != {total_records:,}!"
                     )
                 mm_hyps = mm_j.get("mind_3_data_scientist_hypotheses") or []
-                if len(mm_hyps) < 5:
+                _mm_unres = str(mm_j.get("polarity_status") or "").upper() == "UNRESOLVED" or mm_j.get("requires_human_confirmation") is True
+                if not _mm_unres and len(mm_hyps) < 5:
                     physics_violations.append(
                         f"Check 22 Mastermind Incomplete Hypotheses: expected 5 empirical hypotheses (H1-H5), got {len(mm_hyps)}!"
                     )
@@ -1459,9 +1477,214 @@ def _run_anti_hallucination_audit_body(
 
     # DuckDB connection is deterministically closed in outer run_anti_hallucination_audit() finally block.
 
+    # =========================================================================
+    # CHECK 24-26: Phase 1.6 Cross-Artifact Semantic Closure Audits
+    # (Unverified Currency, Forbidden Post-Event Features, Dossier/Dashboard
+    #  Financial Parity, and Full-Pipeline UNRESOLVED Polarity Enforcement)
+    # =========================================================================
+    cross_artifact_currency_audit: Dict[str, Any] = {"checked": False, "currency_verified": None, "violations": []}
+    forbidden_feature_audit: Dict[str, Any] = {"checked": False, "forbidden_columns": [], "violations": []}
+    try:
+        _ceg_p26 = out_path / "canonical_evidence_graph.json"
+        _ceg_26 = json.loads(_ceg_p26.read_text(encoding="utf-8")) if _ceg_p26.exists() else {}
+        _fin_led_26 = _ceg_26.get("financial_semantic_ledger") or {}
+        _fin_exp_26 = m_data_loaded.get("financial_exposure") or {}
+        _fg_26 = _ceg_26.get("feature_governance") or {}
+        _v10_p26 = out_path / "universal_strategy_playbook.json"
+        _v10_26 = json.loads(_v10_p26.read_text(encoding="utf-8")) if _v10_p26.exists() else {}
+        _pl_p26 = out_path / "profit_loss_human_mind.json"
+        _pl_26 = json.loads(_pl_p26.read_text(encoding="utf-8")) if _pl_p26.exists() else {}
+        _plain_p26 = out_path / "PLAIN_BUSINESS_SUMMARY.md"
+        _plain_26 = _plain_p26.read_text(encoding="utf-8", errors="replace") if _plain_p26.exists() else ""
+        _dash_p26 = out_path / "bespoke_executive_dashboard.html"
+        _dash_html_26 = _dash_p26.read_text(encoding="utf-8", errors="replace") if _dash_p26.exists() else ""
+        _dash_payload_26: Dict[str, Any] = {}
+        if _dash_html_26:
+            _dp_idx = _dash_html_26.find("DASHBOARD_PAYLOAD")
+            if _dp_idx >= 0:
+                _dp_b = _dash_html_26.find("{", _dp_idx)
+                if _dp_b >= 0:
+                    try:
+                        _dp_obj, _ = json.JSONDecoder().raw_decode(_dash_html_26[_dp_b:])
+                        if isinstance(_dp_obj, dict):
+                            _dash_payload_26 = _dp_obj
+                    except Exception:
+                        _dash_payload_26 = {}
+
+        _uc_val_26 = (_v10_26.get("unit_cost_roi_simulation") or {}).get("user_supplied_unit_cost") if _v10_26 else None
+        _curr_ver_26 = _fin_led_26.get("currency_verified") if "currency_verified" in _fin_led_26 else _fin_exp_26.get("currency_verified")
+        _fin_role_24 = str(_fin_led_26.get("ledger_role") or _fin_exp_26.get("ledger_role") or "").upper()
+        _fin_has_mon_24 = (
+            bool(_fin_led_26["has_monetary_ledger"])
+            if "has_monetary_ledger" in _fin_led_26
+            else bool(_fin_exp_26.get("has_monetary_ledger"))
+        )
+        _fin_cunit_24 = str((_fin_led_26.get("currency_display") or {}).get("currency_unit") or _fin_led_26.get("currency_unit") or _fin_exp_26.get("currency_unit") or "").upper()
+        _is_unverified_nonmon_or_mu = (
+            (_curr_ver_26 is False)
+            and (
+                not _fin_has_mon_24
+                or _fin_cunit_24 in ("MU", "EVENTS")
+                or _fin_role_24 in ("CAMPAIGN_UNIT_ECONOMICS", "NON_MONETARY", "CUSTOMER_PERSONAL_INCOME_BLOCKED")
+            )
+        )
+
+        # CHECK 24: Unverified currency ('MU' or 'NON_MONETARY') MUST NOT leak '$' or 'USD' across ANY artifact
+        if _is_unverified_nonmon_or_mu and (_uc_val_26 is None or float(_uc_val_26 or 0) <= 0):
+            cross_artifact_currency_audit["checked"] = True
+            cross_artifact_currency_audit["currency_verified"] = False
+            _scan_sources_24 = [
+                ("semantic_metrics_manifest.json", json.dumps(m_data_loaded, ensure_ascii=False) if m_data_loaded else ""),
+                ("canonical_evidence_graph.json", json.dumps(_ceg_26, ensure_ascii=False) if _ceg_26 else ""),
+                ("PLAIN_BUSINESS_SUMMARY.md", _plain_26),
+                ("DATA_XRAY_EXECUTIVE_DOSSIER.md", dossier_text),
+                ("profit_loss_human_mind.json", json.dumps(_pl_26, ensure_ascii=False) if _pl_26 else ""),
+                ("universal_strategy_playbook.json", json.dumps(_v10_26, ensure_ascii=False) if _v10_26 else ""),
+                ("bespoke_executive_dashboard.html(DASHBOARD_PAYLOAD)", json.dumps(_dash_payload_26, ensure_ascii=False) if _dash_payload_26 else ""),
+            ]
+            for _src_name, _src_txt in _scan_sources_24:
+                if not _src_txt:
+                    continue
+                _scrub_24 = re.sub(r"\$0(?:\.0+)?(?:\s*(?:CapEx|Spend\s+Advisory|shields|extra\s+kharch|cohort))?", "", _src_txt, flags=re.IGNORECASE)
+                _scrub_24 = re.sub(r"\bYahan\s+\$0\b", "", _scrub_24, flags=re.IGNORECASE)
+                for _m24 in re.finditer(r"(?<![A-Za-z0-9_\\])\$\s*[1-9]\d*(?:,\d+)*(?:\.\d+)?(?:\s*[KMB])?|\bUSD\b", _scrub_24):
+                    _s24 = max(0, _m24.start() - 30)
+                    _e24 = min(len(_scrub_24), _m24.end() + 30)
+                    _snip24 = _scrub_24[_s24:_e24].replace("\n", " ")
+                    _viol_24 = {
+                        "artifact": _src_name,
+                        "token": _m24.group(0),
+                        "snippet": _snip24,
+                    }
+                    cross_artifact_currency_audit["violations"].append(_viol_24)
+                    physics_violations.append(
+                        f"Check 24 Cross-Artifact Unverified Currency Violation ({_src_name}): leaked '{_m24.group(0)}' despite currency_verified=False ('...{_snip24}...')."
+                    )
+                    break
+
+        # CHECK 25: Forbidden Post-Event Feature Governance across Strategy, P&L, Dossier, Plain Summary
+        _fg_entries_25 = [
+            _e for _e in (_fg_26.get("forbidden_post_event_features") or [])
+            if isinstance(_e, dict) and not str(_e.get("column") or "").startswith("_")
+        ]
+        _fg_25_filtered = dict(_fg_26)
+        _fg_25_filtered["forbidden_post_event_features"] = _fg_entries_25
+        _fg_25_filtered["forbidden_column_names"] = [
+            str(_e.get("column")) for _e in _fg_entries_25 if _e.get("column")
+        ]
+        if _fg_entries_25:
+            forbidden_feature_audit["checked"] = True
+            forbidden_feature_audit["forbidden_columns"] = list(_fg_25_filtered["forbidden_column_names"])
+            try:
+                try:
+                    from .feature_governance import audit_text_for_forbidden_features
+                except ImportError:
+                    from feature_governance import audit_text_for_forbidden_features
+                # Active recommendation payloads (strict=True)
+                if _v10_26:
+                    _strat_rec_parts = [
+                        str(_v10_26.get("executive_diagnosis_en") or ""),
+                        str(_v10_26.get("executive_diagnosis_hi") or ""),
+                    ]
+                    for _ph in (_v10_26.get("execution_roadmap") or []):
+                        if isinstance(_ph, dict):
+                            for _rk in ("title_en", "title_hi", "target_cohort", "concrete_action_en", "concrete_action_hi", "why_it_works_en", "why_it_works_hi", "guardrail_kpi", "expected_impact_en"):
+                                _strat_rec_parts.append(str(_ph.get(_rk) or ""))
+                    for _hit25 in audit_text_for_forbidden_features("\n".join(_strat_rec_parts), _fg_25_filtered, "universal_strategy_playbook.json", strict_recommendation_zone=True):
+                        forbidden_feature_audit["violations"].append(_hit25)
+                        physics_violations.append(
+                            f"Check 25 Cross-Artifact Forbidden Feature Violation ({_hit25['artifact']}, feature='{_hit25['feature']}'): '{_hit25['snippet']}'"
+                        )
+                if _pl_26:
+                    _pl_rec_parts = [
+                        str(_pl_26.get("human_mind_verdict_en") or ""),
+                        str(_pl_26.get("human_mind_verdict_hi") or ""),
+                    ]
+                    for _lv in (_pl_26.get("loss_cutting_levers") or []) + (_pl_26.get("profit_creation_levers") or []):
+                        if isinstance(_lv, dict):
+                            _pl_rec_parts.append(json.dumps(_lv, ensure_ascii=False))
+                    for _hit25 in audit_text_for_forbidden_features("\n".join(_pl_rec_parts), _fg_25_filtered, "profit_loss_human_mind.json", strict_recommendation_zone=True):
+                        forbidden_feature_audit["violations"].append(_hit25)
+                        physics_violations.append(
+                            f"Check 25 Cross-Artifact Forbidden Feature Violation ({_hit25['artifact']}, feature='{_hit25['feature']}'): '{_hit25['snippet']}'"
+                        )
+                for _md_name, _md_txt in (("PLAIN_BUSINESS_SUMMARY.md", _plain_26), ("DATA_XRAY_EXECUTIVE_DOSSIER.md", dossier_text)):
+                    if _md_txt:
+                        for _hit25 in audit_text_for_forbidden_features(_md_txt, _fg_25_filtered, _md_name, strict_recommendation_zone=False):
+                            forbidden_feature_audit["violations"].append(_hit25)
+                            physics_violations.append(
+                                f"Check 25 Cross-Artifact Forbidden Feature Violation ({_hit25['artifact']}, feature='{_hit25['feature']}'): '{_hit25['snippet']}'"
+                            )
+            except Exception:
+                pass
+
+        # CHECK 26: Financial Parity (Superstore/Hotel) & Full-Pipeline UNRESOLVED Polarity Closure
+        _role_26 = str(_fin_led_26.get("ledger_role") or _fin_exp_26.get("ledger_role") or "").upper()
+        _is_real_dossier = bool(dossier_text and ("macro operational financial impact" in dossier_text.lower() or "executive summary & capital friction audit" in dossier_text.lower()))
+        if _role_26 == "SEPARATED_GROSS_SALES_AND_ACTUAL_PROFIT_LOSS":
+            if m_data_loaded and ("certified_metrics" in m_data_loaded) and not any(m.get("id") == "m_actual_negative_profit" for m in (m_data_loaded.get("certified_metrics") or [])):
+                physics_violations.append("Check 26 Superstore Parity Violation: semantic_metrics_manifest.json missing separated 'm_actual_negative_profit'.")
+            if _is_real_dossier and ("gross sales on loss" not in dossier_text.lower() or "negative order profit" not in dossier_text.lower() or "overall portfolio net profit" not in dossier_text.lower()):
+                physics_violations.append("Check 26 Superstore Parity Violation: DATA_XRAY_EXECUTIVE_DOSSIER.md must distinguish Gross Sales on Loss-Making Orders, Aggregate Negative Order Profit, and Overall Net Profit.")
+            if _dash_payload_26 and ((_dash_payload_26.get("global_kpis") or {}).get("ledger_role") != "SEPARATED_GROSS_SALES_AND_ACTUAL_PROFIT_LOSS"):
+                physics_violations.append("Check 26 Superstore Parity Violation: bespoke_executive_dashboard.html DASHBOARD_PAYLOAD missing SEPARATED_GROSS_SALES_AND_ACTUAL_PROFIT_LOSS parity.")
+
+        elif _role_26 == "HOTEL_ADR_AND_UNADJUSTED_GBV":
+            if m_data_loaded and ("certified_metrics" in m_data_loaded) and not any(m.get("id") == "m_gross_booking_value_exposure" for m in (m_data_loaded.get("certified_metrics") or [])):
+                physics_violations.append("Check 26 Hotel Parity Violation: semantic_metrics_manifest.json missing 'm_gross_booking_value_exposure'.")
+            if _is_real_dossier and ("unadjusted gross booking value" not in dossier_text.lower() or "not net lost revenue" not in dossier_text.lower()):
+                physics_violations.append("Check 26 Hotel Parity Violation: DATA_XRAY_EXECUTIVE_DOSSIER.md must separate 1-Night ADR Sum from Unadjusted Gross Booking Value Exposure with explicit 'NOT Net Lost Revenue' disclaimer.")
+            if _dash_payload_26:
+                _fd_26 = ((_dash_payload_26.get("global_kpis") or {}).get("financial_disclosures") or {})
+                if "not net lost revenue" not in str(_fd_26.get("disclaimer") or "").lower():
+                    physics_violations.append("Check 26 Hotel Parity Violation: bespoke_executive_dashboard.html DASHBOARD_PAYLOAD missing explicit 'NOT Net Lost Revenue' disclaimer.")
+
+        _pol_check_26 = str((m_data_loaded.get("target_outcome") or {}).get("target_polarity") or (_ceg_26.get("dataset_scope") or {}).get("target_polarity") or "").upper()
+        if _pol_check_26 == "UNRESOLVED":
+            if _v10_26 and (_v10_26.get("requires_human_confirmation") is not True or any(str(ph.get("phase") or "").startswith("Phase ") for ph in (_v10_26.get("execution_roadmap") or []))):
+                physics_violations.append("Check 26 UNRESOLVED Enforcement Violation: universal_strategy_playbook.json emitted prescriptive Phase roadmap or omitted requires_human_confirmation.")
+            if _pl_26 and (_pl_26.get("requires_human_confirmation") is not True or (_pl_26.get("loss_cutting_levers") or []) or (_pl_26.get("profit_creation_levers") or [])):
+                physics_violations.append("Check 26 UNRESOLVED Enforcement Violation: profit_loss_human_mind.json emitted prescriptive levers or omitted requires_human_confirmation.")
+            _wl_p26 = out_path / "actionable_priority_worklist.csv"
+            if _wl_p26.exists():
+                try:
+                    if len(pd.read_csv(_wl_p26)) > 0:
+                        physics_violations.append("Check 26 UNRESOLVED Enforcement Violation: actionable_priority_worklist.csv MUST contain 0 action rows when target polarity is UNRESOLVED.")
+                except Exception:
+                    pass
+            if _dash_payload_26:
+                _dm_26 = _dash_payload_26.get("meta") or {}
+                if _dm_26.get("requires_human_confirmation") is not True or str(_dm_26.get("target_polarity") or "").upper() != "UNRESOLVED" or (_dash_payload_26.get("pathways") or []):
+                    physics_violations.append("Check 26 UNRESOLVED Enforcement Violation: bespoke_executive_dashboard.html DASHBOARD_PAYLOAD overrode UNRESOLVED state or emitted action pathways.")
+            if dossier_text and ("autonomously unlock" in dossier_text.lower() or "projected capital recovered" in dossier_text.lower()):
+                physics_violations.append("Check 26 UNRESOLVED Enforcement Violation: DATA_XRAY_EXECUTIVE_DOSSIER.md emitted directional ROI prescriptions while target polarity is UNRESOLVED.")
+    except Exception as _p26_err:
+        physics_violations.append(f"Check 24-26 Cross-Artifact Audit Error: {_p26_err}")
+
     # Compute Hallucination Score
     is_hallucination_detected = len(hallucinated_columns) > 0 or len(physics_violations) > 0
     hallucination_rate = 0.0 if not is_hallucination_detected else min(1.0, (len(hallucinated_columns) + len(physics_violations)) * 0.1)
+    _audited_polarity = str((m_data_loaded.get("target_outcome") or {}).get("target_polarity") or "").upper()
+    if not _audited_polarity and isinstance(bp_data, dict) and bp_data.get("target_polarity"):
+        _audited_polarity = str(bp_data.get("target_polarity")).upper()
+    if not _audited_polarity and target_col:
+        try:
+            try:
+                from .target_resolver import resolve_target_polarity as _rtp
+            except ImportError:
+                from target_resolver import resolve_target_polarity as _rtp
+            _audited_polarity = str(
+                _rtp(
+                    target_col=target_col,
+                    target_desc="",
+                    explicit_polarity=bp_data.get("target_polarity") if isinstance(bp_data, dict) else None,
+                )
+            ).upper()
+        except Exception:
+            _audited_polarity = "UNKNOWN"
+    if not _audited_polarity:
+        _audited_polarity = "UNKNOWN"
+    _polarity_unresolved = (_audited_polarity == "UNRESOLVED")
 
     audit_report = {
         "dataset_audited": fact_parquet.name,
@@ -1469,9 +1692,14 @@ def _run_anti_hallucination_audit_body(
         "total_ground_truth_records": total_records,
         "total_columns_verified": len(fact_cols),
         "target_metric": target_col,
+        "target_polarity": _audited_polarity,
+        "polarity_audit_status": "UNRESOLVED" if _polarity_unresolved else "RESOLVED",
+        "requires_human_confirmation": _polarity_unresolved,
         "target_distribution_ground_truth": target_stats,
         "hallucinated_columns_detected": hallucinated_columns,
         "physics_invariant_violations": physics_violations,
+        "cross_artifact_currency_audit": cross_artifact_currency_audit,
+        "forbidden_feature_audit": forbidden_feature_audit,
         "numerical_grounding_checks": numerical_claims,
         "hallucination_rate_percent": round(hallucination_rate * 100, 2),
         "grounding_confidence": "100.0% VERIFIED TRUTH" if not is_hallucination_detected else "FAILED - CRITICAL INVARIANT VIOLATION"

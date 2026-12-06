@@ -743,7 +743,21 @@ def judge_dashboard_architecture(
     matched_ont = copy.deepcopy(matched_ont) if matched_ont else {}
     _device_vigilance_signals = ("device", "mdr", "implant", "malfunction", "vigilance", "fda", "medtech", "recall")
     _hospital_billing_signals = ("bed", "alos", "tpa", "insurance", "claim_rejection", "billed", "arpob", "discharge_date")
-    if best_ont_key == "healthcare_operations":
+    _t_low_7 = str(target_col or "").lower()
+    if best_ont_key == "aviation_airlines" and any(k in _t_low_7 for k in ("satisf", "csat", "rating", "sentiment", "nps", "experience")) and not any(k in _t_low_7 for k in ("delay", "cancel")):
+        matched_ont["domain_name"] = "Aviation Passenger Experience & In-Flight Satisfaction"
+        matched_ont["key_metrics_kpis"] = [
+            "Passenger Dissatisfaction Rate % (CSAT Breach)",
+            "Cabin Class & Travel-Type Satisfaction Gap",
+            "Digital Boarding & Inflight WiFi Service Impact",
+            "Service Recovery Containment Efficiency",
+        ]
+        matched_ont["loss_and_leakage_risks"] = [
+            "Personal Travel & Economy Cabin Experience Drop-Off",
+            "Low Online Boarding & Inflight WiFi Satisfaction Friction",
+            "Gate Check-In & Baggage Handling Service Gaps",
+        ]
+    elif best_ont_key == "healthcare_operations":
         if any(k in combined_signals for k in _device_vigilance_signals) and not any(h in cols_text for h in _hospital_billing_signals):
             matched_ont["domain_name"] = "Healthcare — Medical Device Vigilance & Clinical Safety"
             matched_ont["key_metrics_kpis"] = [
@@ -1341,9 +1355,73 @@ def build_dashboard_payload(
         except Exception:
             temporal_slices = []
 
-    unit_sym_resolved = str(canonical.get("unit_symbol") or "$").strip() or "$"
-    if not cost_col:
+    _fin_led_s7 = {}
+    try:
+        try:
+            from .financial_semantic_ledger import resolve_financial_semantic_ledger
+        except ImportError:
+            from financial_semantic_ledger import resolve_financial_semantic_ledger
+        _fin_led_s7 = resolve_financial_semantic_ledger(
+            df_fact=df_fact,
+            binary_target=s_bin,
+            target_col=target_col,
+            cost_col=cost_col,
+            canonical=canonical,
+            target_polarity=canonical.get("target_polarity"),
+        )
+    except Exception:
+        _fin_led_s7 = {"ledger_role": "GROSS_LEDGER_EXPOSURE" if cost_col else "NON_MONETARY", "currency_verified": bool(cost_col), "currency_unit": canonical.get("unit_symbol") or ("$" if cost_col else "events"), "currency_display": {}}
+
+    _s7_pol = str(canonical.get("target_polarity") or "ADVERSE_FAILURE").upper()
+    _s7_unresolved = (_s7_pol == "UNRESOLVED")
+    _s7_role = str(_fin_led_s7.get("ledger_role") or "NON_MONETARY").upper()
+    _s7_curr_ver = bool(_fin_led_s7.get("currency_verified", canonical.get("currency_verified", False)))
+    _s7_curr_disp = _fin_led_s7.get("currency_display") or {}
+
+    if _s7_role == "CAMPAIGN_UNIT_ECONOMICS" and not _s7_curr_ver:
+        unit_sym_resolved = "MU"
+    elif cost_col:
+        unit_sym_resolved = str(_s7_curr_disp.get("currency_unit") or canonical.get("unit_symbol") or "$").strip() or "$"
+    else:
         unit_sym_resolved = "events"
+
+    if _s7_unresolved:
+        narrative_en = (
+            f"Human Confirmation Required (Target Polarity UNRESOLVED): Target `{target_col}` polarity (`POSITIVE_CONVERSION` vs `ADVERSE_FAILURE`) "
+            f"is ambiguous ({target_count:,} flagged / {total_records:,} rows, {target_rate_pct:.2f}%). Prescriptive pathways are held pending human verification."
+        )
+        narrative_hi = (
+            f"Human Confirmation Required (Target Polarity UNRESOLVED): Target `{target_col}` accha result hai ya nuksan, yeh confirm karne ke baad hi optimization pathways khulenge."
+        )
+        _s7_pathways = []
+    else:
+        _s7_pathways = strat_dossier.get("pathways", [])
+
+    _fin_disclosures: Dict[str, Any] = {
+        "ledger_role": _s7_role,
+        "currency_verified": _s7_curr_ver,
+        "unit_label": _s7_curr_disp.get("unit_label_en") or unit_sym_resolved,
+        "semantic_warning": _fin_led_s7.get("semantic_warning"),
+    }
+    if _s7_role == "SEPARATED_GROSS_SALES_AND_ACTUAL_PROFIT_LOSS":
+        _fin_disclosures.update({
+            "gross_sales_on_loss_orders": float(_fin_led_s7.get("gross_sales_on_loss_orders", 0.0)),
+            "actual_negative_profit": float(_fin_led_s7.get("actual_negative_profit", 0.0)),
+            "actual_loss_amount": float(_fin_led_s7.get("actual_loss_amount", 0.0)),
+            "net_portfolio_profit": float(_fin_led_s7.get("net_portfolio_profit", 0.0)),
+            "disclaimer": "Gross Sales on Loss-Making Orders is NOT realized loss; Actual Negative Profit is distinct from Overall Net Profit.",
+        })
+    elif _s7_role == "HOTEL_ADR_AND_UNADJUSTED_GBV":
+        _fin_disclosures.update({
+            "adr_sum_adverse": float(_fin_led_s7.get("adr_sum_adverse", 0.0)),
+            "gross_booking_value_adverse": float(_fin_led_s7.get("gross_booking_value_adverse", 0.0)),
+            "disclaimer": "Unadjusted Gross Booking Value Exposure (ADR x Nights) is NOT Net Lost Revenue.",
+        })
+    elif _s7_role == "PRODUCT_VALUE_ASSOCIATED_WITH_EVENTS":
+        _fin_disclosures.update({
+            "associated_product_value_adverse": float(_fin_led_s7.get("associated_product_value_adverse", 0.0)),
+            "disclaimer": "Product Value (`Cost_of_the_Product`) associated with flagged orders — NOT verified shipping cost or direct cash loss.",
+        })
 
     payload = {
         "meta": {
@@ -1354,6 +1432,9 @@ def build_dashboard_payload(
             "executive_persona": design_bp["executive_persona"],
             "title_en": design_bp["executive_narrative"]["title_en"],
             "title_hi": design_bp["executive_narrative"]["title_hi"],
+            "target_col": target_col,
+            "target_polarity": _s7_pol,
+            "requires_human_confirmation": _s7_unresolved,
             "generated_timestamp": time.strftime("%Y-%m-%d %H:%M:%S")
         },
         "ontology": design_bp["matched_ontology"],
@@ -1368,11 +1449,14 @@ def build_dashboard_payload(
             "adverse_rate_pct": target_rate_pct,
             "system_reliability_pct": round(100.0 - target_rate_pct, 2),
             "has_monetary_ledger": bool(cost_col),
+            "ledger_role": _s7_role,
+            "currency_verified": _s7_curr_ver,
             "currency_unit": unit_sym_resolved,
             "unit_symbol": unit_sym_resolved,
-            "cost_column": cost_col or "None (Unit Counts)",
+            "cost_column": cost_col or ("Campaign Unit Economics (MU)" if _s7_role == "CAMPAIGN_UNIT_ECONOMICS" else "None (Unit Counts)"),
             "adverse_capital_drag": round(total_adverse_cost, 2),
-            "total_portfolio_volume": round(total_portfolio_cost, 2)
+            "total_portfolio_volume": round(total_portfolio_cost, 2),
+            "financial_disclosures": _fin_disclosures,
         },
         "circuit_breaker": {
             "active": is_cb_active,
@@ -1401,7 +1485,7 @@ def build_dashboard_payload(
             "bottleneck_rate_pct": bot_rate,
             "rest_rate_pct": rest_rate
         },
-        "pathways": strat_dossier.get("pathways", []),
+        "pathways": _s7_pathways,
         "cube_slices": cube_slices,
         "prim_dim_name": prim_dim or "Segment",
         "sec_dim_name": sec_dim or "Subsegment",
@@ -1464,7 +1548,32 @@ def build_bespoke_html(payload: Dict[str, Any], design_bp: Dict[str, Any]) -> st
     t_def = GLOBAL_STUDIO_THEMES[def_theme]
     t_dark = GLOBAL_STUDIO_THEMES["midnight_slate"]
     t_light = GLOBAL_STUDIO_THEMES["stripe_alabaster"]
-    u_sym_py = str((payload.get("global_kpis") or {}).get("unit_symbol") or "$")
+    u_sym_py = str((payload.get("global_kpis") or {}).get("unit_symbol") or "events")
+    u_disp_py = "" if u_sym_py == "events" else ("MU " if u_sym_py == "MU" else u_sym_py)
+    _gk_py = payload.get("global_kpis") or {}
+    _fd_py = _gk_py.get("financial_disclosures") or {}
+    _l_role_py = str(_gk_py.get("ledger_role") or "")
+    _is_unres_py = bool((payload.get("meta") or {}).get("requires_human_confirmation", False))
+    if _l_role_py == "SEPARATED_GROSS_SALES_AND_ACTUAL_PROFIT_LOSS":
+        _drag_title_py = "Gross Sales on Loss Orders"
+        _drag_sub_py = (
+            f"Neg. Profit: -{u_disp_py}{float(_fd_py.get('actual_loss_amount', 0.0)):,.2f} | "
+            f"Overall Net Profit: {u_disp_py}{float(_fd_py.get('net_portfolio_profit', 0.0)):,.2f}"
+        )
+    elif _l_role_py == "HOTEL_ADR_AND_UNADJUSTED_GBV":
+        _drag_title_py = "Canceled 1-Night ADR Sum"
+        _drag_sub_py = (
+            f"Unadjusted GBV Exposure: {u_disp_py}{float(_fd_py.get('gross_booking_value_adverse', 0.0)):,.2f} (NOT Net Lost Revenue)"
+        )
+    elif _l_role_py == "PRODUCT_VALUE_ASSOCIATED_WITH_EVENTS":
+        _drag_title_py = "Associated Product Value"
+        _drag_sub_py = f"Out of {u_disp_py}{_gk_py.get('total_portfolio_volume', 0.0):,.2f} catalog value (NOT Shipping Loss)"
+    elif _gk_py.get("has_monetary_ledger"):
+        _drag_title_py = "Adverse Capital Drag"
+        _drag_sub_py = f"Out of {u_disp_py}{_gk_py.get('total_portfolio_volume', 0.0):,.2f} total"
+    else:
+        _drag_title_py = "Adverse Failure Share"
+        _drag_sub_py = "Physical Adverse Units"
 
     # Build CSS blocks for all 6 world-class light-first Studio Themes
     studio_theme_css_blocks = []
@@ -2237,6 +2346,7 @@ def build_bespoke_html(payload: Dict[str, Any], design_bp: Dict[str, Any]) -> st
                 <span class="badge badge-persona">{html.escape(design_bp["archetype_name"])}</span>
                 <span class="badge badge-verified">{'<span class="scada-led"></span>' if archetype_key == 'industrial_scada_telemetry' else ''}&check; 100% DuckDB Ground Truth (0 Drift)</span>
                 {f'<span class="badge badge-circuit-breaker">🛑 Circuit-Breaker Active</span>' if payload["circuit_breaker"]["active"] else ''}
+                {f'<span class="badge badge-circuit-breaker">⏸️ Human Confirmation Required (UNRESOLVED)</span>' if _is_unres_py else ''}
             </div>
         </div>
         <div class="header-actions" style="flex-wrap: wrap;">
@@ -2305,7 +2415,7 @@ def build_bespoke_html(payload: Dict[str, Any], design_bp: Dict[str, Any]) -> st
             <span id="exec-banner-text">{html.escape(payload["bottleneck"]["narrative_en"])}</span>
         </div>
         <div style="font-size: 12px; font-weight: 700; white-space: nowrap;">
-            Status: { f'🛑 {html.escape(u_sym_py)}0 CapEx Freeze' if payload['circuit_breaker']['active'] else '🟢 Statistically Validated' }
+            Status: { '⏸️ Human Confirmation Required (UNRESOLVED)' if _is_unres_py else (f'🛑 {html.escape(u_disp_py or "$")}0 CapEx Freeze' if payload['circuit_breaker']['active'] else '🟢 Statistically Validated') }
         </div>
     </div>
 
@@ -2327,14 +2437,14 @@ def build_bespoke_html(payload: Dict[str, Any], design_bp: Dict[str, Any]) -> st
             <div class="kpi-sub" data-en="Unbreached Operating Profile" data-hi="Surakshit Operating Profile">Unbreached Operating Profile</div>
         </div>
         <div class="kpi-card accent-red">
-            <div class="kpi-title" data-en="Adverse Capital Drag" data-hi="Direct Financial Nuksan">
-                { 'Adverse Capital Drag' if payload['global_kpis']['has_monetary_ledger'] else 'Adverse Failure Share' }
+            <div class="kpi-title" data-en="{html.escape(_drag_title_py)}" data-hi="{html.escape(_drag_title_py)}">
+                {html.escape(_drag_title_py)}
             </div>
             <div class="kpi-val" id="kpi-drag">
-                { f"{html.escape(u_sym_py)}{payload['global_kpis']['adverse_capital_drag']:,.2f}" if payload['global_kpis']['has_monetary_ledger'] else f"{payload['global_kpis']['adverse_events']:,} units" }
+                { f"{html.escape(u_disp_py)}{payload['global_kpis']['adverse_capital_drag']:,.2f}" if payload['global_kpis']['has_monetary_ledger'] else f"{payload['global_kpis']['adverse_events']:,} units" }
             </div>
             <div class="kpi-sub" id="kpi-drag-sub">
-                { f"Out of {html.escape(u_sym_py)}{payload['global_kpis']['total_portfolio_volume']:,.2f} total" if payload['global_kpis']['has_monetary_ledger'] else "Physical Adverse Units" }
+                {html.escape(_drag_sub_py)}
             </div>
         </div>
     </div>
@@ -2394,8 +2504,11 @@ def build_bespoke_html(payload: Dict[str, Any], design_bp: Dict[str, Any]) -> st
         }}
 
         function getCurrencySymbol() {{
-            const s = (DASHBOARD_PAYLOAD.global_kpis && (DASHBOARD_PAYLOAD.global_kpis.unit_symbol || DASHBOARD_PAYLOAD.global_kpis.currency_unit)) || '$';
-            return s === 'events' ? '' : s;
+            const gk = DASHBOARD_PAYLOAD.global_kpis || {{}};
+            const s = gk.unit_symbol || gk.currency_unit || 'events';
+            if (s === 'events') return '';
+            if (s === 'MU') return 'MU ';
+            return s;
         }}
 
         function fmtMoney(val) {{
@@ -3084,8 +3197,13 @@ def build_bespoke_html(payload: Dict[str, Any], design_bp: Dict[str, Any]) -> st
         // =====================================================================
         function initWhatIfSimulator(container) {{
             const cbActive = DASHBOARD_PAYLOAD.circuit_breaker.active;
-            const uSymInit = (DASHBOARD_PAYLOAD.global_kpis && DASHBOARD_PAYLOAD.global_kpis.unit_symbol) || '$';
+            const uSymInit = getCurrencySymbol();
+            const isUnres = Boolean(DASHBOARD_PAYLOAD.meta && DASHBOARD_PAYLOAD.meta.requires_human_confirmation);
             const pathways = Array.isArray(DASHBOARD_PAYLOAD.pathways) ? DASHBOARD_PAYLOAD.pathways : [];
+            if (isUnres) {{
+                container.innerHTML = `<div class="sim-box"><div style="font-weight:700;color:#f59e0b;">⏸️ Human Confirmation Required — Target Polarity UNRESOLVED. Interactive ROI prescriptions are paused until directional meaning is verified.</div></div>`;
+                return;
+            }}
 
             let pathCardsHtml = '';
             if (pathways.length) {{
@@ -3173,7 +3291,7 @@ def build_bespoke_html(payload: Dict[str, Any], design_bp: Dict[str, Any]) -> st
 
             const cbActive = DASHBOARD_PAYLOAD.circuit_breaker.active;
             const isMonetary = DASHBOARD_PAYLOAD.global_kpis.has_monetary_ledger;
-            const uSym = (DASHBOARD_PAYLOAD.global_kpis && DASHBOARD_PAYLOAD.global_kpis.unit_symbol) || '$';
+            const uSym = getCurrencySymbol();
             const wm = DASHBOARD_PAYLOAD.what_if_model || {{}};
             const excessEv = Number(wm.excess_events ?? DASHBOARD_PAYLOAD.bottleneck.excess_events ?? 0);
             const ciLo = Number(wm.excess_ci_low ?? 0);

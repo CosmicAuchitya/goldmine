@@ -144,6 +144,8 @@ def test_v14_ifood_campaign_unit_economics_and_hygiene_radar(tmp_path: Path):
     assert pl["adversarial_critic_audit"]["adversarial_rigor_score"] >= 90
     assert len(pl["loss_cutting_levers"]) >= 1
     assert len(pl["profit_creation_levers"]) >= 1
+    # Never prefix 'events' as currency on campaign unit-economics P&L!
+    assert "events" not in str(pl.get("human_mind_verdict_en", "")).lower()
     # Never recommend scaling dead Education=Basic (3.7%) as a winner!
     for pv in pl["profit_creation_levers"]:
         assert "Basic" not in str(pv.get("title_en"))
@@ -240,4 +242,103 @@ def test_v14_online_shoppers_boolean_revenue_not_operatingsystems_substring():
 
     # Numeric dollar Revenue <= 100.0 (distressed numeric) MUST stay ADVERSE_FAILURE
     assert resolve_target_polarity("Revenue", "Revenue <= 100.00") == "ADVERSE_FAILURE"
+
+
+def test_positive_conversion_manifest_metric_directions_and_labels(tmp_path: Path):
+    """Manifest directions & labels MUST flip to maximize Positive Conversions / Conversion Rate % on POSITIVE_CONVERSION."""
+    from autonomous_engine.stage6_semantic_viz_synthesizer import generate_semantic_metrics_manifest
+    from autonomous_engine.target_resolver import resolve_canonical_target_and_cost
+
+    df_conv = pd.DataFrame({
+        "channel": ["Organic", "Paid", "Organic", "Email", "Paid", "Email"],
+        "campaign_spend_usd": [120.0, 450.0, 200.0, 310.0, 180.0, 500.0],
+        "converted": [1, 0, 1, 1, 0, 1],
+    })
+    canon = resolve_canonical_target_and_cost(df_conv)
+    assert canon["target_polarity"] == "POSITIVE_CONVERSION"
+    out_dir = tmp_path / "conv_out"
+    out_dir.mkdir()
+    mf = generate_semantic_metrics_manifest(
+        out_dir=out_dir,
+        df_fact=df_conv,
+        target_col="converted",
+        cost_col=canon["cost_col"],
+        prim_dim="channel",
+        sec_dim=None,
+        canonical=canon,
+    )
+    assert mf["target_outcome"]["target_polarity"] == "POSITIVE_CONVERSION"
+    by_id = {m["id"]: m for m in mf["certified_metrics"]}
+    assert by_id["m_target_events"]["direction"] == "maximize"
+    assert by_id["m_target_events"]["name"] == "Positive Conversions"
+    assert by_id["m_adverse_rate"]["direction"] == "maximize"
+    assert by_id["m_adverse_rate"]["name"] == "Conversion Rate %"
+    assert by_id["m_system_reliability"]["direction"] == "minimize"
+    assert by_id["m_system_reliability"]["name"] == "Non-Conversion Rate %"
+    if "m_adverse_capital_drag" in by_id:
+        assert by_id["m_adverse_capital_drag"]["direction"] == "maximize"
+        assert "Capital Drag" not in by_id["m_adverse_capital_drag"]["name"]
+
+
+def test_ifood_personal_income_excluded_from_canonical_cost_col(tmp_path: Path):
+    """Customer household Income on iFood / conversion campaigns MUST NOT become cost_col or company capital drag."""
+    from autonomous_engine.adversarial_profit_critic import classify_money_semantics
+    from autonomous_engine.business_action_exporter import generate_plain_business_summary
+    from autonomous_engine.target_resolver import resolve_canonical_target_and_cost
+
+    df_ifood = pd.DataFrame({
+        "ID": list(range(1, 31)),
+        "Education": (["Graduation", "PhD", "Master", "Graduation", "Basic", "PhD"] * 5),
+        "Income": [58138.0, 46344.0, 71613.0, 26646.0, 58293.0, 62513.0] * 5,
+        "AcceptedCmp5": [1, 0, 0, 0, 0, 1] * 5,
+        "Z_CostContact": [3] * 30,
+        "Z_Revenue": [11] * 30,
+        "Response": [1, 0, 0, 0, 0, 1] * 5,
+    })
+    canon = resolve_canonical_target_and_cost(df_ifood)
+    assert canon["target_col"] == "Response"
+    assert canon["target_polarity"] == "POSITIVE_CONVERSION"
+    assert canon["cost_col"] is None
+    assert canon["is_financial"] is False
+
+    # Also verify Plain Business Summary never renders '+events912.00' / 'events-3,046.00' on campaign P&L!
+    sum_p = generate_plain_business_summary(df_ifood, tmp_path)
+    sum_txt = sum_p.read_text(encoding="utf-8")
+    assert "+events" not in sum_txt and "events-" not in sum_txt, "Literal 'events' currency prefix leaked into iFood summary!"
+
+    # Direct money-semantics check: bare Income in CRM/Banking is CUSTOMER_PERSONAL_INCOME, never payroll!
+    assert classify_money_semantics("Income", domain_key="d2c_ecommerce")["money_class"] == "CUSTOMER_PERSONAL_INCOME"
+    assert classify_money_semantics("MonthlyIncome", domain_key="hr_workforce")["money_class"] == "PAYROLL_EXPOSURE"
+
+
+def test_airline_passenger_satisfaction_vs_flight_delay_vocab():
+    """Airline satisfaction target MUST emit passenger CX text, while flight delay target keeps delayed flights text."""
+    from autonomous_engine.column_semantic_profiler import resolve_unified_domain
+    from autonomous_engine.human_analyst_narrator import infer_domain_vocab
+
+    cols_cx = [
+        "Gender", "Customer Type", "Type of Travel", "Class", "Flight Distance",
+        "Inflight wifi service", "Online boarding", "Seat comfort",
+        "Departure Delay in Minutes", "Arrival Delay in Minutes", "satisfaction",
+    ]
+    dom_cx = resolve_unified_domain(cols_cx, target_col="satisfaction", is_financial=False)
+    assert dom_cx["domain_key"] == "aviation"
+    assert dom_cx["stage7_ontology_key"] == "aviation_airlines"
+    assert dom_cx["vocab"]["entity_en"] == "passengers"
+    assert "dissatisfaction" in dom_cx["vocab"]["fail_en"].lower()
+    assert "delayed" not in dom_cx["vocab"]["fail_en"].lower()
+
+    voc_cx = infer_domain_vocab(cols_cx, target_col="satisfaction", is_financial=False)
+    assert voc_cx["entity_en"] == "passengers"
+    assert "dissatisfaction" in voc_cx["fail_en"].lower()
+    assert "delayed" not in voc_cx["fail_en"].lower()
+
+    cols_delay = ["Airline", "Flight", "AirportFrom", "AirportTo", "dep_delay"]
+    dom_delay = resolve_unified_domain(cols_delay, target_col="dep_delay", is_financial=False)
+    voc_delay = infer_domain_vocab(cols_delay, target_col="dep_delay", is_financial=False)
+    assert dom_delay["vocab"]["entity_en"] == "flights"
+    assert "delayed" in dom_delay["vocab"]["fail_en"].lower()
+    assert voc_delay["entity_en"] == "flights"
+    assert "delayed" in voc_delay["fail_en"].lower()
+
 

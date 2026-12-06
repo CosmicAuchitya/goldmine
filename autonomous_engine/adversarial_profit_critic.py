@@ -84,8 +84,8 @@ def classify_money_semantics(
             "cfo_label": f"Verified Bottom-Line Profit Ledger (`{col_name}`)",
         }
 
-    # Customer personal salary in Banking/Lending/Insurance is NEVER company revenue or profit!
-    if any(t in cl or t in cl_compact for t in _CUSTOMER_INCOME_TOKENS):
+    # Customer personal salary in Banking/Lending/Insurance/Marketing is NEVER company revenue or profit!
+    if cl == "income" or any(t in cl or t in cl_compact for t in _CUSTOMER_INCOME_TOKENS):
         if domain_key != "hr_workforce":
             return {
                 "money_class": "CUSTOMER_PERSONAL_INCOME",

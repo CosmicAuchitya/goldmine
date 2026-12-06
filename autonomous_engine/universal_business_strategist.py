@@ -535,7 +535,19 @@ def _build_deterministic_physics_playbook(
     existing_cols = list(scope.get("existing_columns") or [])
     is_pos_conv = str(scope.get("target_polarity") or "ADVERSE_FAILURE").upper() == "POSITIVE_CONVERSION"
     camp_econ = evidence_graph.get("campaign_unit_economics") or {}
-    hygiene = evidence_graph.get("data_hygiene_anomalies") or {}
+    hygiene = evidence_graph.get("recommendation_safe_hygiene_anomalies")
+    if hygiene is None:
+        hygiene = evidence_graph.get("data_hygiene_anomalies") or {}
+        _fg_det_cols = list((evidence_graph.get("feature_governance") or {}).get("forbidden_column_names") or [])
+        if _fg_det_cols:
+            try:
+                try:
+                    from .feature_governance import sanitize_hygiene_anomalies_for_recommendations
+                except ImportError:
+                    from feature_governance import sanitize_hygiene_anomalies_for_recommendations
+                hygiene = sanitize_hygiene_anomalies_for_recommendations(hygiene, _fg_det_cols) or {}
+            except Exception:
+                pass
 
     ent_en = vocab.get("entity_en", "records")
     ent_sg_en = vocab.get("entity_sg_en", "record")
@@ -658,7 +670,7 @@ def _build_deterministic_physics_playbook(
 
     hygiene_note_en = ""
     hygiene_note_hi = ""
-    if isinstance(hygiene, dict) and hygiene.get("summary_en") and is_pos_conv:
+    if isinstance(hygiene, dict) and hygiene.get("summary_en") and hygiene.get("anomalies") and is_pos_conv:
         hygiene_note_en = f" Data Hygiene Alert: {hygiene['anomalies'][0]['detail_en'].replace('**', '')}"
         hygiene_note_hi = f" डेटा सफ़ाई अलर्ट: {hygiene['anomalies'][0]['detail_hi'].replace('**', '')}"
 
@@ -837,7 +849,12 @@ def verify_strategy_grounding(
     has_camp_econ = bool(isinstance(camp_econ, dict) and camp_econ.get("has_unit_economics"))
     allow_currency = is_fin or has_camp_econ or (unit_failure_cost is not None and unit_failure_cost > 0)
 
-    # 1. Structural completeness
+    # 1. Structural completeness (allow safety-halt structure when target_polarity == UNRESOLVED)
+    if str(strategy.get("polarity_status") or "").upper() == "UNRESOLVED" or strategy.get("requires_human_confirmation") is True:
+        if any(str(ph.get("phase") or "").startswith("Phase ") for ph in (strategy.get("execution_roadmap") or [])):
+            violations.append("UNRESOLVED polarity safety breach: prescriptive Phase 1/2/3 roadmap MUST NOT be emitted.")
+        return (len(violations) == 0), violations
+
     roadmap = strategy.get("execution_roadmap") or []
     if len(roadmap) < 3:
         violations.append(f"Incomplete execution_roadmap: expected 3 phases, got {len(roadmap)}.")
@@ -854,10 +871,38 @@ def verify_strategy_grounding(
         str(strategy.get("confounder_action_rule_hi") or ""),
     ]
     for ph in roadmap:
-        for k in ("concrete_action_en", "concrete_action_hi", "why_it_works_en", "second_order_tradeoff_en", "expected_impact_en", "guardrail_kpi"):
+        for k in (
+            "title_en", "title_hi", "target_cohort",
+            "concrete_action_en", "concrete_action_hi",
+            "why_it_works_en", "why_it_works_hi",
+            "second_order_tradeoff_en", "second_order_tradeoff_hi",
+            "expected_impact_en", "expected_impact_hi", "guardrail_kpi",
+        ):
             blob_parts.append(str(ph.get(k) or ""))
     full_blob = " \n ".join(blob_parts)
     low_blob = full_blob.lower()
+
+    # Deterministic Forbidden Post-Event Feature Governance Check
+    _fg_reg = evidence_graph.get("feature_governance") or {}
+    if _fg_reg.get("forbidden_post_event_features"):
+        try:
+            try:
+                from .feature_governance import audit_text_for_forbidden_features
+            except ImportError:
+                from feature_governance import audit_text_for_forbidden_features
+            fg_hits = audit_text_for_forbidden_features(
+                full_blob,
+                _fg_reg,
+                artifact_name="universal_strategy_playbook.json",
+                strict_recommendation_zone=True,
+            )
+            for hit in fg_hits:
+                violations.append(
+                    f"Forbidden post-event feature '{hit['feature']}' referenced in recommendation "
+                    f"({hit['artifact']}): '{hit['snippet']}'."
+                )
+        except Exception:
+            pass
 
     # Check immutable geo/ID control advice
     for bad_geo in ("longitude", "latitude", "heading_deg", "displaced_threshold", "airport_ref", "le_ident", "he_ident"):
@@ -895,10 +940,16 @@ def verify_strategy_grounding(
         except Exception:
             pass
 
-    # Check fabricated currency on non-financial dataset without user-supplied unit cost
+    # Check fabricated currency on non-financial dataset OR unverified currency ($) leaks
+    _fin_led_st = evidence_graph.get("financial_semantic_ledger") or {}
+    _curr_ver_st = bool(_fin_led_st.get("currency_verified", scope.get("currency_verified", is_fin)))
     if not allow_currency:
         if re.search(r"(?:\$|₹|€|£)\s*\d[\d,\.]*", full_blob):
             violations.append("Fabricated currency figure detected on non-financial dataset without user unit cost.")
+    elif (not _curr_ver_st) and (unit_failure_cost is None or unit_failure_cost <= 0):
+        _scrubbed_st = re.sub(r"\$0(?:\.0+)?\s*(?:CapEx|Spend Advisory)", "", full_blob, flags=re.IGNORECASE)
+        if re.search(r"(?<![A-Za-z0-9_\\])\$\s*[1-9]\d*(?:,\d+)*(?:\.\d+)?", _scrubbed_st) or re.search(r"\bUSD\b", _scrubbed_st):
+            violations.append("Unverified-currency violation in strategy: emitted '$' or 'USD' when currency_verified=False (must use 'MU' / 'monetary units (MU)').")
 
     # Check row count fidelity
     rep_rows = int(strategy.get("audited_fact_records", -1))
@@ -937,10 +988,31 @@ def _try_llm_universal_synthesis(
 
     scope = evidence_graph.get("dataset_scope") or {}
     mv = evidence_graph.get("multivariate_causal") or {}
-    existing_cols = list(scope.get("existing_columns") or [])
+    _fg_llm = evidence_graph.get("feature_governance") or {}
+    _forb_cols_set = {str(c).lower().strip() for c in (_fg_llm.get("forbidden_column_names") or []) if c}
+    _raw_existing = list(scope.get("existing_columns") or [])
+    existing_cols = [c for c in _raw_existing if str(c).lower().strip() not in _forb_cols_set]
+    _hyg_for_llm = evidence_graph.get("recommendation_safe_hygiene_anomalies") or evidence_graph.get("data_hygiene_anomalies")
+    if _forb_cols_set:
+        try:
+            try:
+                from .feature_governance import sanitize_hygiene_anomalies_for_recommendations
+            except ImportError:
+                from feature_governance import sanitize_hygiene_anomalies_for_recommendations
+            _hyg_for_llm = sanitize_hygiene_anomalies_for_recommendations(_hyg_for_llm, list(_forb_cols_set))
+        except Exception:
+            pass
+    _fin_led_llm = evidence_graph.get("financial_semantic_ledger") or {}
+    _curr_ver_llm = bool(_fin_led_llm.get("currency_verified", scope.get("currency_verified", False)))
+    _curr_disp_llm = _fin_led_llm.get("currency_display") or {}
+
     compact_packet = {
         "dataset_scope": {k: v for k, v in scope.items() if k != "existing_columns"},
         "existing_columns_ALREADY_IN_DATASET": existing_cols,
+        "forbidden_post_event_features_DO_NOT_RECOMMEND": [
+            {"column": e.get("column"), "reason": e.get("reason")}
+            for e in (_fg_llm.get("forbidden_post_event_features") or [])
+        ],
         "detected_domain": (evidence_graph.get("unified_domain") or {}).get("domain_name"),
         "operational_physics_archetype": base_playbook["operational_physics_archetype"],
         "secondary_physics_archetype": base_playbook["secondary_physics_archetype"],
@@ -956,8 +1028,10 @@ def _try_llm_universal_synthesis(
         "mastermind_linked_trace": (mastermind_graph or {}).get("mind_4_problem_solver_trace", []),
         "unit_cost_roi_simulation": base_playbook.get("unit_cost_roi_simulation"),
         "target_polarity": scope.get("target_polarity", "ADVERSE_FAILURE"),
+        "currency_verified": _curr_ver_llm,
+        "currency_unit_label": _curr_disp_llm.get("unit_label_en") or ("monetary units (MU)" if not _curr_ver_llm else scope.get("unit_symbol")),
         "campaign_unit_economics": evidence_graph.get("campaign_unit_economics"),
-        "data_hygiene_anomalies": evidence_graph.get("data_hygiene_anomalies"),
+        "data_hygiene_anomalies": _hyg_for_llm,
         "domain_world_model": {
             k: (evidence_graph.get("domain_world_model") or {}).get(k)
             for k in (
@@ -975,11 +1049,12 @@ def _try_llm_universal_synthesis(
         "1. NEVER invent any number, percentage, or multiplier not in the JSON packet.\n"
         "2. Check `target_polarity` FIRST: if `target_polarity == POSITIVE_CONVERSION` (e.g. Response=1, Subscribed=yes, Purchased=1), high-rate segments are WINNERS to target/scale and low-rate segments (`protective_benchmarks`) are DEAD cohorts to stop blasting — NEVER invert them! If `campaign_unit_economics.has_unit_economics` is true, cite exact break-even conversion rate (`C/R`) and pilot vs targeted net profit.\n"
         "3. Check `domain_world_model`: (a) NEVER recommend `forbidden_action_channels` (e.g. NO manual/outbound call queues on `ANONYMOUS_WEB_SESSION`!); (b) For `in_flight_behavioral_columns` (`PageValues`, `ExitRates`), explicitly separate Track A (Pre-Click Acquisition) from Track B (Live In-Session UX Trigger) and warn against blanket coupon cannibalization on organic buyers; (c) Honor every `domain_paradoxes` rule (NEVER say 'stop selling' a high-ARPU flagship tier like `Fiber optic` — fix QoS & annual contract retention instead!).\n"
-        "4. ALWAYS weave together BOTH categorical independent drivers AND continuous numeric cliffs AND non-linear paradoxes.\n"
-        "5. NEVER request a column in `missing_data_unlocks` that ALREADY EXISTS in `existing_columns_ALREADY_IN_DATASET` (or is a synonym of one)!\n"
-        "6. If dataset_scope.is_financial is false AND unit_cost_roi_simulation is null AND campaign_unit_economics.has_unit_economics is not true, NEVER write any currency symbol ($/₹/€/£) or dollar estimates.\n"
-        "7. NEVER recommend changing immutable geographic coordinates (latitude/longitude/heading) or IDs, and NEVER mix wrong-domain jargon (no SaaS CSM/NRR on HR; no OTP intake on customer churn).\n"
-        "8. Return ONLY valid JSON matching the exact requested keys — no markdown fences, no commentary."
+        "4. STRICT FORBIDDEN POST-EVENT FEATURE LOCK: NEVER recommend, target, filter, threshold, or winsorize ANY feature in `forbidden_post_event_features_DO_NOT_RECOMMEND` (either directly or indirectly — e.g. NEVER recommend call `duration` winsorization, `talk time`, or `call length` rules when `duration` is forbidden!).\n"
+        "5. ALWAYS weave together BOTH categorical independent drivers AND continuous numeric cliffs AND non-linear paradoxes.\n"
+        "6. NEVER request a column in `missing_data_unlocks` that ALREADY EXISTS in `existing_columns_ALREADY_IN_DATASET` (or is a synonym of one)!\n"
+        "7. Currency truth lock: If `currency_verified` is false and `campaign_unit_economics.has_unit_economics` is true, format ALL monetary values as `MU` (`monetary units (MU)`) and NEVER emit `$` or `USD`. If dataset_scope.is_financial is false AND unit_cost_roi_simulation is null AND campaign_unit_economics.has_unit_economics is not true, NEVER write any currency symbol ($/₹/€/£) or dollar estimates.\n"
+        "8. NEVER recommend changing immutable geographic coordinates (latitude/longitude/heading) or IDs, and NEVER mix wrong-domain jargon (no SaaS CSM/NRR on HR; no OTP intake on customer churn).\n"
+        "9. Return ONLY valid JSON matching the exact requested keys — no markdown fences, no commentary."
     )
 
     user_prompt = (
@@ -1063,10 +1138,55 @@ def _try_llm_universal_synthesis(
         ok, violations = verify_strategy_grounding(merged, evidence_graph, unit_failure_cost=unit_failure_cost)
         if ok:
             merged["grounding_verified"] = True
-            merged["grounding_notes"] = ["V11.0 Mastermind Gemini Strategist output passed 100% of Zero-Hallucination Claim, Domain & Column Locks"]
+            merged["grounding_notes"] = ["V11.0 Mastermind Gemini Strategist output passed 100% of Zero-Hallucination Claim, Domain, Currency & Feature Governance Locks"]
             return merged
         else:
-            print(f"    [!] V11 Strategist Critic rejected LLM draft ({len(violations)} issues: {violations[:2]}) -> clean Operational Physics fallback.")
+            # Retry once with explicit violation feedback before clean deterministic fallback
+            print(f"    [!] V11 Strategist Critic rejected LLM draft ({len(violations)} issues: {violations[:2]}) -> retrying once with strict rejection feedback.")
+            retry_prompt = (
+                user_prompt
+                + "\n\nCRITICAL CORRECTION REQUIRED — YOUR PREVIOUS DRAFT FAILED DETERMINISTIC GOVERNANCE AUDIT WITH THESE VIOLATIONS:\n"
+                + "\n".join(f"- {v}" for v in violations)
+                + "\nRegenerate valid JSON fixing ALL violations above completely."
+            )
+            raw_retry = client.generate_content_tiered(
+                contents=retry_prompt,
+                system_instruction=sys_instr,
+                tier="fast",
+                max_retries=2,
+            )
+            if raw_retry:
+                cleaned_r = re.sub(r"^```(?:json)?\s*|\s*```$", "", str(raw_retry).strip(), flags=re.IGNORECASE)
+                m_r = re.search(r"\{.*\}", cleaned_r, flags=re.DOTALL)
+                if m_r:
+                    parsed_r = json.loads(m_r.group(0))
+                    if isinstance(parsed_r, dict) and isinstance(parsed_r.get("execution_roadmap"), list):
+                        merged_r = dict(base_playbook)
+                        for k in ("inferred_industry_and_model", "executive_diagnosis_en", "executive_diagnosis_hi", "confounder_action_rule_en", "confounder_action_rule_hi", "execution_roadmap", "missing_data_unlocks"):
+                            if parsed_r.get(k):
+                                merged_r[k] = parsed_r[k]
+                        if isinstance(merged_r.get("execution_roadmap"), list) and len(merged_r["execution_roadmap"]) >= 3:
+                            for idx in range(3):
+                                ph_m = merged_r["execution_roadmap"][idx]
+                                ph_b = base_playbook["execution_roadmap"][idx]
+                                if isinstance(ph_m, dict):
+                                    for req_k in ("phase", "title_en", "title_hi", "owner_role", "target_cohort", "concrete_action_en", "concrete_action_hi", "why_it_works_en", "why_it_works_hi", "second_order_tradeoff_en", "second_order_tradeoff_hi", "guardrail_kpi", "expected_impact_en", "expected_impact_hi"):
+                                        if not str(ph_m.get(req_k) or "").strip():
+                                            ph_m[req_k] = ph_b.get(req_k, "")
+                        if _raw_existing and isinstance(merged_r.get("missing_data_unlocks"), list):
+                            merged_r["missing_data_unlocks"] = _filter_missing_unlocks(
+                                merged_r["missing_data_unlocks"],
+                                _raw_existing,
+                                fallback_pool=PHYSICS_ARCHETYPES[base_playbook["operational_physics_archetype"]]["missing_data"],
+                            )
+                        merged_r["schema_version"] = "11.0"
+                        merged_r["synthesis_mode"] = "NEURO_SYMBOLIC_GEMINI_GROUNDED"
+                        ok_r, viols_r = verify_strategy_grounding(merged_r, evidence_graph, unit_failure_cost=unit_failure_cost)
+                        if ok_r:
+                            merged_r["grounding_verified"] = True
+                            merged_r["grounding_notes"] = ["V11.0 Mastermind Gemini Strategist passed retry governance verification"]
+                            return merged_r
+                        print(f"    [!] V11 Strategist Critic rejected retry ({viols_r[:2]}) -> clean Operational Physics fallback.")
             return None
     except Exception as exc:
         print(f"    [*] V11 Strategist offline/fallback ({type(exc).__name__}) -> using deterministic Operational Physics Playbook.")
@@ -1159,6 +1279,65 @@ def build_and_persist_universal_strategy(
                 unit_failure_cost = v
         except Exception:
             unit_failure_cost = None
+
+    if str((evidence_graph.get("dataset_scope") or {}).get("target_polarity") or "").upper() == "UNRESOLVED":
+        t_c = (evidence_graph.get("dataset_scope") or {}).get("target_col") or "target"
+        dom_u = evidence_graph.get("unified_domain") or {}
+        halted_strategy: Dict[str, Any] = {
+            "schema_version": "11.0",
+            "synthesis_mode": "HALTED_UNRESOLVED_POLARITY",
+            "target_polarity": "UNRESOLVED",
+            "polarity_status": "UNRESOLVED",
+            "requires_human_confirmation": True,
+            "audited_fact_records": int((evidence_graph.get("dataset_scope") or {}).get("total_rows", 0)),
+            "is_financial": False,
+            "inferred_industry_and_model": dom_u.get("domain_name", "Enterprise Operations"),
+            "operational_physics_archetype": "UNRESOLVED_POLARITY_HOLD",
+            "operational_physics_label_en": "Human Polarity Confirmation Required",
+            "operational_physics_label_hi": "मानवीय पोलैरिटी पुष्टि आवश्यक",
+            "executive_diagnosis_en": (
+                f"Target `{t_c}` has UNRESOLVED polarity. Prescriptive actions are halted until a human confirms "
+                f"whether `{t_c} == 1` represents POSITIVE_CONVERSION or ADVERSE_FAILURE."
+            ),
+            "executive_diagnosis_hi": (
+                f"टारगेट `{t_c}` की पोलैरिटी UNRESOLVED है। मानवीय पुष्टि तक सभी सुधारात्मक या ग्रोथ कदम रोके गए हैं।"
+            ),
+            "confounder_action_rule_en": "Do NOT deploy directional interventions while target polarity is UNRESOLVED.",
+            "confounder_action_rule_hi": "अपुष्ट पोलैरिटी पर कोई भी दिशात्मक निर्णय लागू न करें।",
+            "execution_roadmap": [],
+            "missing_data_unlocks": [],
+            "grounding_verified": True,
+            "strategy_markdown_en": f"### Human Confirmation Required\nTarget `{t_c}` polarity is **UNRESOLVED**; prescriptive roadmap halted.",
+            "strategy_markdown_hi": f"### मानवीय पुष्टि ज़रूरी\nटारगेट `{t_c}` की पोलैरिटी **UNRESOLVED** है; रोडमैप रोका गया है।",
+        }
+        halted_mm: Dict[str, Any] = {
+            "schema_version": "11.0",
+            "polarity_status": "UNRESOLVED",
+            "requires_human_confirmation": True,
+            "audited_fact_records": int((evidence_graph.get("dataset_scope") or {}).get("total_rows", 0)),
+            "is_financial": False,
+            "causal_confidence_index": 0,
+            "mind_3_data_scientist_hypotheses": [],
+            "mind_4_problem_solver_trace": [],
+            "mastermind_markdown_en": (
+                f"### Human Confirmation Hold Notice — Target `{t_c}` Polarity UNRESOLVED\n"
+                f"Causal cognitive hypotheses are halted until human confirmation specifies whether `{t_c} == 1` "
+                f"represents POSITIVE_CONVERSION or ADVERSE_FAILURE."
+            ),
+            "mastermind_markdown_hi": (
+                f"### मानवीय पुष्टि आवश्यक — टारगेट `{t_c}` की पोलैरिटी UNRESOLVED\n"
+                f"मानवीय पुष्टि होने तक कारण-आधारित सिफ़ारिशें रोकी गई हैं।"
+            ),
+        }
+        try:
+            (out_path / "mastermind_cognitive_graph.json").write_text(json.dumps(halted_mm, indent=2, ensure_ascii=False), encoding="utf-8")
+        except Exception:
+            pass
+        try:
+            (out_path / "universal_strategy_playbook.json").write_text(json.dumps(halted_strategy, indent=2, ensure_ascii=False), encoding="utf-8")
+        except Exception:
+            pass
+        return halted_strategy
 
     primary_arch, secondary_arch = classify_operational_physics(
         evidence_graph, omni_report=omni_report, cliffs=cliffs

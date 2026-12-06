@@ -953,6 +953,63 @@ def resolve_unified_domain(
     spec = dict(UNIFIED_DOMAIN_SPECS[best_key])
     spec["match_score"] = best_score
     spec["vocab"] = dict(spec["vocab"])
+    spec["worklist_actions"] = dict(spec.get("worklist_actions") or {})
+    spec["pathway_playbooks"] = dict(spec.get("pathway_playbooks") or {})
+
+    # Specialize Aviation CX / Passenger Satisfaction vs Flight Delay Dispatch
+    if best_key == "aviation":
+        tc_low = str(target_col or "").lower()
+        is_aviation_cx = (
+            (any(k in tc_low for k in ("satisf", "csat", "rating", "sentiment", "nps", "experience"))
+             and not any(k in tc_low for k in ("delay", "cancel")))
+            or (
+                not tc_low
+                and any(k in token_bag for k in ("satisfaction", "dissatisfied", "satisfied", "wifi", "cleanliness", "leg_room"))
+                and not any(k in token_bag for k in ("dep_delay", "arr_delay", "delay", "delays", "late_aircraft"))
+            )
+        )
+        if is_aviation_cx:
+            _joined_all = (str(target_col or "") + " " + " ".join(str(c) for c in columns)).lower()
+            if sample_df is not None and target_col and target_col in sample_df.columns:
+                try:
+                    _samp_vals = " ".join(sample_df[target_col].dropna().astype(str).unique()[:10]).lower()
+                    _joined_all = _joined_all + " " + _samp_vals
+                except Exception:
+                    pass
+            _is_neutral_dissat = "neutral or dissatisfied" in _joined_all
+            _fail_en_cx = "are neutral or dissatisfied" if _is_neutral_dissat else "report dissatisfaction"
+            _fail_short_cx = "neutral/dissatisfied" if _is_neutral_dissat else "are dissatisfied"
+            _fail_hi_cx = "तटस्थ या असंतुष्ट हैं" if _is_neutral_dissat else "यात्रा अनुभव से असंतुष्ट हैं"
+            spec["domain_name"] = "Aviation Passenger Experience & In-Flight Satisfaction"
+            spec["executive_persona"] = "VP of Guest Experience & Airline Service Quality"
+            spec["triage_verb"] = "CX Service Audit if"
+            spec["vocab"].update({
+                "entity_en": "passengers",
+                "entity_sg_en": "passenger",
+                "entity_hi": "यात्री",
+                "entity_sg_hi": "यात्री",
+                "fail_en": _fail_en_cx,
+                "fail_short_en": _fail_short_cx,
+                "fail_hi": _fail_hi_cx,
+                "safe_en": "report satisfaction",
+                "safe_hi": "यात्रा से संतुष्ट हैं",
+                "leak_label_en": "dissatisfaction driver",
+                "leak_label_hi": "असंतोष का बड़ा कारण",
+                "action_owner_en": "cabin experience & digital onboarding team",
+                "action_owner_hi": "कैबिन एक्सपीरियंस व डिजिटल बोर्डिंग टीम",
+            })
+            spec["worklist_actions"] = {
+                "preventive_en": "Proactively upgrade digital online boarding, pre-flight WiFi pass & cabin service touchpoints",
+                "preventive_hi": "ऑनलाइन बोर्डिंग, वाई-फाई एक्सेस और केबिन सर्विस टचपॉइंट्स को पहले से बेहतर बनाएं",
+                "recovery_en": "Trigger passenger service-recovery outreach & friction audit across WiFi, check-in, and seat comfort",
+                "recovery_hi": "यात्री के लिए सर्विस रिकवरी संपर्क करें और वाई-फाई, चेक-इन व सीट आराम की जाँच करें",
+            }
+            spec["pathway_playbooks"] = {
+                "A_en": "Enable proactive digital check-in prompts & fast-track boarding reminders for {cohort}",
+                "B_en": "Targeted cabin comfort, inflight WiFi & online-boarding UX upgrades across {cohort}",
+                "C_en": "End-to-end passenger journey redesign across digital booking, gate check-in & cabin tiers for {cohort}",
+            }
+
     if not is_financial and spec["vocab"].get("leak_label_en") == "money leak":
         spec["vocab"]["leak_label_en"] = "risk hotspot"
     return spec
