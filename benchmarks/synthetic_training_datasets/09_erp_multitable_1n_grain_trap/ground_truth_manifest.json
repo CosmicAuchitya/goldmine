@@ -1,0 +1,22 @@
+{
+  "id": "09_erp_multitable_1n_grain_trap",
+  "title": "3-Table 1:N Relational ERP with Dirty Keys (400 Orders Grain)",
+  "expected_target": "rto_failed",
+  "expected_fact_rows": 400,
+  "is_monetary": true,
+  "is_placebo": false,
+  "table_shapes": {
+    "orders.csv": [
+      400,
+      4
+    ],
+    "order_items.csv": [
+      1200,
+      4
+    ],
+    "shipment_logs.csv": [
+      400,
+      3
+    ]
+  }
+}

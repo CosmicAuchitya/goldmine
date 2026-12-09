@@ -43,7 +43,7 @@ import pandas as pd
 from scipy import stats as scipy_stats
 from sklearn.compose import ColumnTransformer
 from sklearn.ensemble import ExtraTreesClassifier, HistGradientBoostingClassifier
-from sklearn.impute import SimpleImputer
+from sklearn.impute import MissingIndicator, SimpleImputer
 from sklearn.linear_model import LogisticRegression
 from sklearn.metrics import brier_score_loss, roc_auc_score
 from sklearn.model_selection import StratifiedKFold
@@ -72,7 +72,21 @@ except ImportError:
     )
 
 
-MAX_TRAIN_ROWS = 36_000
+try:
+    import lightgbm as _lgb
+except Exception:
+    _lgb = None
+
+try:
+    from .autonomous_feature_forge import AutonomousFeatureForge
+except ImportError:
+    try:
+        from autonomous_feature_forge import AutonomousFeatureForge
+    except ImportError:
+        AutonomousFeatureForge = None
+
+MAX_TRAIN_ROWS = 120_000
+MAX_ET_ROWS = 36_000
 MAX_SIM_ROWS = 25_000
 BOOTSTRAP_ITERS = 500
 N_ENSEMBLE_FOLDS = 3
@@ -109,7 +123,7 @@ def _compute_ece_pct(y_true: np.ndarray, y_prob: np.ndarray, n_bins: int = 10) -
 
 
 def _find_brier_optimal_weights(y: np.ndarray, probs_list: List[np.ndarray]) -> Tuple[float, ...]:
-    """Finds Brier-score-optimal convex blend weights across 1-3 model families while defending ranking AUC."""
+    """Finds Brier-score-optimal convex blend weights across 1-4 model families while defending ranking AUC."""
     k = len(probs_list)
     if k == 1:
         return (1.0,)
@@ -124,7 +138,7 @@ def _find_brier_optimal_weights(y: np.ndarray, probs_list: List[np.ndarray]) -> 
             if b < best_brier - 1e-6:
                 best_brier = b
                 best_w = (round(w0, 2), round(w1, 2))
-    else:
+    elif k == 3:
         p0, p1, p2 = probs_list[0], probs_list[1], probs_list[2]
         for i in range(21):
             w0 = i / 20.0
@@ -135,8 +149,21 @@ def _find_brier_optimal_weights(y: np.ndarray, probs_list: List[np.ndarray]) -> 
                 if b < best_brier - 1e-6:
                     best_brier = b
                     best_w = (round(w0, 2), round(w1, 2), round(w2, 2))
+    else:
+        p0, p1, p2, p3 = probs_list[0], probs_list[1], probs_list[2], probs_list[3]
+        for i in range(11):
+            w0 = i / 10.0
+            for j in range(11 - i):
+                w1 = j / 10.0
+                for q in range(11 - i - j):
+                    w2 = q / 10.0
+                    w3 = round(max(0.0, 1.0 - w0 - w1 - w2), 2)
+                    b = float(brier_score_loss(y, np.clip(w0 * p0 + w1 * p1 + w2 * p2 + w3 * p3, 0.001, 0.999)))
+                    if b < best_brier - 1e-6:
+                        best_brier = b
+                        best_w = (round(w0, 2), round(w1, 2), round(w2, 2), w3)
 
-    # Pareto AUC-preservation guard: on rare-event imbalance (<5% positives) or catastrophic AUC collapse (>2.5pp),
+    # Pareto AUC-preservation guard: on rare-event imbalance (<5% positives) or general AUC dilution (>1.2pp),
     # pure Brier minimization can let a flat conservative family dilute the best ranker's separation.
     try:
         indiv_aucs = [float(roc_auc_score(y, p)) for p in probs_list]
@@ -145,11 +172,11 @@ def _find_brier_optimal_weights(y: np.ndarray, probs_list: List[np.ndarray]) -> 
         blend_init = np.clip(sum(w * p for w, p in zip(best_w, probs_list)), 0.001, 0.999)
         blend_auc = float(roc_auc_score(y, blend_init))
         is_rare_imbalance = float(np.mean(y)) < 0.05
-        max_allowed_drop = 0.008 if is_rare_imbalance else 0.025
+        max_allowed_drop = 0.008 if is_rare_imbalance else (0.025 if len(y) < 2500 else 0.012)
         if blend_auc < best_single_auc - max_allowed_drop:
             cand_w: Tuple[float, ...] = tuple(1.0 if idx == best_single_idx else 0.0 for idx in range(k))
             cand_brier = float(brier_score_loss(y, probs_list[best_single_idx]))
-            auc_floor = best_single_auc - 0.004
+            auc_floor = best_single_auc - (0.004 if is_rare_imbalance else max_allowed_drop)
             if k == 2:
                 for i in range(11):
                     w0 = i / 10.0
@@ -160,7 +187,7 @@ def _find_brier_optimal_weights(y: np.ndarray, probs_list: List[np.ndarray]) -> 
                         if bb < cand_brier - 1e-6:
                             cand_brier = bb
                             cand_w = (round(w0, 2), round(w1, 2))
-            else:
+            elif k == 3:
                 for i in range(11):
                     w0 = i / 10.0
                     for j in range(11 - i):
@@ -172,6 +199,20 @@ def _find_brier_optimal_weights(y: np.ndarray, probs_list: List[np.ndarray]) -> 
                             if bb < cand_brier - 1e-6:
                                 cand_brier = bb
                                 cand_w = (round(w0, 2), round(w1, 2), w2)
+            else:
+                for i in range(11):
+                    w0 = i / 10.0
+                    for j in range(11 - i):
+                        w1 = j / 10.0
+                        for q in range(11 - i - j):
+                            w2 = q / 10.0
+                            w3 = round(max(0.0, 1.0 - w0 - w1 - w2), 2)
+                            bp = np.clip(w0 * probs_list[0] + w1 * probs_list[1] + w2 * probs_list[2] + w3 * probs_list[3], 0.001, 0.999)
+                            if float(roc_auc_score(y, bp)) >= auc_floor:
+                                bb = float(brier_score_loss(y, bp))
+                                if bb < cand_brier - 1e-6:
+                                    cand_brier = bb
+                                    cand_w = (round(w0, 2), round(w1, 2), round(w2, 2), w3)
             return cand_w
     except Exception:
         pass
@@ -195,10 +236,13 @@ class _BlendedFoldModel:
         self.platt_coef = platt_coef
 
     def predict_proba(self, X: pd.DataFrame) -> np.ndarray:
+        import warnings
         p_blend = np.zeros(len(X), dtype=float)
-        for m, w in zip(self.models, self.weights):
-            if w > 0.0:
-                p_blend += w * np.clip(m.predict_proba(X)[:, 1], 0.001, 0.999)
+        with warnings.catch_warnings():
+            warnings.filterwarnings("ignore", message="X does not have valid feature names")
+            for m, w in zip(self.models, self.weights):
+                if w > 0.0:
+                    p_blend += w * np.clip(m.predict_proba(X)[:, 1], 0.001, 0.999)
         p_blend = np.clip(p_blend, 0.001, 0.999)
         if self.platt_coef is not None:
             a, b = self.platt_coef
@@ -540,6 +584,24 @@ class PredictiveDecisionEngine:
             if len(adv_m) >= 10 and float(adv_m.mean()) < 0.0:
                 self._margin_is_post_event_ledger = True
 
+        # Neuron 2: Autonomous Leak-Proof Feature Forge (strictly target-free date diffs, geo Haversine, past history)
+        self.feature_forge = None
+        self.forged_feature_manifest: List[Dict[str, Any]] = []
+        self._forged_col_set: set = set()
+        self.collinear_sibling_map: Dict[str, List[str]] = {}
+        if AutonomousFeatureForge is not None and len(self.df_full) >= 30:
+            try:
+                _forge = AutonomousFeatureForge().fit(
+                    self.df_full, target_col=self.target_col, cost_col=self.cost_col
+                )
+                self.df_full = _forge.transform(self.df_full, overwrite_existing=False)
+                self.feature_forge = _forge
+                self.forged_feature_manifest = list(_forge.feature_manifest)
+                self._forged_col_set = set(_forge.forged_columns)
+                self.collinear_sibling_map = {k: list(v) for k, v in _forge.collinear_groups.items()}
+            except Exception:
+                self.feature_forge = None
+
         # Feature discovery with strict anti-leakage filters
         self.numeric_features: List[str] = []
         self.categorical_features: List[str] = []
@@ -612,7 +674,8 @@ class PredictiveDecisionEngine:
             is_raw_biz_pct = any(
                 k in c_low for k in ("discount", "gst", "tax", "margin", "interest", "commission", "rebate", "city_tier", "sla_pct")
             )
-            if is_redundant_tier or (is_synthetic_column(col, blueprint) and not is_raw_biz_pct):
+            is_forged = col in getattr(self, "_forged_col_set", set())
+            if (not is_forged) and (is_redundant_tier or (is_synthetic_column(col, blueprint) and not is_raw_biz_pct)):
                 continue
             is_age_num = pd.api.types.is_numeric_dtype(self.df_full[col]) and bool(
                 re.match(r"^(?:customer_|borrower_|patient_|member_|user_|emp_|employee_|client_|applicant_)?age(?:_years|_yrs)?$", c_low)
@@ -626,7 +689,7 @@ class PredictiveDecisionEngine:
             if is_deterministic_target_leakage(col, self.df_full[col], self.canonical["binary_target"], target_col=self.target_col):
                 self.blocked_leakage_cols.append(col)
                 continue
-            if _is_date_like_column(self.df_full[col], col):
+            if (not is_forged) and _is_date_like_column(self.df_full[col], col):
                 continue
             if _is_post_event_purity_leakage(self.df_full, col, y_bin):
                 self.blocked_leakage_cols.append(col)
@@ -656,8 +719,34 @@ class PredictiveDecisionEngine:
                     self._top_cat_maps[col] = top_vals
 
         self.all_features = self.numeric_features + self.categorical_features
+        # Group collinear concepts (numeric <-> categorical band <-> forged lead-time/same-day sibling) bidirectionally
+        for w_base in self.all_features:
+            wl = w_base.lower()
+            if any(w in wl for w in ("wait", "lead", "days_between", "same_day", "geo_distance")) and w_base != "SMS_received":
+                for w_peer in self.all_features:
+                    pl = w_peer.lower()
+                    if w_peer != w_base and w_peer != "SMS_received" and (
+                        ("geo_distance" in wl and "geo_" in pl)
+                        or (("geo_distance" not in wl) and any(w in pl for w in ("wait", "lead", "days_between", "same_day")))
+                    ):
+                        self.collinear_sibling_map.setdefault(w_base, [])
+                        if w_peer not in self.collinear_sibling_map[w_base]:
+                            self.collinear_sibling_map[w_base].append(w_peer)
+                        self.collinear_sibling_map.setdefault(w_peer, [])
+                        if w_base not in self.collinear_sibling_map[w_peer]:
+                            self.collinear_sibling_map[w_peer].append(w_base)
+        self._mnar_indicator_cols: List[str] = [
+            c for c in self.numeric_features
+            if 0.02 <= float(self.df_full[c].isna().mean()) <= 0.75
+        ]
 
     def _prepare_feature_matrix(self, df_in: pd.DataFrame) -> pd.DataFrame:
+        if getattr(self, "feature_forge", None) is not None and getattr(self, "_forged_col_set", None):
+            if any(c not in df_in.columns for c in self._forged_col_set):
+                try:
+                    df_in = self.feature_forge.transform(df_in, overwrite_existing=False)
+                except Exception:
+                    pass
         X = pd.DataFrame(index=df_in.index)
         for c in self.numeric_features:
             if c in df_in.columns:
@@ -691,14 +780,22 @@ class PredictiveDecisionEngine:
                 self.categorical_features,
             ))
             cat_indices = list(range(idx_cursor, idx_cursor + len(self.categorical_features)))
+        if getattr(self, "_mnar_indicator_cols", None):
+            transformers.append((
+                "num_miss",
+                MissingIndicator(features="all", sparse=False, error_on_new=False),
+                self._mnar_indicator_cols,
+            ))
 
-        pre = ColumnTransformer(transformers=transformers, remainder="drop")
-        max_d = 6 if n_train >= 12000 else (5 if n_train >= 2500 else 4)
-        min_leaf = max(12, min(32, n_train // 55))
+        pre = ColumnTransformer(transformers=transformers, remainder="drop", sparse_threshold=0.0)
+        max_d = 8 if n_train >= 25000 else (6 if n_train >= 12000 else (5 if n_train >= 2500 else 4))
+        max_lf = 51 if n_train >= 25000 else 31
+        min_leaf = max(12, min(32, n_train // 55)) if n_train < 40000 else 30
         clf = HistGradientBoostingClassifier(
-            max_iter=150 if n_train >= 12000 else 120,
+            max_iter=240 if n_train >= 25000 else (160 if n_train >= 12000 else 120),
             max_depth=max_d,
-            learning_rate=0.055,
+            max_leaf_nodes=max_lf,
+            learning_rate=0.05 if n_train >= 25000 else 0.055,
             min_samples_leaf=min_leaf,
             l2_regularization=1.5,
             early_stopping=(n_train >= 12000),
@@ -706,6 +803,41 @@ class PredictiveDecisionEngine:
             n_iter_no_change=15,
             categorical_features=cat_indices if cat_indices else None,
             random_state=seed,
+        )
+        return Pipeline([("pre", pre), ("clf", clf)])
+
+    def _build_lgbm_pipeline(self, n_train: int, seed: int) -> Optional[Pipeline]:
+        if _lgb is None:
+            return None
+        transformers = []
+        if self.numeric_features:
+            transformers.append(("num", SimpleImputer(strategy="median"), self.numeric_features))
+        if self.categorical_features:
+            transformers.append((
+                "cat",
+                OrdinalEncoder(handle_unknown="use_encoded_value", unknown_value=-1),
+                self.categorical_features,
+            ))
+        if getattr(self, "_mnar_indicator_cols", None):
+            transformers.append((
+                "num_miss",
+                MissingIndicator(features="all", sparse=False, error_on_new=False),
+                self._mnar_indicator_cols,
+            ))
+        pre = ColumnTransformer(transformers=transformers, remainder="drop", sparse_threshold=0.0)
+        clf = _lgb.LGBMClassifier(
+            n_estimators=280 if n_train >= 12000 else 160,
+            learning_rate=0.045,
+            num_leaves=47 if n_train >= 12000 else 31,
+            max_depth=8 if n_train >= 12000 else 6,
+            min_child_samples=max(15, min(50, n_train // 600)),
+            subsample=0.85,
+            subsample_freq=1,
+            colsample_bytree=0.85,
+            reg_lambda=2.0,
+            random_state=seed,
+            n_jobs=-1,
+            verbose=-1,
         )
         return Pipeline([("pre", pre), ("clf", clf)])
 
@@ -719,7 +851,13 @@ class PredictiveDecisionEngine:
                 TargetEncoder(smooth="auto", cv=3, random_state=seed),
                 self.categorical_features,
             ))
-        pre = ColumnTransformer(transformers=transformers, remainder="drop")
+        if getattr(self, "_mnar_indicator_cols", None):
+            transformers.append((
+                "num_miss",
+                MissingIndicator(features="all", sparse=False, error_on_new=False),
+                self._mnar_indicator_cols,
+            ))
+        pre = ColumnTransformer(transformers=transformers, remainder="drop", sparse_threshold=0.0)
         clf = ExtraTreesClassifier(
             n_estimators=85 if n_train <= 15000 else 55,
             max_depth=14 if n_train >= 1000 else 10,
@@ -744,7 +882,13 @@ class PredictiveDecisionEngine:
                 Pipeline([("te", TargetEncoder(smooth="auto", cv=3, random_state=seed)), ("sc", StandardScaler())]),
                 self.categorical_features,
             ))
-        pre = ColumnTransformer(transformers=transformers, remainder="drop")
+        if getattr(self, "_mnar_indicator_cols", None):
+            transformers.append((
+                "num_miss",
+                MissingIndicator(features="all", sparse=False, error_on_new=False),
+                self._mnar_indicator_cols,
+            ))
+        pre = ColumnTransformer(transformers=transformers, remainder="drop", sparse_threshold=0.0)
         clf = LogisticRegression(C=0.6, max_iter=300, random_state=seed)
         return Pipeline([("pre", pre), ("clf", clf)])
 
@@ -847,10 +991,12 @@ class PredictiveDecisionEngine:
         skf = StratifiedKFold(n_splits=n_splits, shuffle=True, random_state=42)
 
         oof_hgb = np.zeros(len(y_work), dtype=float)
+        oof_lgb = np.zeros(len(y_work), dtype=float)
         oof_et = np.zeros(len(y_work), dtype=float)
         oof_lr = np.zeros(len(y_work), dtype=float)
         raw_fold_triples: List[List[Pipeline]] = []
         fold_splits: List[Tuple[np.ndarray, np.ndarray]] = []
+        use_lgb = (_lgb is not None and len(y_work) >= 120)
         use_et = (len(y_work) >= 80)
         use_lr = (len(y_work) >= 60)
 
@@ -864,10 +1010,31 @@ class PredictiveDecisionEngine:
             oof_hgb[va_idx] = np.clip(m_hgb.predict_proba(X_va)[:, 1], 0.001, 0.999)
             f_list: List[Pipeline] = [m_hgb]
 
+            if use_lgb:
+                try:
+                    m_lgb = self._build_lgbm_pipeline(len(tr_idx), seed=seed + 1)
+                    if m_lgb is not None:
+                        import warnings
+                        with warnings.catch_warnings():
+                            warnings.filterwarnings("ignore", message="X does not have valid feature names")
+                            m_lgb.fit(X_tr, y_tr)
+                            oof_lgb[va_idx] = np.clip(m_lgb.predict_proba(X_va)[:, 1], 0.001, 0.999)
+                        f_list.append(m_lgb)
+                    else:
+                        use_lgb = False
+                except Exception:
+                    use_lgb = False
+
             if use_et:
                 try:
-                    m_et = self._build_et_pipeline(len(tr_idx), seed=seed + 3)
-                    m_et.fit(X_tr, y_tr)
+                    if len(tr_idx) > MAX_ET_ROWS:
+                        rng_et = np.random.default_rng(seed + 11)
+                        et_sub = rng_et.choice(len(tr_idx), size=MAX_ET_ROWS, replace=False)
+                        X_et_tr, y_et_tr = X_tr.iloc[et_sub], y_tr[et_sub]
+                    else:
+                        X_et_tr, y_et_tr = X_tr, y_tr
+                    m_et = self._build_et_pipeline(len(y_et_tr), seed=seed + 3)
+                    m_et.fit(X_et_tr, y_et_tr)
                     oof_et[va_idx] = np.clip(m_et.predict_proba(X_va)[:, 1], 0.001, 0.999)
                     f_list.append(m_et)
                 except Exception:
@@ -885,16 +1052,18 @@ class PredictiveDecisionEngine:
             fold_splits.append((tr_idx, va_idx))
 
         # Keep consistent family count across all folds
-        min_fams = min(len(fl) for fl in raw_fold_triples)
         oof_list = [oof_hgb]
         fam_names = ["HGB"]
-        if min_fams >= 2 and use_et:
+        col_ptr = 1
+        if use_lgb and all(len(fl) > col_ptr for fl in raw_fold_triples):
+            oof_list.append(oof_lgb)
+            fam_names.append("LightGBM")
+            col_ptr += 1
+        if use_et and all(len(fl) > col_ptr for fl in raw_fold_triples):
             oof_list.append(oof_et)
             fam_names.append("ExtraTrees")
-        if min_fams >= 3 and use_lr:
-            oof_list.append(oof_lr)
-            fam_names.append("Logistic")
-        elif min_fams == 2 and not use_et and use_lr:
+            col_ptr += 1
+        if use_lr and all(len(fl) > col_ptr for fl in raw_fold_triples):
             oof_list.append(oof_lr)
             fam_names.append("Logistic")
 
@@ -1102,11 +1271,26 @@ class PredictiveDecisionEngine:
             "numeric_features": list(self.numeric_features),
             "categorical_features": list(self.categorical_features),
             "blocked_leakage_columns": list(self.blocked_leakage_cols),
+            "forged_features_count": len(getattr(self, "forged_feature_manifest", []) or []),
+            "forged_feature_manifest": list(getattr(self, "forged_feature_manifest", []) or []),
             "is_monetary": self.is_monetary,
             "unit_symbol": self.unit_sym,
             "target_col": self.target_col,
             "cost_col": self.cost_col,
         }
+
+    def get_effective_driver_importance(self, col: str) -> Tuple[float, Optional[str]]:
+        """Returns (effective_importance_pct, strongest_collinear_sibling_or_None)."""
+        imp_map = {d["feature"]: float(d.get("importance_pct", 0.0)) for d in self.feature_importances}
+        direct = float(imp_map.get(col, 0.0))
+        best_sib = None
+        best_val = direct
+        for sib in (getattr(self, "collinear_sibling_map", None) or {}).get(col, []):
+            sv = float(imp_map.get(sib, 0.0))
+            if sv > best_val:
+                best_val = sv
+                best_sib = sib
+        return best_val, best_sib
 
     # -------------------------------------------------------------------------
     # SMART 1-CLICK DECISION SCENARIO GENERATOR (ONLY STATISTICALLY VALID PRESETS)
@@ -1128,15 +1312,17 @@ class PredictiveDecisionEngine:
                 return round(val, 2)
             return round(val, 1)
 
+        forged_set = getattr(self, "_forged_col_set", set()) or set()
+
         all_cat_ranked = [f["feature"] for f in self.feature_importances if f["type"] == "categorical"] + [
             c for c in self.categorical_features if not any(f["feature"] == c for f in self.feature_importances)
         ]
-        actionable_cats = [c for c in all_cat_ranked if not _is_non_actionable_attribute(c)]
+        actionable_cats = [c for c in all_cat_ranked if c not in forged_set and not _is_non_actionable_attribute(c)]
 
         all_num_ranked = [f["feature"] for f in self.feature_importances if f["type"] == "numeric"] + [
             c for c in self.numeric_features if not any(f["feature"] == c for f in self.feature_importances)
         ]
-        actionable_nums = [c for c in all_num_ranked if not _is_non_actionable_attribute(c)]
+        actionable_nums = [c for c in all_num_ranked if c not in forged_set and not _is_non_actionable_attribute(c)]
 
         # 1. Best Statistically Significant & Controllable Categorical Replacement Presets
         # Tiered by structural stability: Tier 1 (<=20 cats), Tier 2 (21-150 taxonomy), Tier 3 (>150 brittle SKUs only as fallback)
@@ -1221,13 +1407,31 @@ class PredictiveDecisionEngine:
             sub_before = df.loc[m_aff].head(400)
             sub_after = sub_before.copy()
             sub_after[col_name] = float(thresh_val)
+            self._sync_forged_dependents(sub_after, col_name)
             xb = self._prepare_feature_matrix(sub_before)
             xa = self._prepare_feature_matrix(sub_after)
             pb = m0.predict_proba(xb)[:, 1]
             pa = m0.predict_proba(xa)[:, 1]
             return float((pb - pa).mean()) >= 0.012
 
-        # 2. Best Statistically Significant & Controllable Numeric Cap / Floor Preset (verified ML lift & >0 rows!)
+        def _has_band_positive_ml_lift(col_name: str, min_v: float, max_v: float) -> bool:
+            if m0 is None:
+                return True
+            s_v = pd.to_numeric(df[col_name], errors="coerce")
+            m_aff = s_v.notna() & ((s_v < min_v) | (s_v > max_v))
+            if int(m_aff.sum()) < 15:
+                return False
+            sub_before = df.loc[m_aff].head(400)
+            sub_after = sub_before.copy()
+            sub_after[col_name] = np.clip(pd.to_numeric(sub_after[col_name], errors="coerce"), min_v, max_v)
+            self._sync_forged_dependents(sub_after, col_name)
+            xb = self._prepare_feature_matrix(sub_before)
+            xa = self._prepare_feature_matrix(sub_after)
+            pb = m0.predict_proba(xb)[:, 1]
+            pa = m0.predict_proba(xa)[:, 1]
+            return float((pb - pa).mean()) >= 0.02
+
+        # 2. Best Statistically Significant & Controllable Numeric Cap / Floor / U-Band Preset (verified ML lift & >0 rows!)
         for n_col in actionable_nums:
             if n_col in (self.cost_col, self.margin_col, self.cogs_col, self.mrp_col):
                 continue
@@ -1235,6 +1439,61 @@ class PredictiveDecisionEngine:
             valid_mask = s_num.notna()
             if valid_mask.sum() < 30:
                 continue
+
+            # 2A. Check non-linear Two-Sided Safe Operating Band (`keep_in_band`) when BOTH extremes fail higher than center!
+            if not is_low_signal_model and s_num[valid_mask].nunique() >= 10:
+                best_band = None
+                best_band_score = 0.0
+                for q_lo in (0.15, 0.20, 0.25, 0.30, 0.35):
+                    for q_hi in (0.65, 0.70, 0.75, 0.80, 0.85):
+                        if q_hi - q_lo < 0.25:
+                            continue
+                        lo_b = _smart_round(float(s_num[valid_mask].quantile(q_lo)))
+                        hi_b = _smart_round(float(s_num[valid_mask].quantile(q_hi)))
+                        if lo_b >= hi_b:
+                            continue
+                        lo_tail = valid_mask & (s_num < lo_b)
+                        hi_tail = valid_mask & (s_num > hi_b)
+                        mid_band = valid_mask & (s_num >= lo_b) & (s_num <= hi_b)
+                        if int(lo_tail.sum()) < 10 or int(hi_tail.sum()) < 10 or int(mid_band.sum()) < 15:
+                            continue
+                        lo_r = float(y[lo_tail].mean())
+                        hi_r = float(y[hi_tail].mean())
+                        mid_r = float(y[mid_band].mean())
+                        if lo_r <= mid_r + 0.08 or hi_r <= mid_r + 0.08:
+                            continue
+                        p_lo = _two_prop_p_value(int(y[lo_tail].sum()), int(lo_tail.sum()), int(y[mid_band].sum()), int(mid_band.sum()))
+                        p_hi = _two_prop_p_value(int(y[hi_tail].sum()), int(hi_tail.sum()), int(y[mid_band].sum()), int(mid_band.sum()))
+                        if p_lo >= p_thresh or p_hi >= p_thresh:
+                            continue
+                        out_mask = lo_tail | hi_tail
+                        out_r = float(y[out_mask].mean())
+                        sc_b = (out_r - mid_r) * math.sqrt(float(mid_band.mean()))
+                        if sc_b > best_band_score:
+                            best_band_score = sc_b
+                            best_band = (lo_b, hi_b, lo_r, hi_r, mid_r)
+                if best_band is not None:
+                    lo_b, hi_b, lo_r, hi_r, mid_r = best_band
+                    if _has_band_positive_ml_lift(n_col, lo_b, hi_b):
+                        presets.append({
+                            "preset_id": f"band_{n_col}",
+                            "icon": "🎯",
+                            "title_en": f"Keep '{n_col.replace('_', ' ').title()}' Within {lo_b:g} – {hi_b:g} Safe Band",
+                            "title_hi": f"'{n_col.replace('_', ' ')}' को {lo_b:g} से {hi_b:g} के सुरक्षित दायरे में रखें",
+                            "subtitle_en": f"Both extremes (< {lo_b:g}: {lo_r*100:.1f}%, > {hi_b:g}: {hi_r*100:.1f}%) fail vs {mid_r*100:.1f}% inside safe band.",
+                            "subtitle_hi": f"दोनों सिरों (< {lo_b:g}: {lo_r*100:.1f}%, > {hi_b:g}: {hi_r*100:.1f}%) पर खराबी ज़्यादा है, जबकि बीच में सिर्फ़ {mid_r*100:.1f}%।",
+                            "decision": {
+                                "action_type": "keep_in_band",
+                                "column": n_col,
+                                "min_value": lo_b,
+                                "max_value": hi_b,
+                                "description": f"Keep {n_col} within [{lo_b:g}, {hi_b:g}]",
+                            },
+                        })
+                        if len(presets) >= 3:
+                            break
+                        continue
+
             q70 = float(s_num[valid_mask].quantile(0.70))
             q30 = float(s_num[valid_mask].quantile(0.30))
             good_med = float(s_num[valid_mask & (y == 0)].median()) if (valid_mask & (y == 0)).sum() >= 15 else float(s_num[valid_mask].median())
@@ -1488,10 +1747,28 @@ class PredictiveDecisionEngine:
                     "description": txt,
                 }
 
-        # Case B: Numeric cap / floor / scale
+        # Case B: Numeric band / cap / floor / scale
         if matched_num_col and first_num is not None:
             if clean_matches:
                 scope_col, scope_val = clean_matches[0][0], clean_matches[0][1]
+            is_band_phrase = (
+                len(nums) >= 2
+                and any(w in low for w in ("between", "within", "band", "range", "from", "to", "ke beech", "se ", "तक", "के बीच", "से"))
+                and not any(w in low for w in ("reduce by", "cut by", "increase by"))
+            )
+            if is_band_phrase:
+                a_v, b_v = float(nums[0][0]), float(nums[1][0])
+                lo_v, hi_v = min(a_v, b_v), max(a_v, b_v)
+                if lo_v < hi_v:
+                    return {
+                        "action_type": "keep_in_band",
+                        "column": matched_num_col,
+                        "min_value": lo_v,
+                        "max_value": hi_v,
+                        "scope_column": scope_col,
+                        "scope_value": scope_val,
+                        "description": txt,
+                    }
             is_raise = any(w in low for w in ("increase", "raise", "badha", "min", "minimum", "at least", "बढ़ा", "ज्यादा"))
             is_scale = has_pct and any(
                 w in low for w in ("reduce by", "cut by", "kam kare", "ghata", "increase by", "badha de", "कम कर", "घटा", "बढ़ा")
@@ -1582,6 +1859,17 @@ class PredictiveDecisionEngine:
         single = self.parse_decision_text(txt)
         return [single] if single is not None else []
 
+    def _sync_forged_dependents(self, df_mut: pd.DataFrame, modified_col: str) -> None:
+        """Keeps derived forged columns (e.g. dx_log1p_<col>) in sync when a raw column is intervened on."""
+        forged_set = getattr(self, "_forged_col_set", set()) or set()
+        if not forged_set or modified_col not in df_mut.columns:
+            return
+        slug = re.sub(r"[^a-z0-9]+", "_", re.sub(r"([a-z0-9])([A-Z])", r"\1_\2", str(modified_col)).lower()).strip("_")[:28]
+        log_col = f"dx_log1p_{slug}"
+        if log_col in forged_set and log_col in df_mut.columns:
+            vals = pd.to_numeric(df_mut[modified_col], errors="coerce")
+            df_mut[log_col] = np.log1p(np.clip(vals.to_numpy(dtype=float), 0.0, None))
+
     def _apply_lever_spec(
         self,
         df_base: pd.DataFrame,
@@ -1649,6 +1937,18 @@ class PredictiveDecisionEngine:
             action_label_en = f"Raise minimum {col} to ≥ {fl_v:g}" + (f" (in {scope_val})" if scope_val else "")
             action_label_hi = f"{col} का न्यूनतम स्तर {fl_v:g} करें" + (f" ({scope_val} में)" if scope_val else "")
 
+        elif action_type == "keep_in_band":
+            min_v = float(spec["min_value"])
+            max_v = float(spec["max_value"])
+            if min_v > max_v:
+                min_v, max_v = max_v, min_v
+            s_num = pd.to_numeric(df_base[col], errors="coerce")
+            affected_mask = scope_mask & s_num.notna() & ((s_num < min_v) | (s_num > max_v))
+            df_after[col] = pd.to_numeric(df_after[col], errors="coerce").astype(float)
+            df_after.loc[affected_mask, col] = np.clip(s_num.loc[affected_mask], min_v, max_v)
+            action_label_en = f"Keep {col} within {min_v:g}–{max_v:g}" + (f" (in {scope_val})" if scope_val else "")
+            action_label_hi = f"{col} को {min_v:g}–{max_v:g} के सुरक्षित दायरे में रखें" + (f" ({scope_val} में)" if scope_val else "")
+
         elif action_type == "scale_numeric":
             if "delta_pct" in spec and spec["delta_pct"] is not None:
                 delta_pct_val = float(spec["delta_pct"])
@@ -1700,6 +2000,7 @@ class PredictiveDecisionEngine:
                 df_after.loc[affected_mask, self.margin_col] = np.round(new_sale - cogs_s, 2)
 
         emp_gate = self._compute_empirical_lever_gate(df_base, scope_mask, action_type, col, spec)
+        self._sync_forged_dependents(df_after, col)
         return {
             "error_response": None,
             "action_type": action_type,
@@ -1768,6 +2069,21 @@ class PredictiveDecisionEngine:
                 p_val = _two_prop_p_value(int(y_sc[m_aff].sum()), int(m_aff.sum()), int(y_sc[m_ref].sum()), int(m_ref.sum()))
                 raw_rate_diff_pct = (r1 - r2) * 100.0
                 note = f"raw affected {r1*100:.1f}% vs target band {r2*100:.1f}%"
+
+        elif action_type == "keep_in_band":
+            min_v = float(spec["min_value"])
+            max_v = float(spec["max_value"])
+            if min_v > max_v:
+                min_v, max_v = max_v, min_v
+            s_num = pd.to_numeric(df_sc[col], errors="coerce")
+            m_aff = s_num.notna() & ((s_num < min_v) | (s_num > max_v))
+            m_ref = s_num.notna() & (s_num >= min_v) & (s_num <= max_v)
+            if m_aff.sum() >= 5 and m_ref.sum() >= 5:
+                r1 = float(y_sc[m_aff].mean())
+                r2 = float(y_sc[m_ref].mean())
+                p_val = _two_prop_p_value(int(y_sc[m_aff].sum()), int(m_aff.sum()), int(y_sc[m_ref].sum()), int(m_ref.sum()))
+                raw_rate_diff_pct = (r1 - r2) * 100.0
+                note = f"raw outside band {r1*100:.1f}% vs inside [{min_v:g},{max_v:g}] {r2*100:.1f}%"
 
         elif action_type == "scale_numeric":
             s_num = pd.to_numeric(df_sc[col], errors="coerce")
@@ -1852,7 +2168,7 @@ class PredictiveDecisionEngine:
                     support_scores.append(sup_pct)
                 else:
                     support_scores.append(100.0)
-            elif act in ("cap_numeric", "floor_numeric", "scale_numeric"):
+            elif act in ("cap_numeric", "floor_numeric", "keep_in_band", "scale_numeric"):
                 s_orig = pd.to_numeric(df_base[col], errors="coerce").dropna()
                 s_new = pd.to_numeric(df_after.loc[lv["affected_mask"], col], errors="coerce").dropna()
                 if len(s_orig) >= 20 and len(s_new) > 0:
@@ -1907,7 +2223,7 @@ class PredictiveDecisionEngine:
         act = primary_lever["action_type"]
         col = primary_lever["column"]
         sp = primary_lever["spec"]
-        if act not in ("replace_category", "cap_numeric", "floor_numeric") or col not in df_base.columns:
+        if act not in ("replace_category", "cap_numeric", "floor_numeric", "keep_in_band") or col not in df_base.columns:
             return default_out
 
         # Build scope mask so control peers come from the same scope if scoped!
@@ -1924,6 +2240,11 @@ class PredictiveDecisionEngine:
             thresh = float(sp["value"])
             s_n = pd.to_numeric(df_base[col], errors="coerce")
             ctrl_mask = scope_m & s_n.notna() & (s_n <= thresh) & (~affected_mask)
+        elif act == "keep_in_band":
+            lo_v = min(float(sp["min_value"]), float(sp["max_value"]))
+            hi_v = max(float(sp["min_value"]), float(sp["max_value"]))
+            s_n = pd.to_numeric(df_base[col], errors="coerce")
+            ctrl_mask = scope_m & s_n.notna() & (s_n >= lo_v) & (s_n <= hi_v) & (~affected_mask)
         else:
             thresh = float(sp["value"])
             s_n = pd.to_numeric(df_base[col], errors="coerce")

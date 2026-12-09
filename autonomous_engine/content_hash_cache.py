@@ -20,8 +20,11 @@ from pathlib import Path
 from typing import Callable
 import pandas as pd
 
-if sys.platform == "win32":
-    sys.stdout.reconfigure(encoding='utf-8')
+if sys.platform == "win32" and hasattr(sys.stdout, "reconfigure"):
+    try:
+        sys.stdout.reconfigure(encoding='utf-8')
+    except Exception:
+        pass
 
 def compute_file_content_hash(file_path: Path) -> str:
     """
@@ -87,11 +90,15 @@ def load_with_isolated_cache(
         return pd.read_parquet(cache_p)
         
     df = loader_fn(file_path)
-    # Defend against PyArrow mixed-type conversion crashes on caching
+    # Defend against PyArrow mixed-type conversion crashes while preserving nulls verbatim
     for col in df.select_dtypes(include=['object', 'string']).columns:
-        df[col] = df[col].astype(str).str.strip()
-        
-    atomic_to_parquet(df, cache_p)
+        na_m = df[col].isna()
+        df[col] = df[col].astype(str).str.strip().astype(object).where(~na_m, None)
+
+    try:
+        atomic_to_parquet(df, cache_p)
+    except Exception:
+        pass
     return df
 
 if __name__ == "__main__":

@@ -1,0 +1,208 @@
+{
+  "version": "7.0",
+  "status": "ANALYZED",
+  "is_applicable": true,
+  "overall_alert_level": "ALL_CLEAR",
+  "audited_fact_records": 110527,
+  "is_financial": false,
+  "currency_symbol": "",
+  "date_column": "ScheduledDay",
+  "bucket_granularity": "weekly",
+  "periods_analyzed": 25,
+  "recent_window_label": "2016-W21 to 2016-W23",
+  "recent_window_records": 26387,
+  "baseline_median_rate_pct": 7.87,
+  "recent_rate_pct": 10.25,
+  "prior_rate_pct": 9.69,
+  "overall_delta_pp": 0.55,
+  "headline_en": "All Clear across 25 weekly periods (ScheduledDay) — no statistically accelerating spike in recent window (2016-W21 to 2016-W23).",
+  "headline_hi": "सभी 25 weekly अवधियों में स्थिति स्थिर है — हाल के समय (2016-W21 to 2016-W23) में कोई अचानक तेज़ गिरावट नहीं मिली।",
+  "period_series": [
+    {
+      "period": "2016-W06",
+      "records": 23,
+      "adverse_events": 0,
+      "adverse_rate_pct": 0.0,
+      "ewma_rate_pct": 3.46,
+      "modified_z": -2.3,
+      "capital_drag": 0.0,
+      "is_spike": false
+    },
+    {
+      "period": "2016-W07",
+      "records": 62,
+      "adverse_events": 4,
+      "adverse_rate_pct": 6.45,
+      "ewma_rate_pct": 4.66,
+      "modified_z": -0.41,
+      "capital_drag": 0.0,
+      "is_spike": false
+    },
+    {
+      "period": "2016-W08",
+      "records": 130,
+      "adverse_events": 4,
+      "adverse_rate_pct": 3.08,
+      "ewma_rate_pct": 4.02,
+      "modified_z": -1.4,
+      "capital_drag": 0.0,
+      "is_spike": false
+    },
+    {
+      "period": "2016-W09",
+      "records": 895,
+      "adverse_events": 23,
+      "adverse_rate_pct": 2.57,
+      "ewma_rate_pct": 3.44,
+      "modified_z": -1.55,
+      "capital_drag": 0.0,
+      "is_spike": false
+    },
+    {
+      "period": "2016-W10",
+      "records": 393,
+      "adverse_events": 26,
+      "adverse_rate_pct": 6.62,
+      "ewma_rate_pct": 4.71,
+      "modified_z": -0.37,
+      "capital_drag": 0.0,
+      "is_spike": false
+    },
+    {
+      "period": "2016-W11",
+      "records": 690,
+      "adverse_events": 39,
+      "adverse_rate_pct": 5.65,
+      "ewma_rate_pct": 5.09,
+      "modified_z": -0.65,
+      "capital_drag": 0.0,
+      "is_spike": false
+    },
+    {
+      "period": "2016-W12",
+      "records": 548,
+      "adverse_events": 29,
+      "adverse_rate_pct": 5.29,
+      "ewma_rate_pct": 5.17,
+      "modified_z": -0.75,
+      "capital_drag": 0.0,
+      "is_spike": false
+    },
+    {
+      "period": "2016-W13",
+      "records": 1777,
+      "adverse_events": 123,
+      "adverse_rate_pct": 6.92,
+      "ewma_rate_pct": 5.87,
+      "modified_z": -0.28,
+      "capital_drag": 0.0,
+      "is_spike": false
+    },
+    {
+      "period": "2016-W14",
+      "records": 2453,
+      "adverse_events": 193,
+      "adverse_rate_pct": 7.87,
+      "ewma_rate_pct": 6.67,
+      "modified_z": 0.0,
+      "capital_drag": 0.0,
+      "is_spike": false
+    },
+    {
+      "period": "2016-W15",
+      "records": 4283,
+      "adverse_events": 368,
+      "adverse_rate_pct": 8.59,
+      "ewma_rate_pct": 7.44,
+      "modified_z": 0.21,
+      "capital_drag": 0.0,
+      "is_spike": false
+    },
+    {
+      "period": "2016-W16",
+      "records": 4582,
+      "adverse_events": 460,
+      "adverse_rate_pct": 10.04,
+      "ewma_rate_pct": 8.48,
+      "modified_z": 0.63,
+      "capital_drag": 0.0,
+      "is_spike": false
+    },
+    {
+      "period": "2016-W17",
+      "records": 13362,
+      "adverse_events": 1456,
+      "adverse_rate_pct": 10.9,
+      "ewma_rate_pct": 9.45,
+      "modified_z": 0.88,
+      "capital_drag": 0.0,
+      "is_spike": false
+    },
+    {
+      "period": "2016-W18",
+      "records": 19532,
+      "adverse_events": 1974,
+      "adverse_rate_pct": 10.11,
+      "ewma_rate_pct": 9.71,
+      "modified_z": 0.65,
+      "capital_drag": 0.0,
+      "is_spike": false
+    },
+    {
+      "period": "2016-W19",
+      "records": 18076,
+      "adverse_events": 1765,
+      "adverse_rate_pct": 9.76,
+      "ewma_rate_pct": 9.73,
+      "modified_z": 0.55,
+      "capital_drag": 0.0,
+      "is_spike": false
+    },
+    {
+      "period": "2016-W20",
+      "records": 17176,
+      "adverse_events": 1682,
+      "adverse_rate_pct": 9.79,
+      "ewma_rate_pct": 9.76,
+      "modified_z": 0.56,
+      "capital_drag": 0.0,
+      "is_spike": false
+    },
+    {
+      "period": "2016-W21",
+      "records": 6339,
+      "adverse_events": 634,
+      "adverse_rate_pct": 10.0,
+      "ewma_rate_pct": 9.85,
+      "modified_z": 0.62,
+      "capital_drag": 0.0,
+      "is_spike": false
+    },
+    {
+      "period": "2016-W22",
+      "records": 14329,
+      "adverse_events": 1465,
+      "adverse_rate_pct": 10.22,
+      "ewma_rate_pct": 10.0,
+      "modified_z": 0.69,
+      "capital_drag": 0.0,
+      "is_spike": false
+    },
+    {
+      "period": "2016-W23",
+      "records": 5719,
+      "adverse_events": 605,
+      "adverse_rate_pct": 10.58,
+      "ewma_rate_pct": 10.23,
+      "modified_z": 0.79,
+      "capital_drag": 0.0,
+      "is_spike": false
+    }
+  ],
+  "period_anomalies": [],
+  "accelerating_cohorts": [],
+  "improving_cohorts": [],
+  "forward_risk_projection": null,
+  "should_dispatch_alert": false,
+  "runtime_ms": 220.52
+}

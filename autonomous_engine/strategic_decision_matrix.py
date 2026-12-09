@@ -29,7 +29,22 @@ from pathlib import Path
 from typing import Dict, Any, List, Optional, Tuple
 import pandas as pd
 import numpy as np
-from scipy.stats import chi2_contingency, pearsonr, norm
+from scipy.stats import chi2_contingency, chi2 as chi2_dist, pearsonr, norm
+
+try:
+    from .autonomous_feature_forge import (
+        AutonomousFeatureForge,
+        discretize_lead_time_for_causal,
+    )
+except ImportError:
+    try:
+        from autonomous_feature_forge import (
+            AutonomousFeatureForge,
+            discretize_lead_time_for_causal,
+        )
+    except ImportError:
+        AutonomousFeatureForge = None
+        discretize_lead_time_for_causal = None
 
 try:
     from .target_resolver import (
@@ -69,6 +84,29 @@ def calculate_wilson_ci(k: int, n: int, confidence: float = 0.95) -> Tuple[float
     lower = 0.0 if k <= 0 else max(0.0, float(center - spread))
     upper = 1.0 if k >= n else min(1.0, float(center + spread))
     return (lower, upper)
+
+
+def _bh_fdr_adjust(p_values: List[float]) -> List[float]:
+    """
+    Benjamini-Hochberg step-up False Discovery Rate (FDR) adjustment across `m` tests.
+    Returns monotone adjusted q-values aligned cleanly to input order.
+    """
+    m = len(p_values)
+    if m <= 0:
+        return []
+    if m == 1:
+        return [min(1.0, max(0.0, float(p_values[0])))]
+    indexed = sorted(enumerate(p_values), key=lambda x: float(x[1]))
+    raw_q = [0.0] * m
+    prev = 1.0
+    for rank_idx in range(m - 1, -1, -1):
+        orig_idx, pv = indexed[rank_idx]
+        rank = rank_idx + 1
+        q_val = min(prev, (float(m) / float(rank)) * max(0.0, float(pv)))
+        q_val = min(1.0, max(0.0, q_val))
+        raw_q[orig_idx] = q_val
+        prev = q_val
+    return raw_q
 
 
 def calculate_two_proportion_z_test(k1: int, n1: int, k0: int, n0: int) -> Tuple[float, float]:
@@ -647,6 +685,277 @@ class MicroLevelForensicInquiryEngine:
             })
         return triage_results
 
+    def _detect_categorical_simpson_reversals(self) -> List[Dict[str, Any]]:
+        """Detects classic Simpson's Paradox reversals across categorical strata."""
+        reversals: List[Dict[str, Any]] = []
+        if self.df is None or self.df.empty or len(self.target_series) < 60:
+            return reversals
+        cat_cols = [
+            c for c in self.df.columns
+            if c != self.target_col
+            and c != '_is_target_event'
+            and not str(c).lower().endswith(('_id', '_key', '_uuid', '_code'))
+            and not is_index_artifact(c, self.df[c])
+            and not pd.api.types.is_float_dtype(self.df[c])
+            and 2 <= self.df[c].nunique(dropna=True) <= 6
+        ]
+        if len(cat_cols) < 2:
+            return reversals
+
+        y = pd.to_numeric(self.target_series, errors='coerce').fillna(0.0)
+        for treat_col in cat_cols:
+            vc = self.df[treat_col].dropna().astype(str).value_counts()
+            if len(vc) < 2:
+                continue
+            v_a, v_b = str(vc.index[0]), str(vc.index[1])
+            if int(vc.iloc[0]) < 20 or int(vc.iloc[1]) < 20:
+                continue
+            s_treat = self.df[treat_col].astype(str)
+            m_a = (s_treat == v_a)
+            m_b = (s_treat == v_b)
+            raw_a = float(y[m_a].mean())
+            raw_b = float(y[m_b].mean())
+            raw_diff = raw_a - raw_b
+            if abs(raw_diff) < 0.03:
+                continue
+
+            for strat_col in cat_cols:
+                if strat_col == treat_col:
+                    continue
+                s_strat = self.df[strat_col].dropna().astype(str)
+                strata_list: List[Dict[str, Any]] = []
+                for s_val in s_strat.value_counts().index:
+                    m_s = (self.df[strat_col].astype(str) == str(s_val))
+                    m_sa = m_s & m_a
+                    m_sb = m_s & m_b
+                    if int(m_sa.sum()) >= 10 and int(m_sb.sum()) >= 10:
+                        r_sa = float(y[m_sa].mean())
+                        r_sb = float(y[m_sb].mean())
+                        strata_list.append({
+                            "stratum": str(s_val),
+                            "rate_a_pct": round(r_sa * 100.0, 2),
+                            "rate_b_pct": round(r_sb * 100.0, 2),
+                            "diff_pp": round((r_sa - r_sb) * 100.0, 2),
+                            "diff_ratio": r_sa - r_sb,
+                        })
+                if len(strata_list) >= 2 and all(
+                    (st["diff_ratio"] * raw_diff) < 0 and abs(st["diff_ratio"]) >= 0.025
+                    for st in strata_list
+                ):
+                    reversals.append({
+                        "treatment_col": str(treat_col),
+                        "confounder_col": str(strat_col),
+                        "group_a": v_a,
+                        "group_b": v_b,
+                        "unadjusted_rate_a_pct": round(raw_a * 100.0, 2),
+                        "unadjusted_rate_b_pct": round(raw_b * 100.0, 2),
+                        "unadjusted_diff_pp": round(raw_diff * 100.0, 2),
+                        "strata_reversals": [
+                            {k: v for k, v in st.items() if k != "diff_ratio"}
+                            for st in strata_list
+                        ],
+                        "reversal_confirmed": True,
+                    })
+        return reversals
+
+    def _compute_cmh_stratified_stats(
+        self,
+        y_arr: np.ndarray,
+        m_a: np.ndarray,
+        m_b: np.ndarray,
+        strat_series: pd.Series,
+        raw_diff: float,
+    ) -> Optional[Dict[str, Any]]:
+        """
+        Cochran-Mantel-Haenszel (CMH) stratified reversal verifier across discrete or binned strata.
+        Computes weighted adjusted risk difference, exact 1-df CMH chi-square p-value, and flip weight share.
+        """
+        strata_rows: List[Dict[str, Any]] = []
+        s_str = strat_series.fillna("Missing").astype(str)
+        sum_w = 0.0
+        sum_wd = 0.0
+        sum_num = 0.0
+        sum_var = 0.0
+        flip_w = 0.0
+
+        for s_val in s_str.value_counts().index:
+            m_s = (s_str == str(s_val)).to_numpy()
+            m_sa = m_s & m_a
+            m_sb = m_s & m_b
+            n_a = int(m_sa.sum())
+            n_b = int(m_sb.sum())
+            if n_a < 10 or n_b < 10:
+                continue
+            k_a = float(y_arr[m_sa].sum())
+            k_b = float(y_arr[m_sb].sum())
+            r_a = k_a / float(n_a)
+            r_b = k_b / float(n_b)
+            diff = r_a - r_b
+            n_tot = float(n_a + n_b)
+            w_k = (float(n_a) * float(n_b)) / n_tot
+            sum_w += w_k
+            sum_wd += w_k * diff
+            if (diff * raw_diff) < 0:
+                flip_w += w_k
+
+            # Exact Mantel-Haenszel hypergeometric expectation & variance in stratum k
+            m_k = k_a + k_b
+            e_ka = (float(n_a) * m_k) / n_tot
+            if n_tot > 1.0:
+                v_ka = (float(n_a) * float(n_b) * m_k * max(0.0, n_tot - m_k)) / ((n_tot ** 2) * (n_tot - 1.0))
+            else:
+                v_ka = 0.0
+            sum_num += (k_a - e_ka)
+            sum_var += v_ka
+            strata_rows.append({
+                "stratum": str(s_val),
+                "n_a": n_a,
+                "n_b": n_b,
+                "rate_a_pct": round(r_a * 100.0, 2),
+                "rate_b_pct": round(r_b * 100.0, 2),
+                "diff_pp": round(diff * 100.0, 2),
+            })
+
+        if len(strata_rows) < 2 or sum_w <= 0 or sum_var <= 1e-12:
+            return None
+        mh_diff = sum_wd / sum_w
+        if (mh_diff * raw_diff) >= 0 or abs(mh_diff) < 0.010:
+            return None
+        flip_share = flip_w / sum_w
+        if flip_share < 0.60:
+            return None
+        chi2_cmh = max(0.0, (abs(sum_num) - 0.5) ** 2 / sum_var)
+        p_cmh = float(chi2_dist.sf(chi2_cmh, df=1))
+        if p_cmh >= 0.01:
+            return None
+        return {
+            "mh_adjusted_diff_pp": round(mh_diff * 100.0, 2),
+            "cmh_chi2": round(float(chi2_cmh), 2),
+            "cmh_p_value": float(p_cmh),
+            "flip_weight_share_pct": round(flip_share * 100.0, 1),
+            "strata_reversals": strata_rows,
+        }
+
+    def _detect_cmh_simpson_reversals(self) -> List[Dict[str, Any]]:
+        """
+        Detects real-world Simpson's Paradoxes across BOTH categorical strata AND
+        auto-forged / continuous confounders (e.g. SMS_received confounded by WaitingDays)
+        using Mantel-Haenszel significance gating (0 false alarms on Y-scrambled noise).
+        """
+        reversals: List[Dict[str, Any]] = []
+        if self.df is None or self.df.empty or len(self.target_series) < 80:
+            return reversals
+
+        y_arr = pd.to_numeric(self.target_series, errors="coerce").fillna(0.0).to_numpy(dtype=float)
+        if len(np.unique(y_arr)) < 2:
+            return reversals
+
+        df_work = self.df
+        forged_date_diffs: List[str] = []
+        if AutonomousFeatureForge is not None:
+            try:
+                sub_idx = self.df.index
+                df_src = self.df
+                if len(self.df) > 25000:
+                    df_src = self.df.sample(n=25000, random_state=42)
+                    sub_idx = df_src.index
+                    y_arr = pd.to_numeric(self.target_series.loc[sub_idx], errors="coerce").fillna(0.0).to_numpy(dtype=float)
+                forge = AutonomousFeatureForge().fit(df_src, target_col=self.target_col, cost_col=self.cost_col)
+                df_work = forge.transform(df_src, overwrite_existing=False)
+                forged_date_diffs = [c for c in forge.forged_columns if "days_between_" in c]
+            except Exception:
+                df_work = self.df
+
+        skip_exact = {self.target_col, "_is_target_event", "_dx_y_bin"}
+        treat_cols = [
+            c for c in df_work.columns
+            if c not in skip_exact
+            and not str(c).lower().endswith(("_id", "_key", "_uuid", "_code"))
+            and not is_index_artifact(c, df_work[c])
+            and not str(c).startswith("dx_")
+            and not pd.api.types.is_float_dtype(df_work[c])
+            and 2 <= df_work[c].nunique(dropna=True) <= 6
+        ]
+        if not treat_cols:
+            return reversals
+
+        # Build candidate stratification confounders: categorical/small-discrete + top continuous/forged lead-time drivers
+        strat_candidates: List[Tuple[str, pd.Series]] = []
+        for c in df_work.columns:
+            if c in skip_exact or str(c).lower().endswith(("_id", "_key", "_uuid", "_code")) or is_index_artifact(c, df_work[c]):
+                continue
+            if 2 <= df_work[c].nunique(dropna=True) <= 8:
+                strat_candidates.append((str(c), df_work[c]))
+
+        num_cands: List[Tuple[float, str]] = []
+        y_ser = pd.Series(y_arr, index=df_work.index)
+        for c in df_work.columns:
+            if c in skip_exact or is_index_artifact(c, df_work[c]) or is_pseudo_numeric_identifier(c, df_work[c]):
+                continue
+            if not pd.api.types.is_numeric_dtype(df_work[c]):
+                continue
+            nunq = int(df_work[c].nunique(dropna=True))
+            if nunq <= 8:
+                continue
+            s_num = pd.to_numeric(df_work[c], errors="coerce")
+            if s_num.notna().sum() < 40:
+                continue
+            corr_y = abs(float(s_num.corr(y_ser))) if s_num.nunique(dropna=True) > 1 else 0.0
+            if np.isnan(corr_y):
+                corr_y = 0.0
+            boost = 0.25 if (c in forged_date_diffs or "wait" in str(c).lower() or "lead" in str(c).lower() or "days_between" in str(c).lower()) else 0.0
+            if corr_y + boost >= 0.05:
+                num_cands.append((corr_y + boost, str(c)))
+        num_cands.sort(reverse=True)
+        for _sc, nc in num_cands[:5]:
+            if discretize_lead_time_for_causal is not None:
+                strat_candidates.append((nc, discretize_lead_time_for_causal(df_work[nc])))
+
+        seen_pairs = set()
+        for treat_col in treat_cols:
+            vc = df_work[treat_col].dropna().astype(str).value_counts()
+            if len(vc) < 2 or int(vc.iloc[0]) < 20 or int(vc.iloc[1]) < 20:
+                continue
+            v_a, v_b = str(vc.index[0]), str(vc.index[1])
+            s_treat = df_work[treat_col].astype(str)
+            m_a = (s_treat == v_a).to_numpy()
+            m_b = (s_treat == v_b).to_numpy()
+            raw_a = float(y_arr[m_a].mean())
+            raw_b = float(y_arr[m_b].mean())
+            raw_diff = raw_a - raw_b
+            if abs(raw_diff) < 0.025:
+                continue
+
+            for strat_name, strat_ser in strat_candidates:
+                if strat_name == treat_col or (treat_col, strat_name) in seen_pairs:
+                    continue
+                cmh = self._compute_cmh_stratified_stats(y_arr, m_a, m_b, strat_ser, raw_diff)
+                if cmh is None:
+                    continue
+                seen_pairs.add((treat_col, strat_name))
+                reversals.append({
+                    "treatment_col": str(treat_col),
+                    "confounder_col": str(strat_name),
+                    "group_a": v_a,
+                    "group_b": v_b,
+                    "unadjusted_rate_a_pct": round(raw_a * 100.0, 2),
+                    "unadjusted_rate_b_pct": round(raw_b * 100.0, 2),
+                    "unadjusted_diff_pp": round(raw_diff * 100.0, 2),
+                    "mh_adjusted_diff_pp": cmh["mh_adjusted_diff_pp"],
+                    "cmh_chi2": cmh["cmh_chi2"],
+                    "cmh_p_value": cmh["cmh_p_value"],
+                    "flip_weight_share_pct": cmh["flip_weight_share_pct"],
+                    "strata_reversals": cmh["strata_reversals"],
+                    "reversal_confirmed": True,
+                    "detection_method": "CMH_STRATIFIED_SIMPSON",
+                })
+
+        reversals.sort(
+            key=lambda r: abs(float(r["unadjusted_diff_pp"]) - float(r.get("mh_adjusted_diff_pp", 0.0))),
+            reverse=True,
+        )
+        return reversals
+
     def detect_confounders(self) -> Optional[Dict[str, Any]]:
         max_r = 0.0
         best_pair = None
@@ -656,14 +965,45 @@ class MicroLevelForensicInquiryEngine:
                 if self.df[c1].nunique(dropna=True) < 2 or self.df[c2].nunique(dropna=True) < 2:
                     continue
                 r = float(self.df[c1].corr(self.df[c2]))
-                if not np.isnan(r) and 0.40 <= abs(r) <= 0.92:
+                if not np.isnan(r) and 0.40 <= abs(r) <= 0.985:
                     if abs(r) > abs(max_r):
                         max_r = r
                         best_pair = (c1, c2)
-        
+
+        categorical_reversals = self._detect_categorical_simpson_reversals()
+        cmh_reversals = self._detect_cmh_simpson_reversals()
+        merged_reversals: List[Dict[str, Any]] = []
+        seen_rev = set()
+        for rev in categorical_reversals + cmh_reversals:
+            key = (rev["treatment_col"], rev["confounder_col"])
+            if key not in seen_rev:
+                seen_rev.add(key)
+                merged_reversals.append(rev)
+        merged_reversals.sort(
+            key=lambda r: (
+                0 if not r.get("detection_method") else 1,
+                -abs(float(r["unadjusted_diff_pp"]) - float(r.get("mh_adjusted_diff_pp", -r["unadjusted_diff_pp"]))),
+            )
+        )
+
         if not best_pair:
-            return None
-            
+            if not merged_reversals:
+                return None
+            rev = merged_reversals[0]
+            return {
+                "feature_1": rev["confounder_col"],
+                "feature_2": rev["treatment_col"],
+                "pair_correlation": 0.0,
+                "unadjusted_corr_1": 0.0,
+                "unadjusted_corr_2": 0.0,
+                "strata_correlations": [
+                    (st["stratum"], round(st["diff_pp"] / 100.0, 3))
+                    for st in rev["strata_reversals"]
+                ],
+                "categorical_simpson_reversals": merged_reversals,
+                "confounder_type": rev.get("detection_method") or "CATEGORICAL_SIMPSON_REVERSAL",
+            }
+
         c1, c2 = best_pair
         qbins = pd.qcut(self.df[c1], q=4, duplicates='drop')
         strata_corrs = []
@@ -678,14 +1018,17 @@ class MicroLevelForensicInquiryEngine:
         t_has_var = self.target_series.nunique(dropna=True) > 1
         unadj_1 = float(self.df[c1].corr(self.target_series)) if (t_has_var and self.df[c1].nunique(dropna=True) > 1) else 0.0
         unadj_2 = float(self.df[c2].corr(self.target_series)) if (t_has_var and self.df[c2].nunique(dropna=True) > 1) else 0.0
-        return {
+        res_conf = {
             "feature_1": c1,
             "feature_2": c2,
             "pair_correlation": round(max_r, 3),
             "unadjusted_corr_1": round(unadj_1, 3) if not np.isnan(unadj_1) else 0.0,
             "unadjusted_corr_2": round(unadj_2, 3) if not np.isnan(unadj_2) else 0.0,
-            "strata_correlations": strata_corrs
+            "strata_correlations": strata_corrs,
         }
+        if merged_reversals:
+            res_conf["categorical_simpson_reversals"] = merged_reversals
+        return res_conf
 
     def formulate_micro_questions_and_answers(self) -> List[Dict[str, str]]:
         qas = []
@@ -917,16 +1260,50 @@ class MicroLevelForensicInquiryEngine:
 
         # Q7: Simpson's Paradox & Confounder Isolation
         if confounder:
-            c1 = confounder["feature_1"]
-            c2 = confounder["feature_2"]
-            pair_r = confounder["pair_correlation"]
-            u1 = confounder["unadjusted_corr_1"]
-            u2 = confounder["unadjusted_corr_2"]
-            strata_desc = ", ".join([f"{st}: r={r}" for st, r in confounder["strata_correlations"][:3]])
-            qas.append({
-                "question": f"Does '{c2}' independently drive outcomes, or is its apparent impact an illusion confounded by collinearity with '{c1}' (Simpson's Paradox)?",
-                "data_backed_answer": f"At the unadjusted level, '{c2}' shows correlation r = {u2} with the target. However, '{c2}' is strongly co-linear with '{c1}' (r = {pair_r}). When stratifying across '{c1}' quartiles, the correlation of '{c2}' within strata shifts to ({strata_desc}). This proves that much of '{c2}'s macro effect is mediated through its relationship with '{c1}', warning against isolated policy changes on '{c2}' alone."
-            })
+            cat_revs = confounder.get("categorical_simpson_reversals") or []
+            if confounder.get("confounder_type") in ("CATEGORICAL_SIMPSON_REVERSAL", "CMH_STRATIFIED_SIMPSON") and cat_revs:
+                rev = cat_revs[0]
+                st_str = ", ".join(
+                    f"{st['stratum']} ({rev['group_a']}: {st['rate_a_pct']}% vs {rev['group_b']}: {st['rate_b_pct']}%)"
+                    for st in rev["strata_reversals"][:3]
+                )
+                mh_note = (
+                    f" Mantel-Haenszel pooled controlled gap = {rev['mh_adjusted_diff_pp']:+.2f} pp (CMH p = {rev['cmh_p_value']:.2e})."
+                    if "mh_adjusted_diff_pp" in rev else ""
+                )
+                qas.append({
+                    "question": f"Does '{rev['treatment_col']}' truly have lower/higher risk on its own, or does '{rev['confounder_col']}' reverse the conclusion (Simpson's Paradox)?",
+                    "data_backed_answer": (
+                        f"At the aggregate level, `{rev['group_a']}` shows {rev['unadjusted_rate_a_pct']}% adverse rate vs `{rev['group_b']}` at {rev['unadjusted_rate_b_pct']}% "
+                        f"({rev['unadjusted_diff_pp']:+.2f} pp unadjusted gap). However, once stratified by confounder `{rev['confounder_col']}`, the relationship REVERSES within matched strata ({st_str}), proving aggregate mix distortion rather than direct causality.{mh_note}"
+                    ),
+                })
+            else:
+                c1 = confounder["feature_1"]
+                c2 = confounder["feature_2"]
+                pair_r = confounder["pair_correlation"]
+                u1 = confounder["unadjusted_corr_1"]
+                u2 = confounder["unadjusted_corr_2"]
+                strata_desc = ", ".join([f"{st}: r={r}" for st, r in confounder["strata_correlations"][:3]])
+                cat_note = ""
+                if cat_revs:
+                    rev0 = cat_revs[0]
+                    st_str = ", ".join(
+                        f"{st['stratum']} ({rev0['group_a']} {st['rate_a_pct']}% vs {rev0['group_b']} {st['rate_b_pct']}%)"
+                        for st in rev0["strata_reversals"][:3]
+                    )
+                    mh_note0 = (
+                        f" (CMH adjusted gap: {rev0['mh_adjusted_diff_pp']:+.2f} pp, p={rev0['cmh_p_value']:.2e})"
+                        if "mh_adjusted_diff_pp" in rev0 else ""
+                    )
+                    cat_note = (
+                        f" Additionally, stratified Simpson reversal detected: unadjusted `{rev0['treatment_col']}` shows {rev0['group_a']} {rev0['unadjusted_rate_a_pct']}% vs {rev0['group_b']} {rev0['unadjusted_rate_b_pct']}% "
+                        f"({rev0['unadjusted_diff_pp']:+.2f} pp), which REVERSES within `{rev0['confounder_col']}` strata ({st_str}){mh_note0}."
+                    )
+                qas.append({
+                    "question": f"Does '{c2}' independently drive outcomes, or is its apparent impact an illusion confounded by collinearity with '{c1}' (Simpson's Paradox)?",
+                    "data_backed_answer": f"At the unadjusted level, '{c2}' shows correlation r = {u2} with the target. However, '{c2}' is strongly co-linear with '{c1}' (r = {pair_r}). When stratifying across '{c1}' quartiles, the correlation of '{c2}' within strata shifts to ({strata_desc}). This proves that much of '{c2}'s macro effect is mediated through its relationship with '{c1}', warning against isolated policy changes on '{c2}' alone.{cat_note}"
+                })
 
         # Q8: Multi-Dimensional Premium Envelope
         if any(k in self.target_col.lower() for k in ['quality', 'score', 'rating', 'grade', 'stream', 'streams', 'sales', 'revenue', 'view', 'views', 'profit']):
@@ -1068,7 +1445,27 @@ class MicroLevelForensicInquiryEngine:
                 md += f"| **{t['policy_name']}** | Operational Filter | {t['scrap_count']:,} | {t['scrap_pct']}% | **{t['recall_pct']}%** | **{t['retained_defect_rate']}%** | {t['false_discards']:,} | {t['false_discard_pct']}% |\n"
 
         if confounder:
-            md += f"""
+            cat_revs = confounder.get("categorical_simpson_reversals") or []
+            if confounder.get("confounder_type") in ("CATEGORICAL_SIMPSON_REVERSAL", "CMH_STRATIFIED_SIMPSON") and cat_revs:
+                rev = cat_revs[0]
+                mh_line = (
+                    f"> - **Mantel-Haenszel Pooled Effect**: **{rev['mh_adjusted_diff_pp']:+.2f} pp** (CMH chi2={rev['cmh_chi2']}, p={rev['cmh_p_value']:.2e})\n"
+                    if "mh_adjusted_diff_pp" in rev else ""
+                )
+                md += f"""
+---
+
+### 4. Confounder Isolation & Simpson's Paradox Defense
+> [!NOTE]
+> **Stratified Simpson Reversal Audit (`{rev['treatment_col']}` stratified by `{rev['confounder_col']}`)**:
+> - Unadjusted Marginal Comparison: `{rev['group_a']}` = **{rev['unadjusted_rate_a_pct']}%** vs `{rev['group_b']}` = **{rev['unadjusted_rate_b_pct']}%** ({rev['unadjusted_diff_pp']:+.2f} pp raw difference)
+{mh_line}> - Stratified Direction Within `{rev['confounder_col']}` Subgroups (Simpson Reversal Confirmed):
+"""
+                for st in rev["strata_reversals"]:
+                    md += f">   - Within `{st['stratum']}`: `{rev['group_a']}` = **{st['rate_a_pct']}%** vs `{rev['group_b']}` = **{st['rate_b_pct']}%** ({st['diff_pp']:+.2f} pp)\n"
+                md += f"> - **Scientific Finding**: Aggregate group rates reverse sign once stratified by `{rev['confounder_col']}`. Evaluate policy changes inside homogeneous strata rather than aggregate mix.\n"
+            else:
+                md += f"""
 ---
 
 ### 4. Confounder Isolation & Simpson's Paradox Defense
@@ -1078,9 +1475,12 @@ class MicroLevelForensicInquiryEngine:
 > - Macro Target Correlation: `{confounder['feature_1']}`: {confounder['unadjusted_corr_1']} | `{confounder['feature_2']}`: {confounder['unadjusted_corr_2']}
 > - Stratified Correlation of `{confounder['feature_2']}` across `{confounder['feature_1']}` Quartiles:
 """
-            for st, r in confounder["strata_correlations"]:
-                md += f">   - In `{confounder['feature_1']}` stratum `{st}`: partial r = **{r}**\n"
-            md += f"> - **Scientific Finding**: Macro correlation of `{confounder['feature_2']}` is heavily confounded by `{confounder['feature_1']}`. Operational intervention must address the root driver rather than the proxy symptom.\n"
+                for st, r in confounder["strata_correlations"]:
+                    md += f">   - In `{confounder['feature_1']}` stratum `{st}`: partial r = **{r}**\n"
+                for rev in cat_revs[:2]:
+                    mh_txt = f", CMH adjusted = **{rev['mh_adjusted_diff_pp']:+.2f} pp** (p={rev['cmh_p_value']:.2e})" if "mh_adjusted_diff_pp" in rev else ""
+                    md += f"> - **Simpson Reversal Confirmed (`{rev['treatment_col']}` by `{rev['confounder_col']}`)**: Raw `{rev['group_a']}` ({rev['unadjusted_rate_a_pct']}%) vs `{rev['group_b']}` ({rev['unadjusted_rate_b_pct']}%) = {rev['unadjusted_diff_pp']:+.2f} pp REVERSES within matched strata{mh_txt}.\n"
+                md += f"> - **Scientific Finding**: Macro correlation of `{confounder['feature_2']}` is heavily confounded by `{confounder['feature_1']}`. Operational intervention must address the root driver rather than the proxy symptom.\n"
 
         md += """
 ---
@@ -1162,7 +1562,9 @@ class StrategicDecisionEngine:
             'attrition', 'job role', 'years at company', 'work life balance',
             'employee number', 'employee count', 'job satisfaction',
             'environment satisfaction', 'job involvement', 'percent salary hike',
-            'workforce', 'employee id'
+            'workforce', 'employee id', 'empid', 'emp id', 'dateofhire', 'date of hire',
+            'dateoftermination', 'date of termination', 'termd', 'perfscoreid',
+            'recruitment source', 'engagement survey', 'managername'
         ]
         if _matches_domain(hr_kw):
             return {
@@ -1174,11 +1576,28 @@ class StrategicDecisionEngine:
                 "persona": "Chief Human Resources Officer (CHRO) / VP of People Analytics"
             }
 
-        # 3. Check Food & Beverage / Agricultural / Oenological Quality Assurance
+        # 3. Check Dairy, Cold-Chain & Agri-Supply Quality (before Oenology & generic manufacturing)
+        agri_dairy_kw = [
+            'milk', 'dairy', 'number of cows', 'farm size', 'turbidity', 'paneer',
+            'curd', 'ghee', 'buttermilk', 'lassi', 'sweetness', 'crunchiness',
+            'juiciness', 'ripeness', 'brix', 'apple', 'fruit', 'produce',
+            'harvest', 'crop', 'soil', 'chiller', 'cold chain', 'shelf life',
+            'storage condition'
+        ]
+        if _matches_domain(agri_dairy_kw):
+            return {
+                "domain_key": "agri_dairy_quality",
+                "domain_name": "Dairy, Cold-Chain & Agri-Supply Quality Operations",
+                "unit_name": "Cold-Chain / Quality Risk Batches",
+                "unit_symbol": "Batches",
+                "is_financial": False,
+                "persona": "VP of Dairy & Agri Supply Chain Operations"
+            }
+
+        # 4. Check Food & Beverage / Oenological Quality Assurance (strict oenology terms)
         fnb_kw = [
-            'wine', 'beer', 'beverage', 'alcohol', 'acidity', 'sugar', 'citric',
-            'sulphate', 'sulphates', 'food', 'quality', 'batch', 'batches',
-            'manufacturing', 'defect', 'defects', 'yield', 'harvest', 'crop', 'soil'
+            'wine', 'beer', 'alcohol', 'citric', 'sulphate', 'sulphates',
+            'volatile acidity', 'residual sugar', 'chlorides', 'oenology'
         ]
         if _matches_domain(fnb_kw):
             return {
@@ -1190,14 +1609,21 @@ class StrategicDecisionEngine:
                 "persona": "Master Winemaker / VP of Oenological Operations & Quality Assurance"
             }
 
-        # 4. Check Healthcare / Medical
+        # 5. Check Healthcare / Medical / MedTech Clinical Safety (exclude automotive crash telemetry with VIN/MAKETXT/ODINO)
+        has_auto_crash_schema = _matches_domain([
+            'vin', 'maketxt', 'modeltxt', 'odino', 'cmplid', 'drive train',
+            'tire size', 'vehicles towed', 'mfr name', 'anti brakes'
+        ])
         medical_kw = [
             'death', 'mortality', 'patient', 'patients', 'hospital', 'clinical',
             'ejection', 'creatinine', 'anaemia', 'anemia', 'sodium', 'systolic',
             'diastolic', 'readmit', 'readmitted', 'diagnosis', 'diabetes', 'stroke', 'sepsis',
-            'glucose', 'insulin', 'pregnancies', 'pedigree'
+            'glucose', 'insulin', 'pregnancies', 'pedigree',
+            'physician', 'medical', 'medication', 'doctor', 'admission', 'tumor',
+            'malignant', 'biopsy', 'implant', 'device operator', 'health professional',
+            'patient harm', 'blood type', 'mdr'
         ]
-        if _matches_domain(medical_kw):
+        if _matches_domain(medical_kw) and not has_auto_crash_schema:
             return {
                 "domain_key": "healthcare_clinical",
                 "domain_name": "Healthcare & Clinical Outcomes",
@@ -1207,7 +1633,7 @@ class StrategicDecisionEngine:
                 "persona": "Chief Medical Officer / Clinical Operations Board"
             }
 
-        # 5. Check Insurance Underwriting & Actuarial Risk
+        # 6. Check Insurance Underwriting & Actuarial Risk
         insurance_kw = [
             'insurance', 'smoker', 'bmi', 'premium', 'premiums', 'policy',
             'underwriting', 'actuary', 'actuarial', 'coverage'
@@ -1223,7 +1649,7 @@ class StrategicDecisionEngine:
                 "persona": "Chief Underwriting Officer / Chief Actuary"
             }
 
-        # 6. Check Hospitality & Travel / Lodging Revenue Management
+        # 7. Check Hospitality & Travel / Lodging Revenue Management
         hospitality_kw = [
             'hotel', 'hotels', 'booking', 'bookings', 'reservation', 'reservations',
             'guest', 'guests', 'adr', 'checkin', 'checkout'
@@ -1238,12 +1664,13 @@ class StrategicDecisionEngine:
                 "persona": "VP of Revenue Management & Hotel Operations"
             }
 
-        # 7. Check Maritime Transportation Safety & Evacuation Logistics
+        # 8. Check Maritime Transportation Safety & Evacuation Logistics (never match e-commerce ship mode/shipping)
         maritime_kw = [
             'titanic', 'pclass', 'cabin', 'embarked',
-            'vessel', 'voyage', 'ship', 'maritime'
+            'vessel', 'voyage', 'maritime', 'ship name', 'passenger class'
         ]
-        if _matches_domain(maritime_kw):
+        has_retail_shipping = _matches_domain(['ship mode', 'ship date', 'shipping', 'sub category', 'order id'])
+        if _matches_domain(maritime_kw) and not has_retail_shipping:
             return {
                 "domain_key": "maritime_transportation_safety",
                 "domain_name": "Maritime Transportation & Evacuation Safety Operations",
@@ -1253,7 +1680,7 @@ class StrategicDecisionEngine:
                 "persona": "VP of Maritime Operations & Passenger Safety"
             }
 
-        # 8. Check Luxury Gemology & Jewelry Merchandising Quality
+        # 9. Check Luxury Gemology & Jewelry Merchandising Quality
         gemology_kw = [
             'diamond', 'diamonds', 'carat', 'clarity', 'gem', 'gemstone', 'jewelry', 'merchandising'
         ]
@@ -1267,15 +1694,20 @@ class StrategicDecisionEngine:
                 "persona": "VP of Gemological Operations & Merchandising Quality"
             }
 
-        # 7. Check FinTech / Banking / Fraud / Credit
+        # 10. Check FinTech / Banking / Fraud / Credit
         fintech_kw = [
             'fraud', 'default', 'loan', 'loans', 'credit', 'chargeback',
-            'transaction', 'transactions', 'debt', 'mortgage',
-            'account balance', 'bank balance', 'checking account', 'saving accounts',
-            'euribor', 'deposit', 'subscribed'
+            'debt', 'mortgage', 'account balance', 'bank balance',
+            'checking account', 'saving accounts', 'euribor', 'deposit', 'subscribed',
+            'loan status', 'gross approval', 'sba guaranteed approval',
+            'initial interest rate', 'revolver status', 'chargeoff', 'credit score'
         ]
-        has_financial_balance = ('balance' in all_tokens) and not _matches_domain(['work life balance'])
-        if _matches_domain(fintech_kw) or has_financial_balance:
+        has_tx_finance = _matches_domain(['transaction', 'transactions']) and _matches_domain(['fraud', 'credit', 'loan', 'bank', 'chargeback', 'card', 'account'])
+        has_financial_balance = (
+            any(cn == 'balance' for cn in cols_norm)
+            or (('balance' in all_tokens) and _matches_domain(['credit', 'loan', 'bank', 'salary', 'exited', 'tenure', 'account']))
+        ) and not _matches_domain(['work life balance'])
+        if _matches_domain(fintech_kw) or has_tx_finance or has_financial_balance:
             return {
                 "domain_key": "fintech_banking",
                 "domain_name": "Financial Services & Risk Operations",
@@ -1285,7 +1717,7 @@ class StrategicDecisionEngine:
                 "persona": "Chief Risk Officer / CFO"
             }
 
-        # Aviation & Commercial Flight Operations
+        # 11. Aviation & Commercial Flight Operations
         aviation_kw = [
             'flight', 'flights', 'dep_delay', 'arr_delay', 'sched_dep_time', 'sched_arr_time',
             'carrier', 'tailnum', 'air_time', 'airport', 'airline', 'avgdelay'
@@ -1300,25 +1732,45 @@ class StrategicDecisionEngine:
                 "persona": "Chief Flight Operations Officer / VP of Network Control"
             }
 
-        # Automotive Engineering & Fleet Powertrain
+        # 12. Automotive Engineering, Fleet Powertrain & Safety Telemetry
         powertrain_kw = [
-            'mpg', 'cylinders', 'displacement', 'horsepower', 'acceleration', 'model_year', 'powertrain'
+            'mpg', 'cylinders', 'displacement', 'horsepower', 'acceleration', 'model_year', 'powertrain',
+            'vin', 'drive train', 'fuel type', 'trans type', 'tire size', 'maketxt', 'modeltxt',
+            'veh speed', 'crash', 'odino', 'cmplid'
         ]
         if _matches_domain(powertrain_kw):
             return {
                 "domain_key": "automotive_fleet_powertrain",
-                "domain_name": "Automotive Fleet Powertrain & Emissions Decarbonization",
-                "unit_name": "Low Fuel Efficiency Vehicles (<= 20 mpg) & Fleet Carbon Footprint",
+                "domain_name": "Automotive Fleet Powertrain, Safety & Decarbonization",
+                "unit_name": "Safety / Efficiency Risk Vehicles",
                 "unit_symbol": "Vehicles",
                 "is_financial": False,
-                "persona": "VP of Powertrain Engineering / Head of Fleet Decarbonization"
+                "persona": "VP of Automotive Engineering & Fleet Operations"
+            }
+
+        # 13. Retail POS / Store Merchandising (before Logistics so Superstore 'Ship Mode' stays Retail)
+        retail_pos_kw = [
+            'upc', 'tpr only', 'base price', 'sales area size', 'store num',
+            'sub category', 'ship mode'
+        ]
+        if _matches_domain(retail_pos_kw) or {'store', 'item', 'sales'} <= all_tokens:
+            return {
+                "domain_key": "retail_pos",
+                "domain_name": "Retail Merchandising & Store Inventory Operations",
+                "unit_name": "Margin Leak & Slow-Moving Stock Friction",
+                "unit_symbol": "$",
+                "is_financial": True,
+                "persona": "VP of Retail Merchandising & Store Operations"
             }
 
         # Restaurant & Dining Food & Beverage
-        dining_kw = [
-            'total_bill', 'tip', 'smoker', 'dining', 'table'
-        ]
-        if _matches_domain(dining_kw) and any(k in all_tokens for k in ['total_bill', 'tip']):
+        has_exact_dining = (
+            'total_bill' in all_tokens
+            or 'total bill' in cols_norm
+            or any(cn == 'tip' for cn in cols_norm)
+            or _matches_domain(['dining', 'restaurant'])
+        )
+        if has_exact_dining and _matches_domain(['total_bill', 'tip', 'smoker', 'dining', 'table']):
             return {
                 "domain_key": "restaurant_dining_hospitality",
                 "domain_name": "Hospitality Restaurant Operations & Dining Guest Experience",
@@ -1417,6 +1869,18 @@ class StrategicDecisionEngine:
                 "unit_symbol": "$",
                 "is_financial": True,
                 "persona": "VP of Retail Operations & Commercial Merchandising"
+            }
+
+        # Check Generic Manufacturing / Factory Batches (only when dairy/wine/retail absent)
+        generic_mfg_kw = ['manufacturing', 'batch', 'batches', 'yield']
+        if _matches_domain(generic_mfg_kw):
+            return {
+                "domain_key": "industrial_predictive_maintenance",
+                "domain_name": "Industrial Production & Batch Quality Engineering",
+                "unit_name": "Sub-Standard / Defective Production Batches",
+                "unit_symbol": "Batches",
+                "is_financial": False,
+                "persona": "VP of Plant Operations & Quality Engineering"
             }
 
         # Default Enterprise Operations
@@ -1566,6 +2030,12 @@ class StrategicDecisionEngine:
 
         # Also evaluate top quantile cliff bins so continuous bottlenecks are captured if discrete segments are weak/absent
         cliffs = self.micro_engine.analyze_quantile_cliffs()
+        tested_dim_omnibus: Dict[str, float] = {}
+        for c in candidates:
+            cn = str(c["col"])
+            op = float(c.get("omnibus_p", 1.0))
+            if cn not in tested_dim_omnibus or op < tested_dim_omnibus[cn]:
+                tested_dim_omnibus[cn] = op
         for top_c in cliffs[:2]:
             if is_invalid_feature(top_c['column']) or not top_c.get("is_significant", False):
                 continue
@@ -1578,7 +2048,8 @@ class StrategicDecisionEngine:
                 k0_cand = max(0, self.target_events - sum_v)
                 z_cand, p_cand = calculate_two_proportion_z_test(sum_v, cnt_v, k0_cand, n0_cand)
                 r0_pct = (k0_cand / n0_cand) * 100.0
-                c_chi2_p = float(top_c.get("chi2_p_value", p_cand))
+                c_chi2_p = float(top_c.get("chi2_p_value", top_c.get("p_value", p_cand)))
+                tested_dim_omnibus[str(top_c['column'])] = min(tested_dim_omnibus.get(str(top_c['column']), 1.0), c_chi2_p)
                 is_sig_cand = (p_cand < 0.05) and (c_chi2_p < 0.05) and (r_pct > r0_pct * 1.10)
                 candidates.append({
                     "segment": f"{top_c['column']} in {worst_bin['range']}",
@@ -1595,6 +2066,18 @@ class StrategicDecisionEngine:
                     "z_stat": z_cand,
                     "p_val": p_cand
                 })
+
+        # Benjamini-Hochberg FDR Multi-Testing Guard across tested dimensions AND subgroups
+        if candidates:
+            dim_names = list(tested_dim_omnibus.keys())
+            dim_q_vals = _bh_fdr_adjust([tested_dim_omnibus[dn] for dn in dim_names])
+            dim_fdr_map = {dn: qv for dn, qv in zip(dim_names, dim_q_vals)}
+            cand_q_vals = _bh_fdr_adjust([float(c.get("p_val", 1.0)) for c in candidates])
+            for c_item, q_cand in zip(candidates, cand_q_vals):
+                q_dim = float(dim_fdr_map.get(str(c_item["col"]), float(c_item.get("omnibus_p", 1.0))))
+                c_item["fdr_q_val"] = round(float(q_cand), 5)
+                c_item["omnibus_fdr_q"] = round(q_dim, 5)
+                c_item["is_sig"] = bool(c_item["is_sig"] and q_cand < 0.05 and q_dim < 0.05)
 
         high_risk_mask = pd.Series(False, index=self.df.index)
         if candidates:
@@ -1665,10 +2148,15 @@ class StrategicDecisionEngine:
             excess_ci_high = excess_metrics["excess_events_ci_high"]
             excess_rate_pct = round(excess_metrics["excess_rate"] * 100.0, 2)
 
-            # Statistical Circuit-Breaker Gate: Requires p < 0.05 AND >= 1.10x lift AND >= 3 excess events AND candidate significance
+            # Statistical Circuit-Breaker Gate: Requires p < 0.05, BH FDR q < 0.05, >= 1.10x lift, and >= 3 excess events
             cand_is_sig = best_c.get("is_sig", True) if candidates else False
             if not cand_is_sig:
-                p_val = max(p_val, best_c.get("omnibus_p", 0.06))
+                p_val = max(
+                    p_val,
+                    float(best_c.get("fdr_q_val", 0.06)),
+                    float(best_c.get("omnibus_fdr_q", 0.06)),
+                    float(best_c.get("omnibus_p", 0.06)),
+                )
             is_statistically_significant = bool(
                 cand_is_sig and p_val < 0.05 and relative_risk_multiplier >= 1.10 and excess_events >= 3.0
             )

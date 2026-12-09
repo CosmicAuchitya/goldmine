@@ -1,0 +1,297 @@
+{
+  "experiment": "Project 3 US Airlines 4-Way Comparison (Human Capstone vs DataX-Ray V1 vs V9 vs V16+)",
+  "elapsed_sec": 61.88,
+  "dataset_integrity": {
+    "total_rows": 518556,
+    "columns_count": 26,
+    "sample_columns": [
+      "id",
+      "Airline",
+      "Flight",
+      "AirportFrom",
+      "AirportTo",
+      "DayOfWeek",
+      "Time",
+      "Length",
+      "Delay",
+      "origin_airport_type",
+      "origin_airport_name",
+      "origin_airport_latitude_deg",
+      "origin_airport_longitude_deg",
+      "origin_airport_elevation_ft",
+      "origin_airport_iso_country",
+      "origin_airport_municipality",
+      "dest_airport_type",
+      "dest_airport_name",
+      "dest_airport_latitude_deg",
+      "dest_airport_longitude_deg",
+      "dest_airport_elevation_ft",
+      "dest_airport_iso_country",
+      "dest_airport_municipality",
+      "origin_runway_count",
+      "origin_max_runway_length_ft",
+      "origin_pct_lighted_runways"
+    ],
+    "v9_joins": [
+      {
+        "table": "airports",
+        "join_type": "ROLE_PLAYING_STAR_JOIN",
+        "join_key": "AirportFrom/AirportTo -> iata_code",
+        "match_rate_pct": 99.99,
+        "status": "VERIFIED",
+        "columns_added": [
+          "origin_airport_type",
+          "origin_airport_name",
+          "origin_airport_elevation_ft",
+          "origin_airport_iso_country",
+          "origin_airport_municipality",
+          "dest_airport_type",
+          "dest_airport_name",
+          "dest_airport_elevation_ft",
+          "dest_airport_iso_country",
+          "dest_airport_municipality"
+        ]
+      },
+      {
+        "table": "runways",
+        "join_type": "TWO_HOP_SNOWFLAKE_AGGREGATED",
+        "join_key": "origin_airport_ident -> airport_ident (1:N pre-aggregated)",
+        "match_rate_pct": 99.99,
+        "status": "VERIFIED",
+        "columns_added": [
+          "origin_runway_count",
+          "origin_max_runway_length_ft",
+          "origin_pct_lighted_runways"
+        ]
+      }
+    ],
+    "v16_joins": [
+      {
+        "table": "airports",
+        "join_type": "ROLE_PLAYING_STAR_JOIN",
+        "join_key": "AirportFrom/AirportTo -> iata_code",
+        "match_rate_pct": 99.99,
+        "status": "VERIFIED",
+        "columns_added": [
+          "origin_airport_type",
+          "origin_airport_name",
+          "origin_airport_latitude_deg",
+          "origin_airport_longitude_deg",
+          "origin_airport_elevation_ft",
+          "origin_airport_iso_country",
+          "origin_airport_municipality",
+          "dest_airport_type",
+          "dest_airport_name",
+          "dest_airport_latitude_deg",
+          "dest_airport_longitude_deg",
+          "dest_airport_elevation_ft",
+          "dest_airport_iso_country",
+          "dest_airport_municipality"
+        ]
+      },
+      {
+        "table": "runways",
+        "join_type": "TWO_HOP_SNOWFLAKE_AGGREGATED",
+        "join_key": "origin_airport_ident -> airport_ident (1:N pre-aggregated)",
+        "match_rate_pct": 99.99,
+        "status": "VERIFIED",
+        "columns_added": [
+          "origin_runway_count",
+          "origin_max_runway_length_ft",
+          "origin_pct_lighted_runways"
+        ]
+      }
+    ],
+    "sql_wn": {
+      "Airline": "WN",
+      "total_flights": 94097,
+      "delayed_flights": 65657.0,
+      "delay_pct": 69.78
+    },
+    "sql_yv": {
+      "Airline": "YV",
+      "total_flights": 13725,
+      "delayed_flights": 3334.0,
+      "delay_pct": 24.29
+    },
+    "sql_origin_runways_10plus": {
+      "flights": 24822.0,
+      "delayed": 11906.0,
+      "delay_pct": 47.97
+    },
+    "human_sql_wn": {
+      "Airline": "WN",
+      "total_flights": 94097,
+      "delayed_flights": 65657.0,
+      "delay_pct": 69.78,
+      "avg_distance_miles": 655.8,
+      "avg_speed_mph": 311.2
+    }
+  },
+  "non_monetary_honesty_audit": {
+    "old_v1_fake_dollars": [
+      "$39,179,115.47",
+      "$9,681,346.01",
+      "$5,467,325.86",
+      "$3,913,527.04",
+      "$3,006,632.74",
+      "$2,680,935.78"
+    ],
+    "v9_fake_dollars": [],
+    "new_v16_dossier_fake_dollars": [],
+    "new_v16_plain_summary_fake_dollars": []
+  },
+  "domain_verification_v16": {
+    "target_col": "Delay",
+    "cost_col": null,
+    "unit_symbol": "events",
+    "entity_grain": "GENERAL_BUSINESS_RECORD",
+    "playbook_id": "logistics_3pl_fleet",
+    "operating_model_id": "logistics_3pl_fleet",
+    "sdm_domain_key": "aviation_flight_operations",
+    "vocab_domain": "aviation",
+    "unified_domain_key": "aviation",
+    "value_chain_coverage_pct": 40.0
+  },
+  "human_ml_benchmarks": [
+    {
+      "Model": "SGD Logistic Regression",
+      "Train Acc": 0.6324,
+      "Test Acc": 0.6295,
+      "Precision": 0.6126,
+      "Recall": 0.4868,
+      "F1-Score": 0.5425,
+      "ROC-AUC": 0.6748
+    },
+    {
+      "Model": "Pruned Decision Tree",
+      "Train Acc": 0.6528,
+      "Test Acc": 0.6481,
+      "Precision": 0.6644,
+      "Recall": 0.4449,
+      "F1-Score": 0.5329,
+      "ROC-AUC": 0.6874
+    },
+    {
+      "Model": "5-Fold Ensemble DT (Voting)",
+      "Train Acc": NaN,
+      "Test Acc": 0.6508,
+      "Precision": 0.6849,
+      "Recall": 0.4189,
+      "F1-Score": 0.5198,
+      "ROC-AUC": 0.6938
+    },
+    {
+      "Model": "HistGradientBoosting",
+      "Train Acc": 0.6619,
+      "Test Acc": 0.6576,
+      "Precision": 0.6686,
+      "Recall": 0.4781,
+      "F1-Score": 0.5575,
+      "ROC-AUC": 0.7081
+    }
+  ],
+  "v16_stage8_80_20_sealed": {
+    "train_total_rows": 414844,
+    "sealed_test_rows": 103712,
+    "algorithm": "3-Fold Multi-Model Ensemble [HGB(20%) + LightGBM(80%)]",
+    "train_oof_auc": 0.7139,
+    "blocked_leakage_columns": [],
+    "sealed_roc_auc": 0.7136,
+    "sealed_accuracy_pct": 66.15,
+    "sealed_precision_at_05_pct": 66.56,
+    "sealed_recall_at_05_pct": 50.22,
+    "sealed_f1_at_05": 0.5725,
+    "sealed_ece_pct": 0.55,
+    "calibration_bias_pp": 0.03,
+    "top20_n": 20744,
+    "top20_actual_delays": 15520,
+    "top20_precision_pct": 74.82,
+    "top20_capture_pct": 33.16,
+    "bottom20_delay_pct": 21.66,
+    "top20_vs_bot20_lift_x": 3.45,
+    "top5_drivers": [
+      {
+        "feature": "Airline",
+        "type": "categorical",
+        "auc_drop": 0.1088,
+        "fold_win_count": 3,
+        "fold_total": 3,
+        "is_fold_stable": true,
+        "importance_pct": 56.3
+      },
+      {
+        "feature": "Time",
+        "type": "numeric",
+        "auc_drop": 0.0507,
+        "fold_win_count": 3,
+        "fold_total": 3,
+        "is_fold_stable": true,
+        "importance_pct": 26.3
+      },
+      {
+        "feature": "DayOfWeek",
+        "type": "numeric",
+        "auc_drop": 0.0078,
+        "fold_win_count": 3,
+        "fold_total": 3,
+        "is_fold_stable": true,
+        "importance_pct": 4.0
+      },
+      {
+        "feature": "origin_runway_count",
+        "type": "numeric",
+        "auc_drop": 0.0037,
+        "fold_win_count": 2,
+        "fold_total": 3,
+        "is_fold_stable": true,
+        "importance_pct": 1.9
+      },
+      {
+        "feature": "dest_airport_longitude_deg",
+        "type": "numeric",
+        "auc_drop": 0.0035,
+        "fold_win_count": 1,
+        "fold_total": 3,
+        "is_fold_stable": false,
+        "importance_pct": 1.8
+      }
+    ],
+    "presets_verified_on_sealed_20pct": [
+      {
+        "title_en": "Replace 'WN' with 'YV' (Airline)",
+        "column": "Airline",
+        "from_pct": 69.5,
+        "to_pct": 25.64,
+        "gap_pp": 43.86,
+        "direction_accurate": true
+      },
+      {
+        "title_en": "Cap 'Time' at \u2264 735",
+        "column": "Time",
+        "affected_pct": 51.29,
+        "safe_pct": 37.26,
+        "gap_pp": 14.03,
+        "direction_accurate": true
+      },
+      {
+        "title_en": "Cap 'Length' at \u2264 113",
+        "column": "Length",
+        "affected_pct": 46.65,
+        "safe_pct": 43.54,
+        "gap_pp": 3.11,
+        "direction_accurate": true
+      }
+    ]
+  },
+  "v16_stage9_boardroom": {
+    "q1_shutdown_wn": {
+      "verdict_code": "SUPPORTED_BY_DATA",
+      "headline_en": "Your data backs focusing on Airline (56% AI driver share). Start with a controlled 14-day pilot on the highest-risk flights and track real results."
+    },
+    "q2_network_fixes": {
+      "verdict_code": "REFUTED_BY_DATA",
+      "headline_en": "Your data shows Flight is statistically flat (random noise, not a true root cause). Save your money \u2014 focus instead on your real #1 driver (Airline)."
+    }
+  }
+}

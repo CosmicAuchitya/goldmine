@@ -40,7 +40,9 @@
       boardroomStartersRunId: null,
       boardroomStarters: [],
       businessCategories: [],
-      detectedCategoryMeta: null
+      detectedCategoryMeta: null,
+      brainTrace: [],
+      brainReplayTimer: null
     };
 
     const i18nDict = {
@@ -74,6 +76,9 @@
         btnWhatsAppBrief: 'Brief',
         btnPrintPdf: 'PDF',
         btnFullVisual: 'Charts',
+        btnMindXray: 'Mind X-Ray',
+        lblMindXrayTitle: 'Transparent Neural Engine — Live Data & Signal Flow',
+        btnReplayFlow: 'Replay Signal Flow',
         btnProof: 'Proof',
         tabOverview: 'Business Health',
         tabActions: 'Call List',
@@ -279,6 +284,9 @@
         btnWhatsAppBrief: 'संक्षेप',
         btnPrintPdf: 'PDF',
         btnFullVisual: 'चार्ट',
+        btnMindXray: 'माइंड एक्स-रे',
+        lblMindXrayTitle: 'पारदर्शी न्यूरल इंजन — लाइव डेटा और सिग्नल फ्लो',
+        btnReplayFlow: 'सिग्नल फ्लो फिर से देखें',
         btnProof: 'सबूत',
         tabOverview: 'बिज़नेस हेल्थ',
         tabActions: 'कॉल लिस्ट',

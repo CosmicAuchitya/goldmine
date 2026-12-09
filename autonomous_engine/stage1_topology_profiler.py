@@ -18,7 +18,7 @@ import sys
 import re
 import json
 from pathlib import Path
-from typing import Dict, Any, Tuple
+from typing import Dict, Any, Optional, Tuple
 import pandas as pd
 import numpy as np
 
@@ -34,6 +34,9 @@ try:
     from .composite_key_detector import detect_composite_join_mapping
     from .safe_math_and_json_guard import safe_dump_json
     from .target_resolver import is_index_artifact
+    from .key_sanitizer import clean_key_series
+    from .sentinel_and_outlier_guard import audit_sentinel_values
+    from .excel_multisheet_cleaner import clean_and_merge_excel_workbook, standardize_column_name
 except ImportError:
     from robust_excel_scanner import detect_optimal_header_row, strip_accounting_summary_rows
     from pii_scrubber import scrub_schema_payload
@@ -42,6 +45,24 @@ except ImportError:
     from composite_key_detector import detect_composite_join_mapping
     from safe_math_and_json_guard import safe_dump_json
     try:
+        from excel_multisheet_cleaner import clean_and_merge_excel_workbook, standardize_column_name
+    except ImportError:
+        clean_and_merge_excel_workbook = None
+        standardize_column_name = None
+    try:
+        from key_sanitizer import clean_key_series
+    except ImportError:
+        def clean_key_series(series: pd.Series, strip_leading_zeros: bool = False) -> pd.Series:
+            s = series.astype(str).str.strip()
+            s = s.mask(s.str.lower().isin({'', 'nan', 'none', 'null', 'na', 'n/a', '<na>', 'undefined', 'nil', 'missing'}), np.nan)
+            s = s.str.replace(r'\.0$', '', regex=True)
+            return s.apply(lambda v: v if pd.isna(v) or not isinstance(v, str) else ((v.lstrip('0') or '0') if (strip_leading_zeros and v.isdigit()) else v.upper()))
+    try:
+        from sentinel_and_outlier_guard import audit_sentinel_values
+    except ImportError:
+        def audit_sentinel_values(df: pd.DataFrame, excluded_cols=None):
+            return []
+    try:
         from target_resolver import is_index_artifact
     except ImportError:
         def is_index_artifact(col_name: str, series=None) -> bool:
@@ -49,6 +70,31 @@ except ImportError:
             return bool(re.match(r'^(?:unnamed\s*:?\s*\d*|index|level_\d+|row_?(?:id|num|number)|_surrogate_id_key)$', c))
 
 SAMPLE_ROWS = 2000
+
+_NON_PK_METRIC_TOKENS = {
+    'spend', 'amount', 'amt', 'price', 'cost', 'revenue', 'sales', 'profit',
+    'margin', 'loss', 'salary', 'income', 'balance', 'tax', 'fee', 'discount',
+    'fare', 'adr', 'rate', 'ratio', 'pct', 'percent', 'score', 'weight',
+    'height', 'width', 'depth', 'length', 'distance', 'duration', 'latency',
+    'temp', 'temperature', 'pressure', 'sensor', 'metric', 'value', 'val',
+    'qty', 'quantity', 'total', 'bill', 'budget', 'emi', 'mrp', 'mpg',
+    'carat', 'volume', 'premium', 'claim', 'charge', 'charges', 'mrr', 'arr',
+    'ltv', 'cac', 'cogs', 'dti', 'bmi', 'glucose', 'insulin', 'torque', 'rpm',
+}
+
+
+def _is_non_pk_measure_column(col_name: str, series: Optional[pd.Series] = None) -> bool:
+    """Blocks continuous floats and financial/sensor measurements from masquerading as primary keys."""
+    c_low = str(col_name or "").strip().lower()
+    if c_low.endswith(('_id', '_key', '_uuid', '_code', '_no', '_num', ' id', ' key')) or c_low in {
+        'id', 'ident', 'uuid', 'key', 'udi', 'sku', 'upc', 'ean', 'asin', 'awb'
+    }:
+        return False
+    if series is not None and pd.api.types.is_float_dtype(series):
+        return True
+    s_norm = re.sub(r'([a-z0-9])([A-Z])', r'\1_\2', str(col_name or "")).lower()
+    tokens = {t for t in re.split(r'[^a-z0-9]+', s_norm) if t}
+    return bool(tokens & _NON_PK_METRIC_TOKENS)
 
 KEY_SEMANTIC_KEYWORDS = [
     'id', 'code', 'ident', 'ref', 'key', 'from', 'to', 'num', 'no',
@@ -84,28 +130,66 @@ def unpack_multisheet_excel_workbooks(folder: Path) -> set:
             unpacked_containers.add(f.resolve())
             continue
         try:
-            xl = pd.ExcelFile(f)
-            if len(xl.sheet_names) < 2:
-                continue
             valid_sheets = []
-            for sname in xl.sheet_names:
-                if any(w in sname.lower() for w in skip_sheet_words):
+            with pd.ExcelFile(f) as xl:
+                if len(xl.sheet_names) < 2:
                     continue
-                h_idx = detect_optimal_header_row(f, sheet_name=sname)
-                df_tab = xl.parse(sname, header=h_idx)
-                df_tab.columns = [str(c).strip() for c in df_tab.columns]
-                df_tab = strip_accounting_summary_rows(df_tab)
-                # Drop completely empty rows/columns
-                df_tab = df_tab.dropna(how='all').dropna(axis=1, how='all')
-                if len(df_tab) >= 2 and len(df_tab.columns) >= 2:
-                    valid_sheets.append((sname, df_tab))
+                for sname in xl.sheet_names:
+                    if any(w in sname.lower() for w in skip_sheet_words):
+                        continue
+                    h_idx = detect_optimal_header_row(f, sheet_name=sname)
+                    df_tab = xl.parse(sname, header=h_idx)
+                    df_tab.columns = [str(c).strip() for c in df_tab.columns]
+                    df_tab = strip_accounting_summary_rows(df_tab)
+                    # Drop completely empty rows/columns
+                    df_tab = df_tab.dropna(how='all').dropna(axis=1, how='all')
+                    if len(df_tab) >= 2 and len(df_tab.columns) >= 2:
+                        valid_sheets.append((sname, df_tab))
+
             if len(valid_sheets) >= 2:
-                for sname, df_tab in valid_sheets:
-                    clean_s = re.sub(r'[^A-Za-z0-9_]+', '_', sname.strip()).strip('_')
-                    out_csv = folder / f"{f.stem}__{clean_s}.csv"
-                    df_tab.to_csv(out_csv, index=False, encoding='utf-8')
-                unpacked_containers.add(f.resolve())
-                print(f"    [+] Auto-unpacked multi-tab Excel workbook '{f.name}' into {len(valid_sheets)} relational sheets.")
+                all_homogeneous = False
+                if clean_and_merge_excel_workbook is not None and standardize_column_name is not None:
+                    std_sets = []
+                    for _sname, df_tab in valid_sheets:
+                        std_cols = {standardize_column_name(c, idx)[0] for idx, c in enumerate(df_tab.columns)}
+                        std_sets.append(std_cols)
+                    summary_prefix_tokens = ("summary", "overview", "cover", "pivot", "chart", "index")
+                    data_tab_indices = [
+                        idx for idx, (sname, _df) in enumerate(valid_sheets)
+                        if not any(
+                            sname.strip().lower() == tok or sname.strip().lower().startswith((f"{tok}_", f"{tok} ", f"_{tok}"))
+                            for tok in summary_prefix_tokens
+                        )
+                    ]
+                    if len(data_tab_indices) >= 2:
+                        anchor_idx = max(
+                            data_tab_indices,
+                            key=lambda idx: (len(valid_sheets[idx][1]), len(std_sets[idx])),
+                        )
+                        anchor_cols = std_sets[anchor_idx]
+                        all_homogeneous = all(
+                            len(std_sets[idx] & anchor_cols) / float(max(len(std_sets[idx] | anchor_cols), 1)) >= 0.70
+                            for idx in data_tab_indices
+                        )
+
+                if all_homogeneous:
+                    merged_res = clean_and_merge_excel_workbook(f, deduplicate_rows=False)
+                    out_csv = folder / f"{f.stem}__merged_sheets.csv"
+                    merged_res["dataframe"].to_csv(out_csv, index=False, encoding='utf-8')
+                    unpacked_containers.add(f.resolve())
+                    rcpt = merged_res.get("receipt", {})
+                    print(
+                        f"    [+] Auto-merged {rcpt.get('sheets_merged', len(valid_sheets))} homogeneous Excel sheets from "
+                        f"'{f.name}' into '{out_csv.name}' ({rcpt.get('rows_final', len(merged_res['dataframe'])):,} rows, "
+                        f"{rcpt.get('subtotal_rows_removed', 0)} subtotals removed)."
+                    )
+                else:
+                    for sname, df_tab in valid_sheets:
+                        clean_s = re.sub(r'[^A-Za-z0-9_]+', '_', sname.strip()).strip('_')
+                        out_csv = folder / f"{f.stem}__{clean_s}.csv"
+                        df_tab.to_csv(out_csv, index=False, encoding='utf-8')
+                    unpacked_containers.add(f.resolve())
+                    print(f"    [+] Auto-unpacked multi-tab Excel workbook '{f.name}' into {len(valid_sheets)} relational sheets.")
         except Exception as e:
             print(f"    [!] Warning inspecting multi-tab Excel '{f.name}': {e}")
     return unpacked_containers
@@ -188,8 +272,24 @@ def _has_strong_value_overlap(s1: pd.Series, s2: pd.Series, min_overlap: float =
     if s1 is None or s2 is None:
         return False
     bool_tokens = {'0', '1', '0.0', '1.0', 'TRUE', 'FALSE', 'YES', 'NO', 'Y', 'N', 'NAN', 'NONE', 'NULL', ''}
-    vals1 = {str(x).strip().upper() for x in s1.dropna().unique()[:500] if str(x).strip()} - bool_tokens
-    vals2 = {str(x).strip().upper() for x in s2.dropna().unique()[:500] if str(x).strip()} - bool_tokens
+    s1_sample = pd.Series(s1.dropna().unique()[:500])
+    s2_sample = pd.Series(s2.dropna().unique()[:500])
+    if len(s1_sample) < 2 or len(s2_sample) < 2:
+        return False
+
+    strip_lz = pd.api.types.is_numeric_dtype(s1) != pd.api.types.is_numeric_dtype(s2)
+    if not strip_lz and not pd.api.types.is_numeric_dtype(s1):
+        v1_raw = {str(x).strip() for x in clean_key_series(s1_sample, strip_leading_zeros=False).dropna().unique()} - bool_tokens
+        v2_raw = {str(x).strip() for x in clean_key_series(s2_sample, strip_leading_zeros=False).dropna().unique()} - bool_tokens
+        has_lz_1 = any(bool(re.match(r'^0\d+$', v)) for v in v1_raw)
+        has_lz_2 = any(bool(re.match(r'^0\d+$', v)) for v in v2_raw)
+        has_pl_1 = any(bool(re.match(r'^[1-9]\d*$', v)) for v in v1_raw)
+        has_pl_2 = any(bool(re.match(r'^[1-9]\d*$', v)) for v in v2_raw)
+        if (has_lz_1 and has_pl_2) or (has_lz_2 and has_pl_1):
+            strip_lz = True
+
+    vals1 = {str(x).strip() for x in clean_key_series(s1_sample, strip_leading_zeros=strip_lz).dropna().unique() if str(x).strip()} - bool_tokens
+    vals2 = {str(x).strip() for x in clean_key_series(s2_sample, strip_leading_zeros=strip_lz).dropna().unique() if str(x).strip()} - bool_tokens
     if len(vals1) < 2 or len(vals2) < 2:
         return False
     shared = vals1 & vals2
@@ -317,9 +417,11 @@ def inspect_file(filepath: Path) -> Tuple[Dict[str, Any], pd.DataFrame]:
         has_bad_keyword = any(b in col_lower for b in BAD_KEY_KEYWORDS)
         is_url_or_long_text = any(str(x).startswith(('http://', 'https://', '//', 'www.')) or len(str(x)) > 60 for x in samples)
         is_idx = is_index_artifact(col)
-        
-        has_key_keyword = any(k in col_lower for k in KEY_SEMANTIC_KEYWORDS) and not has_bad_keyword and not is_idx
-        high_uniqueness = (n_sample > 10 and (nunique / float(n_sample)) >= 0.70) and not has_bad_keyword and not is_url_or_long_text and not is_idx
+        is_measure_col = _is_non_pk_measure_column(col, df_sample[col])
+        has_explicit_id_suffix = col_lower.endswith(('_id', '_key', '_uuid', '_code', '_no', '_num', ' id', ' key')) or col_lower in ('id', 'ident', 'uuid', 'key', 'udi')
+
+        has_key_keyword = any(k in col_lower for k in KEY_SEMANTIC_KEYWORDS) and not has_bad_keyword and not is_idx and (has_explicit_id_suffix or not is_measure_col)
+        high_uniqueness = (n_sample > 10 and (nunique / float(n_sample)) >= 0.70) and not has_bad_keyword and not is_url_or_long_text and not is_idx and not is_measure_col
         
         if has_key_keyword or high_uniqueness:
             potential_keys.append(col)
@@ -366,13 +468,22 @@ def inspect_file(filepath: Path) -> Tuple[Dict[str, Any], pd.DataFrame]:
         non_idx_keys = [c for c in strictly_unique_primary_keys if not is_index_artifact(c)]
         true_ids = [c for c in non_idx_keys if c.lower() in ['id', 'ident', 'uuid', 'key'] or c.lower().endswith(('_id', '_key', '_uuid'))]
         code_ids = [c for c in non_idx_keys if c.lower().endswith(('_code', '_num', '_no'))]
-        clean_keys = [c for c in non_idx_keys if not any(b in c.lower() for b in BAD_KEY_KEYWORDS)]
+        clean_keys = [
+            c for c in non_idx_keys
+            if not any(b in c.lower() for b in BAD_KEY_KEYWORDS)
+            and not _is_non_pk_measure_column(c, df_sample[c] if c in df_sample.columns else None)
+        ]
         if true_ids:
             recommended_pk = true_ids[0]
         elif code_ids:
             recommended_pk = code_ids[0]
         elif clean_keys:
             recommended_pk = clean_keys[0]
+
+    try:
+        sentinel_warnings = audit_sentinel_values(df_sample)
+    except Exception:
+        sentinel_warnings = []
 
     meta = {
         "table_name": t_name,
@@ -386,7 +497,8 @@ def inspect_file(filepath: Path) -> Tuple[Dict[str, Any], pd.DataFrame]:
         "recommended_primary_key": recommended_pk,
         "delimiter": detected_delim,
         "encoding": detected_enc,
-        "columns": columns_meta
+        "columns": columns_meta,
+        "sentinel_warnings": sentinel_warnings,
     }
     return meta, df_sample
 
@@ -516,6 +628,13 @@ def profile_raw_directory(dir_path: str, output_json: str = None) -> dict:
                 "defense_action": f"Requires dual joins with role prefixes (e.g. 'from_' and 'to_')."
             })
 
+    top_sentinel_warnings = []
+    for t_key, t_meta in tables.items():
+        for sw in t_meta.get("sentinel_warnings", []):
+            item = dict(sw)
+            item["table"] = t_key
+            top_sentinel_warnings.append(item)
+
     raw_profile = {
         "dataset_name": folder.name,
         "tables": {k: {
@@ -526,14 +645,25 @@ def profile_raw_directory(dir_path: str, output_json: str = None) -> dict:
             "delimiter": v.get("delimiter"),
             "encoding": v.get("encoding"),
             "columns": [c["name"] for c in v["columns"]],
+            "binary_candidate_columns": [
+                c["name"] for c in v["columns"]
+                if c.get("nunique_in_sample") == 2 and not c.get("is_index_artifact")
+            ],
+            "numeric_columns": [
+                c["name"] for c in v["columns"]
+                if any(dt in str(c.get("dtype", "")).lower() for dt in ("int", "float", "double", "decimal"))
+                and not c.get("is_index_artifact")
+            ],
             "potential_keys": v["potential_keys"],
             "strictly_unique_primary_keys": v.get("strictly_unique_primary_keys", []),
             "recommended_primary_key": v.get("recommended_primary_key", "fact_surrogate_id"),
+            "sentinel_warnings": v.get("sentinel_warnings", []),
             "sample_columns": v["columns"][:12]
         } for k, v in tables.items()},
         "relational_hints": relational_hints,
         "cardinality_hazards": cardinality_hazards,
-        "composite_key_relations": composite_key_relations
+        "composite_key_relations": composite_key_relations,
+        "sentinel_warnings": top_sentinel_warnings,
     }
     
     # 100% Local PII Scrubbing before export/transmission

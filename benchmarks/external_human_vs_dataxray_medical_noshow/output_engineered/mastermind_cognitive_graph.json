@@ -1,0 +1,142 @@
+{
+  "schema_version": "11.0",
+  "cognitive_architecture": "4_MIND_PRINCIPAL_MASTERMIND",
+  "audited_fact_records": 110521,
+  "is_financial": false,
+  "causal_confidence_index": 62,
+  "mind_1_business_analyst": {
+    "unit_of_observation": "1 row = 1 patient (110,521 audited patients)",
+    "domain_key": "healthcare",
+    "domain_name": "Clinical Operations & Patient Safety",
+    "executive_persona": "Chief Medical Officer / Clinical Operations Board",
+    "target_column": "No-show",
+    "target_intent": "OPERATIONAL_OPTIMIZATION (healthcare)",
+    "baseline_adverse_rate_pct": 20.19,
+    "total_adverse_events": 22314,
+    "financial_scope": "Non-monetary physical volume (`patients` — zero fabricated currency)",
+    "operational_physics": "PROCESS_AND_QUALITY_TOLERANCE_CLIFF",
+    "existing_columns_count": 17,
+    "existing_columns": [
+      "PatientId",
+      "AppointmentID",
+      "Gender",
+      "Age",
+      "Neighbourhood",
+      "Scholarship",
+      "Hipertension",
+      "Diabetes",
+      "Alcoholism",
+      "Handcap",
+      "SMS_received",
+      "No-show",
+      "WaitingDays",
+      "ScheduledHour",
+      "ScheduledDayOfWeek",
+      "AppointmentDayOfWeek",
+      "WaitBand"
+    ]
+  },
+  "mind_2_data_analyst": {
+    "controlled_categorical_dimensions": [
+      "WaitBand",
+      "SMS_received",
+      "Neighbourhood",
+      "Hipertension",
+      "Scholarship",
+      "AppointmentDayOfWeek",
+      "Diabetes",
+      "ScheduledDayOfWeek"
+    ],
+    "promoted_discrete_factors": [
+      "Alcoholism",
+      "Handcap"
+    ],
+    "controlled_numeric_drivers": [
+      "WaitingDays",
+      "ScheduledHour",
+      "Age"
+    ],
+    "top_numeric_cliffs": [
+      {
+        "feature": "Age",
+        "cliff_rule": "Age <= 37",
+        "risk_rate_pct": 22.74,
+        "safe_rate_pct": 17.56,
+        "lift": 1.29,
+        "adjusted_or_per_sd": 0.81,
+        "excess_events": 2902.5
+      }
+    ],
+    "nonlinear_paradoxes": []
+  },
+  "mind_3_data_scientist_hypotheses": [
+    {
+      "id": "H1",
+      "mind": "Data Scientist",
+      "question": "Is `WaitBand = Medium (6-22d)` a true independent root cause after controlling for all other features?",
+      "verdict": "PROVEN_INDEPENDENT",
+      "evidence": "30.1% vs 16.4% rest (Adjusted OR 1.37×; ~4,244 excess patients).",
+      "metric_value": 1.37
+    },
+    {
+      "id": "H2",
+      "mind": "Data Scientist + Data Analyst",
+      "question": "Does a continuous numeric threshold cliff in `Age` trigger non-linear failure?",
+      "verdict": "PROVEN_NUMERIC_CLIFF",
+      "evidence": "`Age <= 37` jumps to 22.7% vs 17.6% below cliff (1.29× lift; Adjusted OR 1.23× per SD; ~2,902 excess patients).",
+      "metric_value": 1.23
+    },
+    {
+      "id": "H3",
+      "mind": "Mastermind Linker",
+      "question": "When `WaitBand = Medium (6-22d)` and `Scholarship = 1` combine, does risk compound beyond baseline?",
+      "verdict": "PROVEN_COMPOUND_HOTSPOT",
+      "evidence": "Joint slice (3,338 patients) spikes to 36.3% (1.80× vs 20.2% baseline).",
+      "metric_value": 36.31
+    },
+    {
+      "id": "H4",
+      "mind": "Data Scientist (Confounder Shield)",
+      "question": "Is `SMS_received = 1` (27.7% raw) a real cause or a confounded proxy?",
+      "verdict": "DEBUNKED_CONFOUNDER",
+      "evidence": "Apparent 1.65× lift collapses to Adjusted OR 0.79× (100.0% attenuation) once controlled — DO NOT waste CapEx blocking it in isolation.",
+      "metric_value": 0.79
+    },
+    {
+      "id": "H5",
+      "mind": "Problem Solver (Positive Deviance)",
+      "question": "Which cohort already proves high performance inside this business?",
+      "verdict": "PROVEN_PROTECTIVE_BLUEPRINT",
+      "evidence": "`WaitBand = Same-Day (0d)` holds adverse rate down to 4.7% (vs 28.6% rest; protective Adjusted OR 0.14×) — clone its operating model.",
+      "metric_value": 0.14
+    }
+  ],
+  "mind_4_problem_solver_trace": [
+    {
+      "step": "1. OBSERVE (Business Analyst)",
+      "link": "Baseline pain is 20.19% (22,314 adverse patients out of 110,521); intent = OPERATIONAL_OPTIMIZATION (healthcare)."
+    },
+    {
+      "step": "2. ISOLATE ROOT CAUSE (Data Scientist)",
+      "link": "Primary independent driver is `WaitBand = Medium (6-22d)` (Adjusted OR 1.37×, 30.1% vs 16.4% rest)."
+    },
+    {
+      "step": "3. LINK AMPLIFIER / CLIFF / PARADOX (Data Analyst)",
+      "link": "Compounds with `Scholarship = 1` -> joint hotspot reaches 36.3% across 3,338 patients."
+    },
+    {
+      "step": "4. SHIELD FALSE ALARMS (Confounder Defense)",
+      "link": "Ignore `SMS_received = 1` in isolation (raw 27.7% collapses to Adjusted OR 0.79×)."
+    },
+    {
+      "step": "5. CLONE WHAT WORKS (Positive Deviance)",
+      "link": "Replicate `WaitBand = Same-Day (0d)` (4.7% adverse rate; Adjusted OR 0.14×)."
+    },
+    {
+      "step": "6. DEPLOY CAPACITY-CONSTRAINED LEVER (Problem Solver)",
+      "link": "Deploy surgical intervention strictly on the Top-10% priority queue (~11,052 patients) for 39.8% precision (1.97× lift, 19.7% total recall)."
+    }
+  ],
+  "mastermind_markdown_en": "\n### 7B. Principal Mastermind Cognitive Reasoning Graph (V11.0 — 4-Mind Linked Investigation)\n- **Mastermind Causal Confidence Index**: **62/100** | *Target Intent*: `OPERATIONAL_OPTIMIZATION (healthcare)` | *Model ROC-AUC*: `0.7221`\n- **1. OBSERVE (Business Analyst)**: Baseline pain is 20.19% (22,314 adverse patients out of 110,521); intent = OPERATIONAL_OPTIMIZATION (healthcare).\n- **2. ISOLATE ROOT CAUSE (Data Scientist)**: Primary independent driver is `WaitBand = Medium (6-22d)` (Adjusted OR 1.37×, 30.1% vs 16.4% rest).\n- **3. LINK AMPLIFIER / CLIFF / PARADOX (Data Analyst)**: Compounds with `Scholarship = 1` -> joint hotspot reaches 36.3% across 3,338 patients.\n- **4. SHIELD FALSE ALARMS (Confounder Defense)**: Ignore `SMS_received = 1` in isolation (raw 27.7% collapses to Adjusted OR 0.79×).\n- **5. CLONE WHAT WORKS (Positive Deviance)**: Replicate `WaitBand = Same-Day (0d)` (4.7% adverse rate; Adjusted OR 0.14×).\n- **6. DEPLOY CAPACITY-CONSTRAINED LEVER (Problem Solver)**: Deploy surgical intervention strictly on the Top-10% priority queue (~11,052 patients) for 39.8% precision (1.97× lift, 19.7% total recall).\n- **Empirical Hypothesis Tests (H1–H5)**:\n  - **H1 [PROVEN_INDEPENDENT]** *(Data Scientist)*: Is `WaitBand = Medium (6-22d)` a true independent root cause after controlling for all other features? -> 30.1% vs 16.4% rest (Adjusted OR 1.37×; ~4,244 excess patients).\n  - **H2 [PROVEN_NUMERIC_CLIFF]** *(Data Scientist + Data Analyst)*: Does a continuous numeric threshold cliff in `Age` trigger non-linear failure? -> `Age <= 37` jumps to 22.7% vs 17.6% below cliff (1.29× lift; Adjusted OR 1.23× per SD; ~2,902 excess patients).\n  - **H3 [PROVEN_COMPOUND_HOTSPOT]** *(Mastermind Linker)*: When `WaitBand = Medium (6-22d)` and `Scholarship = 1` combine, does risk compound beyond baseline? -> Joint slice (3,338 patients) spikes to 36.3% (1.80× vs 20.2% baseline).\n  - **H4 [DEBUNKED_CONFOUNDER]** *(Data Scientist (Confounder Shield))*: Is `SMS_received = 1` (27.7% raw) a real cause or a confounded proxy? -> Apparent 1.65× lift collapses to Adjusted OR 0.79× (100.0% attenuation) once controlled — DO NOT waste CapEx blocking it in isolation.\n  - **H5 [PROVEN_PROTECTIVE_BLUEPRINT]** *(Problem Solver (Positive Deviance))*: Which cohort already proves high performance inside this business? -> `WaitBand = Same-Day (0d)` holds adverse rate down to 4.7% (vs 28.6% rest; protective Adjusted OR 0.14×) — clone its operating model.",
+  "mastermind_markdown_hi": "\n### 7B. मास्टरमाइंड कॉग्निटिव ब्रेन — 4-माइंड जांच चेन (V11.0)\n- **मास्टरमाइंड कॉज़ल कॉन्फ़िडेंस स्कोर**: **62/100** | *लक्ष्य*: `OPERATIONAL_OPTIMIZATION (healthcare)` | *ROC-AUC*: `0.7221`\n- **H1 [PROVEN_INDEPENDENT]**: 30.1% vs 16.4% rest (Adjusted OR 1.37×; ~4,244 excess patients).\n- **H2 [PROVEN_NUMERIC_CLIFF]**: `Age <= 37` jumps to 22.7% vs 17.6% below cliff (1.29× lift; Adjusted OR 1.23× per SD; ~2,902 excess patients).\n- **H3 [PROVEN_COMPOUND_HOTSPOT]**: Joint slice (3,338 patients) spikes to 36.3% (1.80× vs 20.2% baseline).\n- **H4 [DEBUNKED_CONFOUNDER]**: Apparent 1.65× lift collapses to Adjusted OR 0.79× (100.0% attenuation) once controlled — DO NOT waste CapEx blocking it in isolation.\n- **H5 [PROVEN_PROTECTIVE_BLUEPRINT]**: `WaitBand = Same-Day (0d)` holds adverse rate down to 4.7% (vs 28.6% rest; protective Adjusted OR 0.14×) — clone its operating model."
+}

@@ -18,4 +18,4 @@ kaggle_benchmarks/*/output/historical_drift_summary.json
 human_vs_dataxray_benchmarks/dunnhumby_grocery_1v1_match/*.csv
 human_vs_dataxray_benchmarks/dunnhumby_grocery_1v1_match/*.xlsx
 error/
-
+NVIDIA_API_KEY.txt

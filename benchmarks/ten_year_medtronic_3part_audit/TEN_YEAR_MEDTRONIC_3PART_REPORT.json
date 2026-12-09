@@ -1,0 +1,336 @@
+{
+  "experiment": "10-Year Real Medtronic FDA Safety 3-Part & Backward-Learning Audit (2015-2024)",
+  "elapsed_sec": 17.6,
+  "dataset_source": "C:\\Users\\91945\\OneDrive\\Desktop\\XXX\\Ai aotumation learning\\user_test_datasets\\real_10yr_medtronic_audit\\medtronic_fda_events_2015_2024.csv",
+  "periods": {
+    "part1_2015_2017": {
+      "rows": 6000,
+      "harm_events": 2131,
+      "harm_rate_pct": 35.52
+    },
+    "part2_2018_2020": {
+      "rows": 6000,
+      "harm_events": 1669,
+      "harm_rate_pct": 27.82
+    },
+    "part3_2021_2024": {
+      "rows": 8000,
+      "harm_events": 1292,
+      "harm_rate_pct": 16.15
+    }
+  },
+  "part1_brain": {
+    "label": "p1_2015_2017",
+    "train_rows": 6000,
+    "target_col": "severe_patient_harm",
+    "cost_col": null,
+    "unit_symbol": "events",
+    "playbook_id": "healthcare_clinical",
+    "operating_model_id": "healthcare_clinical",
+    "algorithm": "3-Fold Multi-Model Ensemble [HGB(90%) + ExtraTrees(10%)]",
+    "train_oof_auc": 0.8673,
+    "train_ece_pct": 1.38,
+    "top_drivers": [
+      {
+        "feature": "device_availability",
+        "type": "categorical",
+        "auc_drop": 0.1612,
+        "fold_win_count": 3,
+        "fold_total": 3,
+        "is_fold_stable": true,
+        "importance_pct": 42.6
+      },
+      {
+        "feature": "brand_name",
+        "type": "categorical",
+        "auc_drop": 0.0884,
+        "fold_win_count": 3,
+        "fold_total": 3,
+        "is_fold_stable": true,
+        "importance_pct": 23.4
+      },
+      {
+        "feature": "generic_name",
+        "type": "categorical",
+        "auc_drop": 0.0632,
+        "fold_win_count": 3,
+        "fold_total": 3,
+        "is_fold_stable": true,
+        "importance_pct": 16.7
+      },
+      {
+        "feature": "source_type",
+        "type": "categorical",
+        "auc_drop": 0.0309,
+        "fold_win_count": 3,
+        "fold_total": 3,
+        "is_fold_stable": true,
+        "importance_pct": 8.2
+      },
+      {
+        "feature": "event_location",
+        "type": "categorical",
+        "auc_drop": 0.0157,
+        "fold_win_count": 3,
+        "fold_total": 3,
+        "is_fold_stable": true,
+        "importance_pct": 4.2
+      }
+    ],
+    "strategic_bottleneck": {
+      "segment": "device_operator = HEALTH PROFESSIONAL",
+      "rate_pct": 54.89,
+      "rest_rate_pct": 29.09,
+      "risk_multiplier": 1.89,
+      "is_significant": true
+    },
+    "presets": [
+      {
+        "preset_id": "replace_device_availability",
+        "icon": "\ud83d\udd04",
+        "title_en": "Replace 'No' with 'Device was returned to manufacturer' (Device Availability)",
+        "title_hi": "'No' \u0915\u094b \u0939\u091f\u093e\u0915\u0930 'Device was returned to manufacturer' \u0938\u0947 \u092c\u0926\u0932 \u0926\u0947\u0902 (device availability)",
+        "subtitle_en": "Shifts 3,258 records from 53.1% risk cohort to 14.1% best performer.",
+        "subtitle_hi": "3,258 \u0930\u093f\u0915\u0949\u0930\u094d\u0921\u094d\u0938 \u0915\u094b 53.1% \u0930\u093f\u0938\u094d\u0915 \u0938\u0947 14.1% \u0938\u0941\u0930\u0915\u094d\u0937\u093f\u0924 \u0938\u094d\u0924\u0930 \u092a\u0930 \u0936\u093f\u092b\u094d\u091f \u0915\u0930\u0947\u0902\u0964",
+        "decision": {
+          "action_type": "replace_category",
+          "column": "device_availability",
+          "from_value": "No",
+          "to_value": "Device was returned to manufacturer",
+          "description": "Switch device_availability from No to Device was returned to manufacturer"
+        }
+      },
+      {
+        "preset_id": "replace_source_type",
+        "icon": "\ud83d\udd04",
+        "title_en": "Replace 'OTHER' with 'Foreign' (Source Type)",
+        "title_hi": "'OTHER' \u0915\u094b \u0939\u091f\u093e\u0915\u0930 'Foreign' \u0938\u0947 \u092c\u0926\u0932 \u0926\u0947\u0902 (source type)",
+        "subtitle_en": "Shifts 261 records from 52.5% risk cohort to 13.2% best performer.",
+        "subtitle_hi": "261 \u0930\u093f\u0915\u0949\u0930\u094d\u0921\u094d\u0938 \u0915\u094b 52.5% \u0930\u093f\u0938\u094d\u0915 \u0938\u0947 13.2% \u0938\u0941\u0930\u0915\u094d\u0937\u093f\u0924 \u0938\u094d\u0924\u0930 \u092a\u0930 \u0936\u093f\u092b\u094d\u091f \u0915\u0930\u0947\u0902\u0964",
+        "decision": {
+          "action_type": "replace_category",
+          "column": "source_type",
+          "from_value": "OTHER",
+          "to_value": "Foreign",
+          "description": "Switch source_type from OTHER to Foreign"
+        }
+      },
+      {
+        "preset_id": "pause_device_availability",
+        "icon": "\u23f8\ufe0f",
+        "title_en": "Pause / Stop 'No' Completely (Trade-Off Test)",
+        "title_hi": "'No' \u0915\u094b \u092a\u0942\u0930\u0940 \u0924\u0930\u0939 \u092c\u0902\u0926 \u0915\u0930\u0947\u0902 (\u0928\u092b\u093c\u093e \u092c\u0928\u093e\u092e \u0928\u0941\u0915\u0938\u093e\u0928 \u091f\u0947\u0938\u094d\u091f)",
+        "subtitle_en": "Honest CFO test: does shutting it down save more than the healthy profit you give up?",
+        "subtitle_hi": "\u0908\u092e\u093e\u0928\u0926\u093e\u0930 \u091c\u093e\u0901\u091a: \u0915\u094d\u092f\u093e \u0907\u0938\u0947 \u092c\u0902\u0926 \u0915\u0930\u0928\u0947 \u0938\u0947 \u0928\u0941\u0915\u0938\u093e\u0928 \u092c\u091a\u0947\u0917\u093e \u092f\u093e \u0905\u091a\u094d\u091b\u0947 \u0911\u0930\u094d\u0921\u0930 \u091b\u0942\u091f\u0928\u0947 \u0915\u093e \u0918\u093e\u091f\u093e \u091c\u093c\u094d\u092f\u093e\u0926\u093e \u0939\u094b\u0917\u093e?",
+        "decision": {
+          "action_type": "pause_segment",
+          "column": "device_availability",
+          "from_value": "No",
+          "description": "Pause/exclude device_availability = No"
+        }
+      }
+    ]
+  },
+  "part12_backward_brain": {
+    "label": "p12_2015_2020",
+    "train_rows": 12000,
+    "target_col": "severe_patient_harm",
+    "cost_col": null,
+    "unit_symbol": "events",
+    "playbook_id": "healthcare_clinical",
+    "operating_model_id": "healthcare_clinical",
+    "algorithm": "3-Fold Multi-Model Ensemble [HGB(95%) + ExtraTrees(5%)]",
+    "train_oof_auc": 0.883,
+    "train_ece_pct": 1.17,
+    "top_drivers": [
+      {
+        "feature": "device_availability",
+        "type": "categorical",
+        "auc_drop": 0.1447,
+        "fold_win_count": 3,
+        "fold_total": 3,
+        "is_fold_stable": true,
+        "importance_pct": 39.9
+      },
+      {
+        "feature": "brand_name",
+        "type": "categorical",
+        "auc_drop": 0.0871,
+        "fold_win_count": 3,
+        "fold_total": 3,
+        "is_fold_stable": true,
+        "importance_pct": 24.0
+      },
+      {
+        "feature": "generic_name",
+        "type": "categorical",
+        "auc_drop": 0.0796,
+        "fold_win_count": 3,
+        "fold_total": 3,
+        "is_fold_stable": true,
+        "importance_pct": 21.9
+      },
+      {
+        "feature": "source_type",
+        "type": "categorical",
+        "auc_drop": 0.0188,
+        "fold_win_count": 3,
+        "fold_total": 3,
+        "is_fold_stable": true,
+        "importance_pct": 5.2
+      },
+      {
+        "feature": "health_professional",
+        "type": "categorical",
+        "auc_drop": 0.0186,
+        "fold_win_count": 3,
+        "fold_total": 3,
+        "is_fold_stable": true,
+        "importance_pct": 5.1
+      }
+    ],
+    "strategic_bottleneck": {
+      "segment": "source_type = Health Professional",
+      "rate_pct": 72.84,
+      "rest_rate_pct": 31.39,
+      "risk_multiplier": 2.32,
+      "is_significant": true
+    },
+    "presets": [
+      {
+        "preset_id": "replace_device_availability",
+        "icon": "\ud83d\udd04",
+        "title_en": "Replace 'No' with 'Device was returned to manufacturer' (Device Availability)",
+        "title_hi": "'No' \u0915\u094b \u0939\u091f\u093e\u0915\u0930 'Device was returned to manufacturer' \u0938\u0947 \u092c\u0926\u0932 \u0926\u0947\u0902 (device availability)",
+        "subtitle_en": "Shifts 5,931 records from 51.4% risk cohort to 11.7% best performer.",
+        "subtitle_hi": "5,931 \u0930\u093f\u0915\u0949\u0930\u094d\u0921\u094d\u0938 \u0915\u094b 51.4% \u0930\u093f\u0938\u094d\u0915 \u0938\u0947 11.7% \u0938\u0941\u0930\u0915\u094d\u0937\u093f\u0924 \u0938\u094d\u0924\u0930 \u092a\u0930 \u0936\u093f\u092b\u094d\u091f \u0915\u0930\u0947\u0902\u0964",
+        "decision": {
+          "action_type": "replace_category",
+          "column": "device_availability",
+          "from_value": "No",
+          "to_value": "Device was returned to manufacturer",
+          "description": "Switch device_availability from No to Device was returned to manufacturer"
+        }
+      },
+      {
+        "preset_id": "replace_source_type",
+        "icon": "\ud83d\udd04",
+        "title_en": "Replace 'OTHER' with 'Foreign' (Source Type)",
+        "title_hi": "'OTHER' \u0915\u094b \u0939\u091f\u093e\u0915\u0930 'Foreign' \u0938\u0947 \u092c\u0926\u0932 \u0926\u0947\u0902 (source type)",
+        "subtitle_en": "Shifts 456 records from 55.0% risk cohort to 5.7% best performer.",
+        "subtitle_hi": "456 \u0930\u093f\u0915\u0949\u0930\u094d\u0921\u094d\u0938 \u0915\u094b 55.0% \u0930\u093f\u0938\u094d\u0915 \u0938\u0947 5.7% \u0938\u0941\u0930\u0915\u094d\u0937\u093f\u0924 \u0938\u094d\u0924\u0930 \u092a\u0930 \u0936\u093f\u092b\u094d\u091f \u0915\u0930\u0947\u0902\u0964",
+        "decision": {
+          "action_type": "replace_category",
+          "column": "source_type",
+          "from_value": "OTHER",
+          "to_value": "Foreign",
+          "description": "Switch source_type from OTHER to Foreign"
+        }
+      },
+      {
+        "preset_id": "pause_device_availability",
+        "icon": "\u23f8\ufe0f",
+        "title_en": "Pause / Stop 'No' Completely (Trade-Off Test)",
+        "title_hi": "'No' \u0915\u094b \u092a\u0942\u0930\u0940 \u0924\u0930\u0939 \u092c\u0902\u0926 \u0915\u0930\u0947\u0902 (\u0928\u092b\u093c\u093e \u092c\u0928\u093e\u092e \u0928\u0941\u0915\u0938\u093e\u0928 \u091f\u0947\u0938\u094d\u091f)",
+        "subtitle_en": "Honest CFO test: does shutting it down save more than the healthy profit you give up?",
+        "subtitle_hi": "\u0908\u092e\u093e\u0928\u0926\u093e\u0930 \u091c\u093e\u0901\u091a: \u0915\u094d\u092f\u093e \u0907\u0938\u0947 \u092c\u0902\u0926 \u0915\u0930\u0928\u0947 \u0938\u0947 \u0928\u0941\u0915\u0938\u093e\u0928 \u092c\u091a\u0947\u0917\u093e \u092f\u093e \u0905\u091a\u094d\u091b\u0947 \u0911\u0930\u094d\u0921\u0930 \u091b\u0942\u091f\u0928\u0947 \u0915\u093e \u0918\u093e\u091f\u093e \u091c\u093c\u094d\u092f\u093e\u0926\u093e \u0939\u094b\u0917\u093e?",
+        "decision": {
+          "action_type": "pause_segment",
+          "column": "device_availability",
+          "from_value": "No",
+          "description": "Pause/exclude device_availability = No"
+        }
+      }
+    ]
+  },
+  "eval_p1_on_p2": {
+    "rows": 6000,
+    "actual_harm_events": 1669,
+    "actual_harm_rate_pct": 27.82,
+    "predicted_mean_rate_pct": 37.21,
+    "calibration_bias_pp": 9.39,
+    "ece_pct": 9.53,
+    "sealed_auc": 0.8388,
+    "top20_n": 1416,
+    "top20_actual_harm_captured": 910,
+    "top20_precision_pct": 64.27,
+    "top20_capture_pct": 54.52,
+    "bottom20_harm_pct": 1.41,
+    "top20_vs_bot20_lift_x": 45.44
+  },
+  "eval_p1_on_p3": {
+    "rows": 8000,
+    "actual_harm_events": 1292,
+    "actual_harm_rate_pct": 16.15,
+    "predicted_mean_rate_pct": 37.23,
+    "calibration_bias_pp": 21.08,
+    "ece_pct": 21.08,
+    "sealed_auc": 0.7369,
+    "top20_n": 1624,
+    "top20_actual_harm_captured": 614,
+    "top20_precision_pct": 37.81,
+    "top20_capture_pct": 47.52,
+    "bottom20_harm_pct": 3.06,
+    "top20_vs_bot20_lift_x": 12.35
+  },
+  "eval_p12_on_p3": {
+    "rows": 8000,
+    "actual_harm_events": 1292,
+    "actual_harm_rate_pct": 16.15,
+    "predicted_mean_rate_pct": 29.78,
+    "calibration_bias_pp": 13.63,
+    "ece_pct": 13.67,
+    "sealed_auc": 0.7389,
+    "top20_n": 1838,
+    "top20_actual_harm_captured": 578,
+    "top20_precision_pct": 31.45,
+    "top20_capture_pct": 44.74,
+    "bottom20_harm_pct": 2.69,
+    "top20_vs_bot20_lift_x": 11.71
+  },
+  "backward_learning_auc_gain": 0.002,
+  "p1_presets_verified_on_p2": [
+    {
+      "title": "Replace 'No' with 'Device was returned to manufacturer' (Device Availability)",
+      "column": "device_availability",
+      "from_count": 2673,
+      "to_count": 3220,
+      "future_from_harm_pct": 49.27,
+      "future_to_harm_pct": 9.69,
+      "gap_pp": 39.58,
+      "direction_accurate": true
+    },
+    {
+      "title": "Replace 'OTHER' with 'Foreign' (Source Type)",
+      "column": "source_type",
+      "from_count": 195,
+      "to_count": 755,
+      "future_from_harm_pct": 58.46,
+      "future_to_harm_pct": 0.66,
+      "gap_pp": 57.8,
+      "direction_accurate": true
+    }
+  ],
+  "p12_presets_verified_on_p3": [
+    {
+      "title": "Replace 'No' with 'Device was returned to manufacturer' (Device Availability)",
+      "column": "device_availability",
+      "from_count": 4683,
+      "to_count": 3255,
+      "future_from_harm_pct": 23.02,
+      "future_to_harm_pct": 6.3,
+      "gap_pp": 16.72,
+      "direction_accurate": true
+    },
+    {
+      "title": "Replace 'OTHER' with 'Foreign' (Source Type)",
+      "column": "source_type",
+      "from_count": 45,
+      "to_count": 3267,
+      "future_from_harm_pct": 53.33,
+      "future_to_harm_pct": 5.3,
+      "gap_pp": 48.04,
+      "direction_accurate": true
+    }
+  ]
+}

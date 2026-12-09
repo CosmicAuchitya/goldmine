@@ -1,0 +1,145 @@
+{
+  "project_title": "Enterprise Analytics & Dimensional Architecture for raw_input",
+  "fact_table": "Airlines",
+  "target_metric": "Delay",
+  "primary_id_column": "fact_surrogate_id",
+  "cardinality_defense_plan": {
+    "dimension_aggregation_strategies": "Table 'Airlines' MUST be pre-aggregated 1:1 on 'AirportFrom' before join.; Table 'Airlines' MUST be pre-aggregated 1:1 on 'AirportTo' before join.; Requires a dedicated bridge table or pre-aggregation to prevent exponential row explosion.; Table 'runways' MUST be pre-aggregated 1:1 on 'airport_ref' before join.; Table 'runways' MUST be pre-aggregated 1:1 on 'airport_ident' before join.; Table 'runways' MUST be pre-aggregated 1:1 on 'le_ident' before join.",
+    "entity_resolution_and_key_cleaning": "Sanitize join keys on primary fact 'Airlines' (PK='fact_surrogate_id') with whitespace stripping and case harmonization",
+    "relational_join_sequence": "Primary fact 'Airlines' left joins via verified topology edges: Airlines.id -> airports.id (1:1 (ONE-TO-ONE)); Airlines.AirportFrom -> airports.ident (N:1 (MANY-TO-ONE)); Airlines.AirportFrom -> airports.iata_code (N:1 (MANY-TO-ONE)); Airlines.AirportTo -> airports.ident (N:1 (MANY-TO-ONE)); Airlines.AirportTo -> airports.iata_code (N:1 (MANY-TO-ONE)); Airlines.id -> runways.id (1:1 (ONE-TO-ONE)); Airlines.AirportFrom -> runways.airport_ref (N:M (MANY-TO-MANY)); Airlines.AirportFrom -> runways.airport_ident (N:M (MANY-TO-MANY))",
+    "join_edges": [
+      "Airlines.id -> airports.id (1:1 (ONE-TO-ONE))",
+      "Airlines.AirportFrom -> airports.ident (N:1 (MANY-TO-ONE))",
+      "Airlines.AirportFrom -> airports.iata_code (N:1 (MANY-TO-ONE))",
+      "Airlines.AirportTo -> airports.ident (N:1 (MANY-TO-ONE))",
+      "Airlines.AirportTo -> airports.iata_code (N:1 (MANY-TO-ONE))",
+      "Airlines.id -> runways.id (1:1 (ONE-TO-ONE))",
+      "Airlines.AirportFrom -> runways.airport_ref (N:M (MANY-TO-MANY))",
+      "Airlines.AirportFrom -> runways.airport_ident (N:M (MANY-TO-MANY))",
+      "Airlines.AirportFrom -> runways.le_ident (N:M (MANY-TO-MANY))",
+      "Airlines.AirportFrom -> runways.he_ident (N:M (MANY-TO-MANY))",
+      "Airlines.AirportTo -> runways.airport_ref (N:M (MANY-TO-MANY))",
+      "Airlines.AirportTo -> runways.airport_ident (N:M (MANY-TO-MANY))",
+      "Airlines.AirportTo -> runways.le_ident (N:M (MANY-TO-MANY))",
+      "Airlines.AirportTo -> runways.he_ident (N:M (MANY-TO-MANY))",
+      "airports.id -> runways.id (1:1 (ONE-TO-ONE))"
+    ],
+    "detected_hazards": [
+      {
+        "table_pair": [
+          "airports",
+          "Airlines"
+        ],
+        "hazard": "1-TO-MANY MULTIPLICITY HAZARD (airports.ident -> Airlines.AirportFrom)",
+        "rule": "Table 'Airlines' has duplicate keys for 'AirportFrom'. Merging into 'airports' will duplicate fact rows.",
+        "defense_action": "Table 'Airlines' MUST be pre-aggregated 1:1 on 'AirportFrom' before join."
+      },
+      {
+        "table_pair": [
+          "airports",
+          "Airlines"
+        ],
+        "hazard": "1-TO-MANY MULTIPLICITY HAZARD (airports.iata_code -> Airlines.AirportFrom)",
+        "rule": "Table 'Airlines' has duplicate keys for 'AirportFrom'. Merging into 'airports' will duplicate fact rows.",
+        "defense_action": "Table 'Airlines' MUST be pre-aggregated 1:1 on 'AirportFrom' before join."
+      },
+      {
+        "table_pair": [
+          "airports",
+          "Airlines"
+        ],
+        "hazard": "1-TO-MANY MULTIPLICITY HAZARD (airports.ident -> Airlines.AirportTo)",
+        "rule": "Table 'Airlines' has duplicate keys for 'AirportTo'. Merging into 'airports' will duplicate fact rows.",
+        "defense_action": "Table 'Airlines' MUST be pre-aggregated 1:1 on 'AirportTo' before join."
+      },
+      {
+        "table_pair": [
+          "airports",
+          "Airlines"
+        ],
+        "hazard": "1-TO-MANY MULTIPLICITY HAZARD (airports.iata_code -> Airlines.AirportTo)",
+        "rule": "Table 'Airlines' has duplicate keys for 'AirportTo'. Merging into 'airports' will duplicate fact rows.",
+        "defense_action": "Table 'Airlines' MUST be pre-aggregated 1:1 on 'AirportTo' before join."
+      },
+      {
+        "table_pair": [
+          "Airlines",
+          "runways"
+        ],
+        "hazard": "CRITICAL MANY-TO-MANY HAZARD (Airlines.AirportFrom <-> runways.airport_ref)",
+        "rule": "Both 'Airlines' and 'runways' contain duplicate keys.",
+        "defense_action": "Requires a dedicated bridge table or pre-aggregation to prevent exponential row explosion."
+      },
+      {
+        "table_pair": [
+          "Airlines",
+          "runways"
+        ],
+        "hazard": "CRITICAL MANY-TO-MANY HAZARD (Airlines.AirportFrom <-> runways.airport_ident)",
+        "rule": "Both 'Airlines' and 'runways' contain duplicate keys.",
+        "defense_action": "Requires a dedicated bridge table or pre-aggregation to prevent exponential row explosion."
+      },
+      {
+        "table_pair": [
+          "Airlines",
+          "runways"
+        ],
+        "hazard": "CRITICAL MANY-TO-MANY HAZARD (Airlines.AirportFrom <-> runways.le_ident)",
+        "rule": "Both 'Airlines' and 'runways' contain duplicate keys.",
+        "defense_action": "Requires a dedicated bridge table or pre-aggregation to prevent exponential row explosion."
+      },
+      {
+        "table_pair": [
+          "Airlines",
+          "runways"
+        ],
+        "hazard": "CRITICAL MANY-TO-MANY HAZARD (Airlines.AirportFrom <-> runways.he_ident)",
+        "rule": "Both 'Airlines' and 'runways' contain duplicate keys.",
+        "defense_action": "Requires a dedicated bridge table or pre-aggregation to prevent exponential row explosion."
+      },
+      {
+        "table_pair": [
+          "Airlines",
+          "runways"
+        ],
+        "hazard": "CRITICAL MANY-TO-MANY HAZARD (Airlines.AirportTo <-> runways.airport_ref)",
+        "rule": "Both 'Airlines' and 'runways' contain duplicate keys.",
+        "defense_action": "Requires a dedicated bridge table or pre-aggregation to prevent exponential row explosion."
+      },
+      {
+        "table_pair": [
+          "Airlines",
+          "runways"
+        ],
+        "hazard": "CRITICAL MANY-TO-MANY HAZARD (Airlines.AirportTo <-> runways.airport_ident)",
+        "rule": "Both 'Airlines' and 'runways' contain duplicate keys.",
+        "defense_action": "Requires a dedicated bridge table or pre-aggregation to prevent exponential row explosion."
+      }
+    ]
+  },
+  "forensic_enrichment_columns": [
+    "Cohort severity rate index",
+    "Operator and segment risk concentration ratio"
+  ],
+  "assertion_gates": [
+    "assert len(final_fact) == len(initial_fact), 'Zero drift violation: Cartesian explosion detected!'",
+    "assert final_fact.duplicated(subset=['fact_surrogate_id']).sum() == 0, 'Duplicate primary keys detected in fact_surrogate_id!'"
+  ],
+  "bi_deliverables": {
+    "fact_table": "bi_ready_fact.parquet",
+    "dimension_tables": [
+      "bi_dim_airports.csv",
+      "bi_dim_runways.csv"
+    ],
+    "dax_measures": [
+      "Total Volume",
+      "Target Events Count",
+      "Target Event Rate %",
+      "System Reliability %",
+      "Dimensional Risk Index"
+    ]
+  },
+  "dataset_fingerprint": "d3d74beb90d960ac",
+  "run_id": "run_20261209_213422_19084_eccf54_raw_input",
+  "dataset_name": "raw_input"
+}

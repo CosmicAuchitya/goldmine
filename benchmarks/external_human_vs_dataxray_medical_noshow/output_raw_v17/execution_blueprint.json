@@ -1,0 +1,35 @@
+{
+  "project_title": "Enterprise Analytics & Dimensional Architecture for raw_input",
+  "fact_table": "noshowappointments-kagglev2-may-2016",
+  "target_metric": "No-show",
+  "primary_id_column": "AppointmentID",
+  "cardinality_defense_plan": {
+    "dimension_aggregation_strategies": "Single-table fact schema; no multi-table 1:N dimension pre-aggregation required.",
+    "entity_resolution_and_key_cleaning": "Sanitize join keys on primary fact 'noshowappointments-kagglev2-may-2016' (PK='AppointmentID') with whitespace stripping and case harmonization",
+    "relational_join_sequence": "Single-table star pipeline on noshowappointments-kagglev2-may-2016 (no external dimension joins)",
+    "join_edges": [],
+    "detected_hazards": []
+  },
+  "forensic_enrichment_columns": [
+    "Cohort severity rate index",
+    "Operator and segment risk concentration ratio"
+  ],
+  "assertion_gates": [
+    "assert len(final_fact) == len(initial_fact), 'Zero drift violation: Cartesian explosion detected!'",
+    "assert final_fact.duplicated(subset=['AppointmentID']).sum() == 0, 'Duplicate primary keys detected in AppointmentID!'"
+  ],
+  "bi_deliverables": {
+    "fact_table": "bi_ready_fact.parquet",
+    "dimension_tables": [],
+    "dax_measures": [
+      "Total Volume",
+      "Target Events Count",
+      "Target Event Rate %",
+      "System Reliability %",
+      "Dimensional Risk Index"
+    ]
+  },
+  "dataset_fingerprint": "d32369fcee67f22f",
+  "run_id": "run_20261209_212629_19608_99c57a_raw_input",
+  "dataset_name": "raw_input"
+}

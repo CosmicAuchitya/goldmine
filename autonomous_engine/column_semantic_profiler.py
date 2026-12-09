@@ -491,7 +491,8 @@ UNIFIED_DOMAIN_SPECS: Dict[str, Dict[str, Any]] = {
         "signals": [
             "upc", "store_id", "store_num", "store_name", "base_price", "tpr_only",
             "avg_weekly_baskets", "sales_area_size_num", "product_size", "sub_category",
-            "grocery", "supermarket", "aisle", "shelf", "endcap", "markdown", "pos_scanner",
+            "grocery", "supermarket", "aisle", "shelf", "endcap", "markdown",
+            "pos_scanner", "ship_mode",
         ],
         "vocab": {
             "domain": "retail_pos",
@@ -572,6 +573,8 @@ UNIFIED_DOMAIN_SPECS: Dict[str, Dict[str, Any]] = {
             "loan", "loan_amount", "loanamount", "default", "interest_rate", "dti",
             "fico", "cibil", "dpd", "npa", "emi", "installment", "borrower",
             "credit_score", "credit_limit", "not_fully_paid", "charged_off", "fraud",
+            "loan_status", "gross_approval", "sba_guaranteed_approval",
+            "initial_interest_rate", "revolver_status", "collateral_ind", "chargeoff",
         ],
         "vocab": {
             "domain": "finance",
@@ -687,6 +690,9 @@ UNIFIED_DOMAIN_SPECS: Dict[str, Dict[str, Any]] = {
             "patient", "hospital", "clinical", "diagnosis", "readmission", "glucose",
             "insulin", "bmi", "ejection_fraction", "hypertension", "stroke", "diabetes",
             "mortality", "death_event", "ward", "physician",
+            "patient_age", "patient_sex", "medical_condition", "medication", "doctor",
+            "health_professional", "device_operator", "device_class", "severe_patient_harm",
+            "admission_type", "blood_type", "malignant", "tumor", "biopsy", "mdr_report_key",
         ],
         "vocab": {
             "domain": "healthcare",
@@ -727,6 +733,8 @@ UNIFIED_DOMAIN_SPECS: Dict[str, Dict[str, Any]] = {
             "machine", "sensor", "scada", "downtime", "oee", "torque", "rpm",
             "tool_wear", "scrap", "defect", "batch", "acidity", "sulphates",
             "cylinders", "horsepower", "mpg", "carat", "clarity", "cut",
+            "vin", "drive_train", "fuel_type", "trans_type", "tire_size", "crash",
+            "maketxt", "modeltxt",
         ],
         "vocab": {
             "domain": "manufacturing",
@@ -763,7 +771,11 @@ UNIFIED_DOMAIN_SPECS: Dict[str, Dict[str, Any]] = {
         "stage7_ontology_key": "b2b_enterprise",
         "stage7_archetype": "editorial_commerce_studio",
         "triage_verb": "Retention Check-In if",
-        "signals": ["attrition", "employee", "jobrole", "department", "overtime", "monthlyincome", "worklifebalance"],
+        "signals": [
+            "attrition", "employee", "jobrole", "department", "overtime", "monthlyincome",
+            "worklifebalance", "empid", "emp_id", "dateofhire", "date_of_hire",
+            "dateoftermination", "termd", "perfscoreid", "recruitment_source", "engagement_survey",
+        ],
         "vocab": {
             "domain": "hr",
             "entity_en": "employees",
@@ -864,6 +876,46 @@ UNIFIED_DOMAIN_SPECS: Dict[str, Dict[str, Any]] = {
             "C_en": "Restructure regional portfolio allocation & capital deployment strategy for {cohort}",
         },
     },
+    "dairy_agri": {
+        "domain_key": "dairy_agri",
+        "domain_name": "Dairy, Cold-Chain & Agri-Supply Operations",
+        "executive_persona": "VP of Dairy & Agri Supply Chain Operations",
+        "stage7_ontology_key": "manufacturing_industrial",
+        "stage7_archetype": "industrial_scada_telemetry",
+        "triage_verb": "Quality & Cold-Chain Audit if",
+        "signals": [
+            "milk", "dairy", "number_of_cows", "farm_size", "turbidity", "paneer",
+            "curd", "ghee", "buttermilk", "sweetness", "crunchiness", "juiciness",
+            "ripeness", "brix", "harvest", "crop", "cold_chain",
+        ],
+        "vocab": {
+            "domain": "dairy_ops",
+            "entity_en": "dairy batches",
+            "entity_sg_en": "dairy batch",
+            "entity_hi": "डेरी बैच",
+            "entity_sg_hi": "बैच",
+            "fail_en": "face quality or cold-chain risk",
+            "fail_short_en": "face spoilage/quality risk",
+            "fail_hi": "खराबी / क्वालिटी जोखिम में हैं",
+            "safe_en": "pass cold-chain standards",
+            "safe_hi": "तय मानक पर सुरक्षित हैं",
+            "leak_label_en": "spoilage & quality leak",
+            "leak_label_hi": "खराबी व क्वालिटी का कारण",
+            "action_owner_en": "dairy quality & cold-chain team",
+            "action_owner_hi": "डेरी क्वालिटी व कोल्ड-चेन टीम",
+        },
+        "worklist_actions": {
+            "preventive_en": "Verify cold-chain temperature, packaging barrier & intake quality before batch dispatch",
+            "preventive_hi": "डिस्पैच से पहले कोल्ड-चेन तापमान, पैकेजिंग व शुरुआती क्वालिटी जाँचें",
+            "recovery_en": "Audit storage condition, transit time & supplier BMC compliance on flagged batch",
+            "recovery_hi": "प्रभावित बैच के स्टोरेज, ट्रांज़िट समय व सप्लायर केंद्र की जाँच करें",
+        },
+        "pathway_playbooks": {
+            "A_en": "Enforce cold-chain logger & intake QA red-line checks on high-risk {cohort}",
+            "B_en": "Shift perishable volume out of weak packaging/storage regimes across {cohort}",
+            "C_en": "Upgrade village chilling, FEFO routing & cold-chain packaging infrastructure for {cohort}",
+        },
+    },
     "general_operations": {
         "domain_key": "general_operations",
         "domain_name": "Enterprise Operations & Risk Intelligence",
@@ -903,6 +955,12 @@ UNIFIED_DOMAIN_SPECS: Dict[str, Dict[str, Any]] = {
 }
 
 
+_UNIFIED_AMBIGUOUS_SIGNALS: Set[str] = {
+    "shelf", "tip", "smoker", "cut", "contract", "department", "property",
+    "batch", "defect", "balance", "charges", "default", "branch", "segment",
+}
+
+
 def resolve_unified_domain(
     columns: Sequence[str],
     filename: str = "",
@@ -929,6 +987,7 @@ def resolve_unified_domain(
         token_bag.update(tc_toks)
 
     joined_corpus = " " + " ".join(col_norms) + " "
+    norm_set = set(col_norms)
 
     best_key = "general_operations"
     best_score = 0
@@ -938,17 +997,26 @@ def resolve_unified_domain(
         score = 0
         for sig in spec["signals"]:
             s_low = sig.lower()
+            is_ambig = s_low in _UNIFIED_AMBIGUOUS_SIGNALS
             if "_" in s_low:
-                if s_low in joined_corpus:
+                if s_low in norm_set or re.search(rf"(?<![a-z0-9]){re.escape(s_low)}(?![a-z0-9])", joined_corpus):
                     score += 3
             else:
-                if s_low in token_bag:
-                    score += 2
-                elif re.search(rf"(?<![a-z0-9]){re.escape(s_low)}(?![a-z0-9])", joined_corpus):
-                    score += 2
+                if s_low in norm_set:
+                    score += 1 if is_ambig else 2
+                elif s_low in token_bag or re.search(rf"(?<![a-z0-9]){re.escape(s_low)}(?![a-z0-9])", joined_corpus):
+                    score += 0 if is_ambig else 2
+        if dkey == "retail_pos":
+            if {"store", "item", "sales"} <= token_bag:
+                score += 3
+            if {"sub_category", "ship_mode"} <= norm_set or ({"sub_category", "profit"} <= norm_set):
+                score += 2
         if score > best_score:
             best_score = score
             best_key = dkey
+
+    if best_score < 2:
+        best_key = "general_operations"
 
     spec = dict(UNIFIED_DOMAIN_SPECS[best_key])
     spec["match_score"] = best_score

@@ -1,0 +1,95 @@
+{
+  "manifest_version": "1.0.0",
+  "engine": "DataX-Ray Enterprise Autonomous Engine V4.5",
+  "semantic_model_name": "bi_ready_fact",
+  "physical_source": "bi_ready_fact.parquet",
+  "governance": {
+    "certification_status": "Pending Human Sign-off",
+    "requires_human_confirmation": false,
+    "sha256_invariant_hash": "4f8868fe7f344fe558645b67a7ca3268c22dac4b1a4d7e6d7f4e7ea6651a883c",
+    "audited_fact_records": 110521,
+    "cartesian_multiplicity_drift": 0,
+    "duplicate_primary_keys": 0,
+    "anti_hallucination_gate": "PASSED (100.0% Truth Grounded)",
+    "run_id": "run_20261209_212919_22660_f71ac2_engineered_input",
+    "dataset_name": "engineered_input"
+  },
+  "target_outcome": {
+    "column_name": "No-show",
+    "target_polarity": "ADVERSE_FAILURE",
+    "requires_human_confirmation": false,
+    "raw_positive_labels": [
+      "Yes"
+    ],
+    "target_description": "No-show == Yes",
+    "adverse_condition_dax": "'bi_ready_fact'[No-show] = \"Yes\"",
+    "adverse_condition_sql": "CAST(\"No-show\" AS VARCHAR) = 'Yes'",
+    "total_adverse_events": 22314,
+    "adverse_event_rate_pct": 20.19
+  },
+  "financial_exposure": {
+    "monetary_column": null,
+    "has_monetary_ledger": false,
+    "ledger_role": "NON_MONETARY",
+    "currency_verified": false,
+    "total_adverse_capital_drag": 0.0,
+    "total_portfolio_volume": 0.0,
+    "currency_unit": "events"
+  },
+  "certified_metrics": [
+    {
+      "id": "m_total_volume",
+      "name": "Total Volume",
+      "dax_formula": "COUNTROWS('bi_ready_fact')",
+      "sql_formula": "COUNT(*)",
+      "metric_type": "simple_count",
+      "format": "#,0",
+      "direction": "context",
+      "audited_value": 110521
+    },
+    {
+      "id": "m_target_events",
+      "name": "Target Events",
+      "dax_formula": "CALCULATE(COUNTROWS('bi_ready_fact'), 'bi_ready_fact'[No-show] = \"Yes\")",
+      "sql_formula": "COALESCE(SUM(CASE WHEN CAST(\"No-show\" AS VARCHAR) = 'Yes' THEN 1 ELSE 0 END), 0)",
+      "metric_type": "filtered_count",
+      "format": "#,0",
+      "direction": "minimize",
+      "audited_value": 22314
+    },
+    {
+      "id": "m_adverse_rate",
+      "name": "Adverse Event Rate %",
+      "dax_formula": "DIVIDE([Target Events], [Total Volume], 0)",
+      "sql_formula": "ROUND(100.0 * COALESCE(SUM(CASE WHEN CAST(\"No-show\" AS VARCHAR) = 'Yes' THEN 1 ELSE 0 END), 0) / NULLIF(COUNT(*), 0), 2)",
+      "metric_type": "ratio",
+      "format": "0.00%",
+      "direction": "minimize",
+      "audited_value": 20.19
+    },
+    {
+      "id": "m_system_reliability",
+      "name": "System Reliability %",
+      "dax_formula": "1 - [Adverse Event Rate %]",
+      "sql_formula": "ROUND(100.0 - (100.0 * COALESCE(SUM(CASE WHEN CAST(\"No-show\" AS VARCHAR) = 'Yes' THEN 1 ELSE 0 END), 0) / NULLIF(COUNT(*), 0)), 2)",
+      "metric_type": "derived_ratio",
+      "format": "0.00%",
+      "direction": "maximize",
+      "audited_value": 79.81
+    }
+  ],
+  "dimensions": {
+    "primary_dimension": {
+      "name": "WaitBand",
+      "cardinality": 4,
+      "type": "categorical_segment"
+    },
+    "secondary_dimension": {
+      "name": "SMS_received",
+      "cardinality": 2,
+      "type": "categorical_subsegment"
+    }
+  },
+  "run_id": "run_20261209_212919_22660_f71ac2_engineered_input",
+  "dataset_name": "engineered_input"
+}

@@ -1150,7 +1150,11 @@ def _try_llm_human_owner_refinement(
         ],
         "domain_world_model": {
             k: (evidence_graph.get("domain_world_model") or {}).get(k)
-            for k in ("entity_grain", "channel_guardrail_en", "in_flight_behavioral_columns", "domain_paradoxes")
+            for k in (
+                "entity_grain", "channel_guardrail_en", "in_flight_behavioral_columns",
+                "domain_paradoxes", "operating_model_title_en", "cash_conversion_physics",
+                "hidden_operational_leaks", "human_behavior_mechanics", "value_chain_audit",
+            )
         },
         "is_financial": base_pl["is_financial"],
         "currency_verified": _curr_ver_pkt,

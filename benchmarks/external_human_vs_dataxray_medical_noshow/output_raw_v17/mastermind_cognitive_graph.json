@@ -1,0 +1,126 @@
+{
+  "schema_version": "11.0",
+  "cognitive_architecture": "4_MIND_PRINCIPAL_MASTERMIND",
+  "audited_fact_records": 110527,
+  "is_financial": false,
+  "causal_confidence_index": 43,
+  "mind_1_business_analyst": {
+    "unit_of_observation": "1 row = 1 patient (110,527 audited patients)",
+    "domain_key": "healthcare",
+    "domain_name": "Clinical Operations & Patient Safety",
+    "executive_persona": "Chief Medical Officer / Clinical Operations Board",
+    "target_column": "No-show",
+    "target_intent": "OPERATIONAL_OPTIMIZATION (healthcare)",
+    "baseline_adverse_rate_pct": 20.19,
+    "total_adverse_events": 22319,
+    "financial_scope": "Non-monetary physical volume (`patients` — zero fabricated currency)",
+    "operational_physics": "PROCESS_AND_QUALITY_TOLERANCE_CLIFF",
+    "existing_columns_count": 14,
+    "existing_columns": [
+      "PatientId",
+      "AppointmentID",
+      "Gender",
+      "ScheduledDay",
+      "AppointmentDay",
+      "Age",
+      "Neighbourhood",
+      "Scholarship",
+      "Hipertension",
+      "Diabetes",
+      "Alcoholism",
+      "Handcap",
+      "SMS_received",
+      "No-show"
+    ]
+  },
+  "mind_2_data_analyst": {
+    "controlled_categorical_dimensions": [
+      "SMS_received",
+      "Neighbourhood",
+      "AppointmentDay",
+      "Hipertension",
+      "Scholarship",
+      "Diabetes",
+      "Handcap"
+    ],
+    "promoted_discrete_factors": [
+      "Alcoholism",
+      "Handcap"
+    ],
+    "controlled_numeric_drivers": [
+      "Age"
+    ],
+    "top_numeric_cliffs": [],
+    "nonlinear_paradoxes": []
+  },
+  "mind_3_data_scientist_hypotheses": [
+    {
+      "id": "H1",
+      "mind": "Data Scientist",
+      "question": "Is `SMS_received = 1` a true independent root cause after controlling for all other features?",
+      "verdict": "PROVEN_INDEPENDENT",
+      "evidence": "27.6% vs 16.7% rest (Adjusted OR 2.21×; ~3,849 excess patients).",
+      "metric_value": 2.21
+    },
+    {
+      "id": "H2",
+      "mind": "Data Scientist + Data Analyst",
+      "question": "Is risk driven by a sharp continuous numerical breakpoint?",
+      "verdict": "CATEGORICAL_DOMINATED",
+      "evidence": "Primary variance is explained by discrete/categorical cohorts rather than a linear numeric threshold.",
+      "metric_value": 1.0
+    },
+    {
+      "id": "H3",
+      "mind": "Mastermind Linker",
+      "question": "When `SMS_received = 1` and `Neighbourhood = ITARARÉ` combine, does risk compound beyond baseline?",
+      "verdict": "PROVEN_COMPOUND_HOTSPOT",
+      "evidence": "Joint slice (1,151 patients) spikes to 36.7% (1.82× vs 20.2% baseline).",
+      "metric_value": 36.66
+    },
+    {
+      "id": "H4",
+      "mind": "Data Scientist (Confounder Shield)",
+      "question": "Is `Hipertension = 0` (20.9% raw) a real cause or a confounded proxy?",
+      "verdict": "DEBUNKED_CONFOUNDER",
+      "evidence": "Apparent 1.21× lift collapses to Adjusted OR 1.07× (71.7% attenuation) once controlled — DO NOT waste CapEx blocking it in isolation.",
+      "metric_value": 1.07
+    },
+    {
+      "id": "H5",
+      "mind": "Problem Solver (Positive Deviance)",
+      "question": "Is there a clearly protective benchmark cohort to replicate?",
+      "verdict": "BASELINE_PARITY_TARGET",
+      "evidence": "Use the healthy rest-of-business baseline (20.2%) as the convergence parity benchmark.",
+      "metric_value": 20.19
+    }
+  ],
+  "mind_4_problem_solver_trace": [
+    {
+      "step": "1. OBSERVE (Business Analyst)",
+      "link": "Baseline pain is 20.19% (22,319 adverse patients out of 110,527); intent = OPERATIONAL_OPTIMIZATION (healthcare)."
+    },
+    {
+      "step": "2. ISOLATE ROOT CAUSE (Data Scientist)",
+      "link": "Primary independent driver is `SMS_received = 1` (Adjusted OR 2.21×, 27.6% vs 16.7% rest)."
+    },
+    {
+      "step": "3. LINK AMPLIFIER / CLIFF / PARADOX (Data Analyst)",
+      "link": "Compounds with `Neighbourhood = ITARARÉ` -> joint hotspot reaches 36.7% across 1,151 patients."
+    },
+    {
+      "step": "4. SHIELD FALSE ALARMS (Confounder Defense)",
+      "link": "Ignore `Hipertension = 0` in isolation (raw 20.9% collapses to Adjusted OR 1.07×)."
+    },
+    {
+      "step": "5. CLONE WHAT WORKS (Positive Deviance)",
+      "link": "Converge bottleneck cohort toward rest-of-business healthy baseline."
+    },
+    {
+      "step": "6. DEPLOY CAPACITY-CONSTRAINED LEVER (Problem Solver)",
+      "link": "Deploy surgical intervention strictly on the Top-10% priority queue (~11,053 patients) for 33.1% precision (1.64× lift, 16.4% total recall)."
+    }
+  ],
+  "mastermind_markdown_en": "\n### 7B. Principal Mastermind Cognitive Reasoning Graph (V11.0 — 4-Mind Linked Investigation)\n- **Mastermind Causal Confidence Index**: **43/100** | *Target Intent*: `OPERATIONAL_OPTIMIZATION (healthcare)` | *Model ROC-AUC*: `0.6157`\n- **1. OBSERVE (Business Analyst)**: Baseline pain is 20.19% (22,319 adverse patients out of 110,527); intent = OPERATIONAL_OPTIMIZATION (healthcare).\n- **2. ISOLATE ROOT CAUSE (Data Scientist)**: Primary independent driver is `SMS_received = 1` (Adjusted OR 2.21×, 27.6% vs 16.7% rest).\n- **3. LINK AMPLIFIER / CLIFF / PARADOX (Data Analyst)**: Compounds with `Neighbourhood = ITARARÉ` -> joint hotspot reaches 36.7% across 1,151 patients.\n- **4. SHIELD FALSE ALARMS (Confounder Defense)**: Ignore `Hipertension = 0` in isolation (raw 20.9% collapses to Adjusted OR 1.07×).\n- **5. CLONE WHAT WORKS (Positive Deviance)**: Converge bottleneck cohort toward rest-of-business healthy baseline.\n- **6. DEPLOY CAPACITY-CONSTRAINED LEVER (Problem Solver)**: Deploy surgical intervention strictly on the Top-10% priority queue (~11,053 patients) for 33.1% precision (1.64× lift, 16.4% total recall).\n- **Empirical Hypothesis Tests (H1–H5)**:\n  - **H1 [PROVEN_INDEPENDENT]** *(Data Scientist)*: Is `SMS_received = 1` a true independent root cause after controlling for all other features? -> 27.6% vs 16.7% rest (Adjusted OR 2.21×; ~3,849 excess patients).\n  - **H2 [CATEGORICAL_DOMINATED]** *(Data Scientist + Data Analyst)*: Is risk driven by a sharp continuous numerical breakpoint? -> Primary variance is explained by discrete/categorical cohorts rather than a linear numeric threshold.\n  - **H3 [PROVEN_COMPOUND_HOTSPOT]** *(Mastermind Linker)*: When `SMS_received = 1` and `Neighbourhood = ITARARÉ` combine, does risk compound beyond baseline? -> Joint slice (1,151 patients) spikes to 36.7% (1.82× vs 20.2% baseline).\n  - **H4 [DEBUNKED_CONFOUNDER]** *(Data Scientist (Confounder Shield))*: Is `Hipertension = 0` (20.9% raw) a real cause or a confounded proxy? -> Apparent 1.21× lift collapses to Adjusted OR 1.07× (71.7% attenuation) once controlled — DO NOT waste CapEx blocking it in isolation.\n  - **H5 [BASELINE_PARITY_TARGET]** *(Problem Solver (Positive Deviance))*: Is there a clearly protective benchmark cohort to replicate? -> Use the healthy rest-of-business baseline (20.2%) as the convergence parity benchmark.",
+  "mastermind_markdown_hi": "\n### 7B. मास्टरमाइंड कॉग्निटिव ब्रेन — 4-माइंड जांच चेन (V11.0)\n- **मास्टरमाइंड कॉज़ल कॉन्फ़िडेंस स्कोर**: **43/100** | *लक्ष्य*: `OPERATIONAL_OPTIMIZATION (healthcare)` | *ROC-AUC*: `0.6157`\n- **H1 [PROVEN_INDEPENDENT]**: 27.6% vs 16.7% rest (Adjusted OR 2.21×; ~3,849 excess patients).\n- **H2 [CATEGORICAL_DOMINATED]**: Primary variance is explained by discrete/categorical cohorts rather than a linear numeric threshold.\n- **H3 [PROVEN_COMPOUND_HOTSPOT]**: Joint slice (1,151 patients) spikes to 36.7% (1.82× vs 20.2% baseline).\n- **H4 [DEBUNKED_CONFOUNDER]**: Apparent 1.21× lift collapses to Adjusted OR 1.07× (71.7% attenuation) once controlled — DO NOT waste CapEx blocking it in isolation.\n- **H5 [BASELINE_PARITY_TARGET]**: Use the healthy rest-of-business baseline (20.2%) as the convergence parity benchmark."
+}

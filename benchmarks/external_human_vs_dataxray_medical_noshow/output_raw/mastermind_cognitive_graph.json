@@ -1,0 +1,12 @@
+{
+  "schema_version": "11.0",
+  "polarity_status": "UNRESOLVED",
+  "requires_human_confirmation": true,
+  "audited_fact_records": 110527,
+  "is_financial": false,
+  "causal_confidence_index": 0,
+  "mind_3_data_scientist_hypotheses": [],
+  "mind_4_problem_solver_trace": [],
+  "mastermind_markdown_en": "### Human Confirmation Hold Notice — Target `Scholarship` Polarity UNRESOLVED\nCausal cognitive hypotheses are halted until human confirmation specifies whether `Scholarship == 1` represents POSITIVE_CONVERSION or ADVERSE_FAILURE.",
+  "mastermind_markdown_hi": "### मानवीय पुष्टि आवश्यक — टारगेट `Scholarship` की पोलैरिटी UNRESOLVED\nमानवीय पुष्टि होने तक कारण-आधारित सिफ़ारिशें रोकी गई हैं।"
+}

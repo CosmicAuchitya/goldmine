@@ -52,6 +52,9 @@ SQLITE_TABLE_SOURCES: List[Tuple[str, str]] = [
     ("action_ledgers/action_ledger.sqlite", "actions"),
     ("action_ledgers/action_ledger.sqlite", "tenant_roi_meta"),
     ("state/jobs.sqlite", "jobs"),
+    ("execution_catalog.db", "pipeline_runs"),
+    ("execution_catalog.db", "stage_telemetry"),
+    ("api_rate_limit.db", "api_token_usage"),
 ]
 
 
@@ -69,6 +72,33 @@ def _read_sqlite_table_rows(db_file: Path, table_name: str) -> Tuple[List[str], 
         cur = conn.execute(f'SELECT * FROM "{table_name}"')
         cols = [d[0] for d in (cur.description or [])]
         rows = cur.fetchall()
+        if table_name == "stage_telemetry" and "id" in cols:
+            id_idx = cols.index("id")
+            run_idx = cols.index("run_id") if "run_id" in cols else -1
+            ev_idx = cols.index("event_id") if "event_id" in cols else -1
+            if ev_idx == -1:
+                cols[id_idx] = "event_id"
+                rows = [
+                    tuple(
+                        f"{r[run_idx] if run_idx >= 0 else 'run'}_legacy_{r[id_idx]}"
+                        if i == id_idx else val
+                        for i, val in enumerate(r)
+                    )
+                    for r in rows
+                ]
+            else:
+                cols = [c for c in cols if c != "id"]
+                rows = [
+                    tuple(
+                        (
+                            f"{r[run_idx] if run_idx >= 0 else 'run'}_legacy_{r[id_idx]}"
+                            if i == ev_idx and not val else val
+                        )
+                        for i, val in enumerate(r)
+                        if i != id_idx
+                    )
+                    for r in rows
+                ]
         return cols, rows
     finally:
         conn.close()
@@ -141,6 +171,10 @@ def migrate_sqlite_to_postgres(
             placeholders = ", ".join("?" for _ in cols)
             insert_sql = f'INSERT OR IGNORE INTO "{table_name}" ({col_list}) VALUES ({placeholders})'
             with adapter.connect() as conn:
+                if table_name == "stage_telemetry" and "run_id" in cols:
+                    run_idx = cols.index("run_id")
+                    for rid in {r[run_idx] for r in rows if r[run_idx]}:
+                        conn.execute("INSERT OR IGNORE INTO pipeline_runs (run_id, status) VALUES (?, ?)", (rid, "MIGRATED"))
                 for r in rows:
                     conn.execute(insert_sql, tuple(r))
             entry["migrated_rows"] = len(rows)

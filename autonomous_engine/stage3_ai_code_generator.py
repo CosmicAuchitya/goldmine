@@ -53,6 +53,7 @@ def generate_dynamic_etl_script(
         blueprint = json.load(f)
 
     topology_summary = {}
+    relational_context = {}
     if topology_json_path and Path(topology_json_path).exists():
         with open(topology_json_path, 'r', encoding='utf-8') as f:
             top = json.load(f)
@@ -67,6 +68,12 @@ def generate_dynamic_etl_script(
                 }
                 for t, m in top.get("tables", {}).items()
             }
+            if top.get("relational_hints"):
+                relational_context["relational_hints"] = list(top.get("relational_hints", []))[:25]
+            if top.get("cardinality_hazards"):
+                relational_context["cardinality_hazards"] = list(top.get("cardinality_hazards", []))[:25]
+            if top.get("composite_key_relations"):
+                relational_context["composite_key_relations"] = list(top.get("composite_key_relations", []))[:25]
 
     raw_dir_posix = Path(data_dir).as_posix()
     cache_dir_posix = Path(cache_dir).as_posix()
@@ -97,6 +104,9 @@ EXECUTION BLUEPRINT:
 
 DATASET TOPOLOGY SUMMARY:
 {json.dumps(topology_summary, indent=2) if topology_summary else 'Use tables and columns specified in the blueprint.'}
+
+RELATIONAL HINTS & CARDINALITY HAZARDS:
+{json.dumps(relational_context, indent=2) if relational_context else 'No multi-table cardinality hazards detected.'}
 </UNTRUSTED_BLUEPRINT_AND_SCHEMA>
 
 Core Engineering Requirements for the script:

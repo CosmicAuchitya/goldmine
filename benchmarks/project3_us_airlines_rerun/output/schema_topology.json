@@ -1,0 +1,977 @@
+{
+  "dataset_name": "raw_input",
+  "tables": {
+    "Airlines": {
+      "table_name": "Airlines",
+      "filename": "Airlines.xlsx",
+      "selected_sheet": "Airlines",
+      "estimated_rows": 518556,
+      "delimiter": null,
+      "encoding": null,
+      "columns": [
+        "id",
+        "Airline",
+        "Flight",
+        "AirportFrom",
+        "AirportTo",
+        "DayOfWeek",
+        "Time",
+        "Length",
+        "Delay"
+      ],
+      "binary_candidate_columns": [
+        "Delay"
+      ],
+      "numeric_columns": [
+        "id",
+        "Flight",
+        "DayOfWeek",
+        "Time",
+        "Length",
+        "Delay"
+      ],
+      "potential_keys": [
+        "id",
+        "Airline",
+        "Flight",
+        "AirportFrom",
+        "AirportTo",
+        "Time"
+      ],
+      "strictly_unique_primary_keys": [],
+      "recommended_primary_key": "fact_surrogate_id",
+      "sentinel_warnings": [],
+      "sample_columns": [
+        {
+          "name": "id",
+          "dtype": "int64",
+          "sample_values": [
+            "1",
+            "2",
+            "3"
+          ],
+          "nunique_in_sample": 2000,
+          "is_index_artifact": false
+        },
+        {
+          "name": "Airline",
+          "dtype": "object",
+          "sample_values": [
+            "CO",
+            "US",
+            "AA"
+          ],
+          "nunique_in_sample": 17,
+          "is_index_artifact": false
+        },
+        {
+          "name": "Flight",
+          "dtype": "int64",
+          "sample_values": [
+            "269",
+            "1558",
+            "2400"
+          ],
+          "nunique_in_sample": 1716,
+          "is_index_artifact": false
+        },
+        {
+          "name": "AirportFrom",
+          "dtype": "object",
+          "sample_values": [
+            "SFO",
+            "PHX",
+            "LAX"
+          ],
+          "nunique_in_sample": 245,
+          "is_index_artifact": false
+        },
+        {
+          "name": "AirportTo",
+          "dtype": "object",
+          "sample_values": [
+            "IAH",
+            "CLT",
+            "DFW"
+          ],
+          "nunique_in_sample": 113,
+          "is_index_artifact": false
+        },
+        {
+          "name": "DayOfWeek",
+          "dtype": "int64",
+          "sample_values": [
+            "3"
+          ],
+          "nunique_in_sample": 1,
+          "is_index_artifact": false
+        },
+        {
+          "name": "Time",
+          "dtype": "int64",
+          "sample_values": [
+            "15",
+            "20",
+            "30"
+          ],
+          "nunique_in_sample": 122,
+          "is_index_artifact": false
+        },
+        {
+          "name": "Length",
+          "dtype": "int64",
+          "sample_values": [
+            "205",
+            "222",
+            "165"
+          ],
+          "nunique_in_sample": 267,
+          "is_index_artifact": false
+        },
+        {
+          "name": "Delay",
+          "dtype": "int64",
+          "sample_values": [
+            "1",
+            "0"
+          ],
+          "nunique_in_sample": 2,
+          "is_index_artifact": false
+        }
+      ]
+    },
+    "airports": {
+      "table_name": "airports",
+      "filename": "airports.xlsx",
+      "selected_sheet": "airports",
+      "estimated_rows": 73805,
+      "delimiter": null,
+      "encoding": null,
+      "columns": [
+        "id",
+        "ident",
+        "type",
+        "name",
+        "latitude_deg",
+        "longitude_deg",
+        "elevation_ft",
+        "continent",
+        "iso_country",
+        "iso_region",
+        "municipality",
+        "scheduled_service",
+        "gps_code",
+        "iata_code",
+        "local_code",
+        "home_link",
+        "wikipedia_link",
+        "keywords"
+      ],
+      "binary_candidate_columns": [
+        "scheduled_service"
+      ],
+      "numeric_columns": [
+        "id",
+        "latitude_deg",
+        "longitude_deg",
+        "elevation_ft"
+      ],
+      "potential_keys": [
+        "id",
+        "ident",
+        "name",
+        "iso_country",
+        "iso_region",
+        "municipality",
+        "gps_code",
+        "iata_code",
+        "local_code",
+        "keywords"
+      ],
+      "strictly_unique_primary_keys": [],
+      "recommended_primary_key": "fact_surrogate_id",
+      "sentinel_warnings": [],
+      "sample_columns": [
+        {
+          "name": "id",
+          "dtype": "int64",
+          "sample_values": [
+            "6523",
+            "323361",
+            "6524"
+          ],
+          "nunique_in_sample": 2000,
+          "is_index_artifact": false
+        },
+        {
+          "name": "ident",
+          "dtype": "object",
+          "sample_values": [
+            "00A",
+            "00AA",
+            "00AK"
+          ],
+          "nunique_in_sample": 2000,
+          "is_index_artifact": false
+        },
+        {
+          "name": "type",
+          "dtype": "object",
+          "sample_values": [
+            "heliport",
+            "small_airport",
+            "closed"
+          ],
+          "nunique_in_sample": 5,
+          "is_index_artifact": false
+        },
+        {
+          "name": "name",
+          "dtype": "object",
+          "sample_values": [
+            "[MASKED_NAME]",
+            "[MASKED_NAME]",
+            "[MASKED_NAME]"
+          ],
+          "nunique_in_sample": 1976,
+          "is_index_artifact": false
+        },
+        {
+          "name": "latitude_deg",
+          "dtype": "float64",
+          "sample_values": [
+            "40.07080078125",
+            "38.704022",
+            "59.947733"
+          ],
+          "nunique_in_sample": 1995,
+          "is_index_artifact": false
+        },
+        {
+          "name": "longitude_deg",
+          "dtype": "float64",
+          "sample_values": [
+            "-74.9336013793945",
+            "-101.473911",
+            "-151.692524"
+          ],
+          "nunique_in_sample": 1997,
+          "is_index_artifact": false
+        },
+        {
+          "name": "elevation_ft",
+          "dtype": "float64",
+          "sample_values": [
+            "11.0",
+            "3435.0",
+            "450.0"
+          ],
+          "nunique_in_sample": 1010,
+          "is_index_artifact": false
+        },
+        {
+          "name": "continent",
+          "dtype": "object",
+          "sample_values": [
+            "OC"
+          ],
+          "nunique_in_sample": 1,
+          "is_index_artifact": false
+        },
+        {
+          "name": "iso_country",
+          "dtype": "object",
+          "sample_values": [
+            "US",
+            "PR",
+            "MH"
+          ],
+          "nunique_in_sample": 4,
+          "is_index_artifact": false
+        },
+        {
+          "name": "iso_region",
+          "dtype": "object",
+          "sample_values": [
+            "US-PA",
+            "US-KS",
+            "US-AK"
+          ],
+          "nunique_in_sample": 54,
+          "is_index_artifact": false
+        },
+        {
+          "name": "municipality",
+          "dtype": "object",
+          "sample_values": [
+            "Bensalem",
+            "Leoti",
+            "Anchor Point"
+          ],
+          "nunique_in_sample": 1551,
+          "is_index_artifact": false
+        },
+        {
+          "name": "scheduled_service",
+          "dtype": "object",
+          "sample_values": [
+            "no",
+            "yes"
+          ],
+          "nunique_in_sample": 2,
+          "is_index_artifact": false
+        }
+      ]
+    },
+    "runways": {
+      "table_name": "runways",
+      "filename": "runways.xlsx",
+      "selected_sheet": "runways",
+      "estimated_rows": 43977,
+      "delimiter": null,
+      "encoding": null,
+      "columns": [
+        "id",
+        "airport_ref",
+        "airport_ident",
+        "length_ft",
+        "width_ft",
+        "surface",
+        "lighted",
+        "closed",
+        "le_ident",
+        "le_latitude_deg",
+        "le_longitude_deg",
+        "le_elevation_ft",
+        "le_heading_degT",
+        "le_displaced_threshold_ft",
+        "he_ident",
+        "he_latitude_deg",
+        "he_longitude_deg",
+        "he_elevation_ft",
+        "he_heading_degT",
+        "he_displaced_threshold_ft"
+      ],
+      "binary_candidate_columns": [
+        "lighted",
+        "closed"
+      ],
+      "numeric_columns": [
+        "id",
+        "airport_ref",
+        "length_ft",
+        "width_ft",
+        "lighted",
+        "closed",
+        "le_latitude_deg",
+        "le_longitude_deg",
+        "le_elevation_ft",
+        "le_heading_degT",
+        "le_displaced_threshold_ft",
+        "he_latitude_deg",
+        "he_longitude_deg",
+        "he_elevation_ft",
+        "he_heading_degT",
+        "he_displaced_threshold_ft"
+      ],
+      "potential_keys": [
+        "id",
+        "airport_ref",
+        "airport_ident",
+        "le_ident",
+        "he_ident"
+      ],
+      "strictly_unique_primary_keys": [],
+      "recommended_primary_key": "fact_surrogate_id",
+      "sentinel_warnings": [],
+      "sample_columns": [
+        {
+          "name": "id",
+          "dtype": "int64",
+          "sample_values": [
+            "269408",
+            "255155",
+            "254165"
+          ],
+          "nunique_in_sample": 2000,
+          "is_index_artifact": false
+        },
+        {
+          "name": "airport_ref",
+          "dtype": "int64",
+          "sample_values": [
+            "6523",
+            "6524",
+            "6525"
+          ],
+          "nunique_in_sample": 1784,
+          "is_index_artifact": false
+        },
+        {
+          "name": "airport_ident",
+          "dtype": "object",
+          "sample_values": [
+            "00A",
+            "00AK",
+            "00AL"
+          ],
+          "nunique_in_sample": 1784,
+          "is_index_artifact": false
+        },
+        {
+          "name": "length_ft",
+          "dtype": "int64",
+          "sample_values": [
+            "80",
+            "2500",
+            "2300"
+          ],
+          "nunique_in_sample": 406,
+          "is_index_artifact": false
+        },
+        {
+          "name": "width_ft",
+          "dtype": "int64",
+          "sample_values": [
+            "80",
+            "70",
+            "200"
+          ],
+          "nunique_in_sample": 122,
+          "is_index_artifact": false
+        },
+        {
+          "name": "surface",
+          "dtype": "object",
+          "sample_values": [
+            "ASPH-G",
+            "GRVL",
+            "TURF"
+          ],
+          "nunique_in_sample": 71,
+          "is_index_artifact": false
+        },
+        {
+          "name": "lighted",
+          "dtype": "int64",
+          "sample_values": [
+            "1",
+            "0"
+          ],
+          "nunique_in_sample": 2,
+          "is_index_artifact": false
+        },
+        {
+          "name": "closed",
+          "dtype": "int64",
+          "sample_values": [
+            "0",
+            "1"
+          ],
+          "nunique_in_sample": 2,
+          "is_index_artifact": false
+        },
+        {
+          "name": "le_ident",
+          "dtype": "object",
+          "sample_values": [
+            "H1",
+            "N",
+            "1"
+          ],
+          "nunique_in_sample": 52,
+          "is_index_artifact": false
+        },
+        {
+          "name": "le_latitude_deg",
+          "dtype": "float64",
+          "sample_values": [
+            "35.3493003845214",
+            "44.30419921875",
+            "43.3417015075683"
+          ],
+          "nunique_in_sample": 175,
+          "is_index_artifact": false
+        },
+        {
+          "name": "le_longitude_deg",
+          "dtype": "float64",
+          "sample_values": [
+            "-116.892997741699",
+            "-89.052001953125",
+            "-85.7798995971679"
+          ],
+          "nunique_in_sample": 174,
+          "is_index_artifact": false
+        },
+        {
+          "name": "le_elevation_ft",
+          "dtype": "float64",
+          "sample_values": [
+            "815.0",
+            "59.0",
+            "1157.0"
+          ],
+          "nunique_in_sample": 88,
+          "is_index_artifact": false
+        }
+      ]
+    }
+  },
+  "relational_hints": [
+    {
+      "source_table": "Airlines",
+      "source_key": "id",
+      "target_table": "airports",
+      "target_key": "id",
+      "cardinality": "1:1 (ONE-TO-ONE)",
+      "danger_level": "LOW",
+      "shared_keys_count": 0
+    },
+    {
+      "source_table": "Airlines",
+      "source_key": "AirportFrom",
+      "target_table": "airports",
+      "target_key": "ident",
+      "cardinality": "N:1 (MANY-TO-ONE)",
+      "danger_level": "LOW",
+      "shared_keys_count": 0
+    },
+    {
+      "source_table": "Airlines",
+      "source_key": "AirportFrom",
+      "target_table": "airports",
+      "target_key": "iata_code",
+      "cardinality": "N:1 (MANY-TO-ONE)",
+      "danger_level": "LOW",
+      "shared_keys_count": 0
+    },
+    {
+      "source_table": "Airlines",
+      "source_key": "AirportTo",
+      "target_table": "airports",
+      "target_key": "ident",
+      "cardinality": "N:1 (MANY-TO-ONE)",
+      "danger_level": "LOW",
+      "shared_keys_count": 0
+    },
+    {
+      "source_table": "Airlines",
+      "source_key": "AirportTo",
+      "target_table": "airports",
+      "target_key": "iata_code",
+      "cardinality": "N:1 (MANY-TO-ONE)",
+      "danger_level": "LOW",
+      "shared_keys_count": 0
+    },
+    {
+      "source_table": "Airlines",
+      "source_key": "id",
+      "target_table": "runways",
+      "target_key": "id",
+      "cardinality": "1:1 (ONE-TO-ONE)",
+      "danger_level": "LOW",
+      "shared_keys_count": 0
+    },
+    {
+      "source_table": "Airlines",
+      "source_key": "AirportFrom",
+      "target_table": "runways",
+      "target_key": "airport_ref",
+      "cardinality": "N:M (MANY-TO-MANY)",
+      "danger_level": "HIGH",
+      "shared_keys_count": 0
+    },
+    {
+      "source_table": "Airlines",
+      "source_key": "AirportFrom",
+      "target_table": "runways",
+      "target_key": "airport_ident",
+      "cardinality": "N:M (MANY-TO-MANY)",
+      "danger_level": "HIGH",
+      "shared_keys_count": 0
+    },
+    {
+      "source_table": "Airlines",
+      "source_key": "AirportFrom",
+      "target_table": "runways",
+      "target_key": "le_ident",
+      "cardinality": "N:M (MANY-TO-MANY)",
+      "danger_level": "HIGH",
+      "shared_keys_count": 0
+    },
+    {
+      "source_table": "Airlines",
+      "source_key": "AirportFrom",
+      "target_table": "runways",
+      "target_key": "he_ident",
+      "cardinality": "N:M (MANY-TO-MANY)",
+      "danger_level": "HIGH",
+      "shared_keys_count": 0
+    },
+    {
+      "source_table": "Airlines",
+      "source_key": "AirportTo",
+      "target_table": "runways",
+      "target_key": "airport_ref",
+      "cardinality": "N:M (MANY-TO-MANY)",
+      "danger_level": "HIGH",
+      "shared_keys_count": 0
+    },
+    {
+      "source_table": "Airlines",
+      "source_key": "AirportTo",
+      "target_table": "runways",
+      "target_key": "airport_ident",
+      "cardinality": "N:M (MANY-TO-MANY)",
+      "danger_level": "HIGH",
+      "shared_keys_count": 0
+    },
+    {
+      "source_table": "Airlines",
+      "source_key": "AirportTo",
+      "target_table": "runways",
+      "target_key": "le_ident",
+      "cardinality": "N:M (MANY-TO-MANY)",
+      "danger_level": "HIGH",
+      "shared_keys_count": 0
+    },
+    {
+      "source_table": "Airlines",
+      "source_key": "AirportTo",
+      "target_table": "runways",
+      "target_key": "he_ident",
+      "cardinality": "N:M (MANY-TO-MANY)",
+      "danger_level": "HIGH",
+      "shared_keys_count": 0
+    },
+    {
+      "source_table": "airports",
+      "source_key": "id",
+      "target_table": "runways",
+      "target_key": "id",
+      "cardinality": "1:1 (ONE-TO-ONE)",
+      "danger_level": "LOW",
+      "shared_keys_count": 0
+    },
+    {
+      "source_table": "airports",
+      "source_key": "id",
+      "target_table": "runways",
+      "target_key": "airport_ref",
+      "cardinality": "1:N (ONE-TO-MANY)",
+      "danger_level": "MEDIUM",
+      "shared_keys_count": 1784
+    },
+    {
+      "source_table": "airports",
+      "source_key": "ident",
+      "target_table": "runways",
+      "target_key": "airport_ref",
+      "cardinality": "1:N (ONE-TO-MANY)",
+      "danger_level": "MEDIUM",
+      "shared_keys_count": 0
+    },
+    {
+      "source_table": "airports",
+      "source_key": "ident",
+      "target_table": "runways",
+      "target_key": "airport_ident",
+      "cardinality": "1:N (ONE-TO-MANY)",
+      "danger_level": "MEDIUM",
+      "shared_keys_count": 1784
+    },
+    {
+      "source_table": "airports",
+      "source_key": "ident",
+      "target_table": "runways",
+      "target_key": "le_ident",
+      "cardinality": "1:N (ONE-TO-MANY)",
+      "danger_level": "MEDIUM",
+      "shared_keys_count": 4
+    },
+    {
+      "source_table": "airports",
+      "source_key": "ident",
+      "target_table": "runways",
+      "target_key": "he_ident",
+      "cardinality": "1:N (ONE-TO-MANY)",
+      "danger_level": "MEDIUM",
+      "shared_keys_count": 0
+    },
+    {
+      "source_table": "airports",
+      "source_key": "gps_code",
+      "target_table": "runways",
+      "target_key": "airport_ident",
+      "cardinality": "1:N (ONE-TO-MANY)",
+      "danger_level": "MEDIUM",
+      "shared_keys_count": 1541
+    },
+    {
+      "source_table": "airports",
+      "source_key": "iata_code",
+      "target_table": "runways",
+      "target_key": "airport_ref",
+      "cardinality": "1:N (ONE-TO-MANY)",
+      "danger_level": "MEDIUM",
+      "shared_keys_count": 0
+    },
+    {
+      "source_table": "airports",
+      "source_key": "iata_code",
+      "target_table": "runways",
+      "target_key": "airport_ident",
+      "cardinality": "1:N (ONE-TO-MANY)",
+      "danger_level": "MEDIUM",
+      "shared_keys_count": 0
+    },
+    {
+      "source_table": "airports",
+      "source_key": "iata_code",
+      "target_table": "runways",
+      "target_key": "le_ident",
+      "cardinality": "1:N (ONE-TO-MANY)",
+      "danger_level": "MEDIUM",
+      "shared_keys_count": 0
+    },
+    {
+      "source_table": "airports",
+      "source_key": "iata_code",
+      "target_table": "runways",
+      "target_key": "he_ident",
+      "cardinality": "1:N (ONE-TO-MANY)",
+      "danger_level": "MEDIUM",
+      "shared_keys_count": 0
+    },
+    {
+      "source_table": "airports",
+      "source_key": "local_code",
+      "target_table": "runways",
+      "target_key": "airport_ident",
+      "cardinality": "1:N (ONE-TO-MANY)",
+      "danger_level": "MEDIUM",
+      "shared_keys_count": 1583
+    }
+  ],
+  "cardinality_hazards": [
+    {
+      "table_pair": [
+        "airports",
+        "Airlines"
+      ],
+      "hazard": "1-TO-MANY MULTIPLICITY HAZARD (airports.ident -> Airlines.AirportFrom)",
+      "rule": "Table 'Airlines' has duplicate keys for 'AirportFrom'. Merging into 'airports' will duplicate fact rows.",
+      "defense_action": "Table 'Airlines' MUST be pre-aggregated 1:1 on 'AirportFrom' before join."
+    },
+    {
+      "table_pair": [
+        "airports",
+        "Airlines"
+      ],
+      "hazard": "1-TO-MANY MULTIPLICITY HAZARD (airports.iata_code -> Airlines.AirportFrom)",
+      "rule": "Table 'Airlines' has duplicate keys for 'AirportFrom'. Merging into 'airports' will duplicate fact rows.",
+      "defense_action": "Table 'Airlines' MUST be pre-aggregated 1:1 on 'AirportFrom' before join."
+    },
+    {
+      "table_pair": [
+        "airports",
+        "Airlines"
+      ],
+      "hazard": "1-TO-MANY MULTIPLICITY HAZARD (airports.ident -> Airlines.AirportTo)",
+      "rule": "Table 'Airlines' has duplicate keys for 'AirportTo'. Merging into 'airports' will duplicate fact rows.",
+      "defense_action": "Table 'Airlines' MUST be pre-aggregated 1:1 on 'AirportTo' before join."
+    },
+    {
+      "table_pair": [
+        "airports",
+        "Airlines"
+      ],
+      "hazard": "1-TO-MANY MULTIPLICITY HAZARD (airports.iata_code -> Airlines.AirportTo)",
+      "rule": "Table 'Airlines' has duplicate keys for 'AirportTo'. Merging into 'airports' will duplicate fact rows.",
+      "defense_action": "Table 'Airlines' MUST be pre-aggregated 1:1 on 'AirportTo' before join."
+    },
+    {
+      "table_pair": [
+        "Airlines",
+        "runways"
+      ],
+      "hazard": "CRITICAL MANY-TO-MANY HAZARD (Airlines.AirportFrom <-> runways.airport_ref)",
+      "rule": "Both 'Airlines' and 'runways' contain duplicate keys.",
+      "defense_action": "Requires a dedicated bridge table or pre-aggregation to prevent exponential row explosion."
+    },
+    {
+      "table_pair": [
+        "Airlines",
+        "runways"
+      ],
+      "hazard": "CRITICAL MANY-TO-MANY HAZARD (Airlines.AirportFrom <-> runways.airport_ident)",
+      "rule": "Both 'Airlines' and 'runways' contain duplicate keys.",
+      "defense_action": "Requires a dedicated bridge table or pre-aggregation to prevent exponential row explosion."
+    },
+    {
+      "table_pair": [
+        "Airlines",
+        "runways"
+      ],
+      "hazard": "CRITICAL MANY-TO-MANY HAZARD (Airlines.AirportFrom <-> runways.le_ident)",
+      "rule": "Both 'Airlines' and 'runways' contain duplicate keys.",
+      "defense_action": "Requires a dedicated bridge table or pre-aggregation to prevent exponential row explosion."
+    },
+    {
+      "table_pair": [
+        "Airlines",
+        "runways"
+      ],
+      "hazard": "CRITICAL MANY-TO-MANY HAZARD (Airlines.AirportFrom <-> runways.he_ident)",
+      "rule": "Both 'Airlines' and 'runways' contain duplicate keys.",
+      "defense_action": "Requires a dedicated bridge table or pre-aggregation to prevent exponential row explosion."
+    },
+    {
+      "table_pair": [
+        "Airlines",
+        "runways"
+      ],
+      "hazard": "CRITICAL MANY-TO-MANY HAZARD (Airlines.AirportTo <-> runways.airport_ref)",
+      "rule": "Both 'Airlines' and 'runways' contain duplicate keys.",
+      "defense_action": "Requires a dedicated bridge table or pre-aggregation to prevent exponential row explosion."
+    },
+    {
+      "table_pair": [
+        "Airlines",
+        "runways"
+      ],
+      "hazard": "CRITICAL MANY-TO-MANY HAZARD (Airlines.AirportTo <-> runways.airport_ident)",
+      "rule": "Both 'Airlines' and 'runways' contain duplicate keys.",
+      "defense_action": "Requires a dedicated bridge table or pre-aggregation to prevent exponential row explosion."
+    },
+    {
+      "table_pair": [
+        "Airlines",
+        "runways"
+      ],
+      "hazard": "CRITICAL MANY-TO-MANY HAZARD (Airlines.AirportTo <-> runways.le_ident)",
+      "rule": "Both 'Airlines' and 'runways' contain duplicate keys.",
+      "defense_action": "Requires a dedicated bridge table or pre-aggregation to prevent exponential row explosion."
+    },
+    {
+      "table_pair": [
+        "Airlines",
+        "runways"
+      ],
+      "hazard": "CRITICAL MANY-TO-MANY HAZARD (Airlines.AirportTo <-> runways.he_ident)",
+      "rule": "Both 'Airlines' and 'runways' contain duplicate keys.",
+      "defense_action": "Requires a dedicated bridge table or pre-aggregation to prevent exponential row explosion."
+    },
+    {
+      "table_pair": [
+        "airports",
+        "runways"
+      ],
+      "hazard": "1-TO-MANY MULTIPLICITY HAZARD (airports.id -> runways.airport_ref)",
+      "rule": "Table 'runways' has duplicate keys for 'airport_ref'. Merging into 'airports' will duplicate fact rows.",
+      "defense_action": "Table 'runways' MUST be pre-aggregated 1:1 on 'airport_ref' before join."
+    },
+    {
+      "table_pair": [
+        "airports",
+        "runways"
+      ],
+      "hazard": "1-TO-MANY MULTIPLICITY HAZARD (airports.ident -> runways.airport_ref)",
+      "rule": "Table 'runways' has duplicate keys for 'airport_ref'. Merging into 'airports' will duplicate fact rows.",
+      "defense_action": "Table 'runways' MUST be pre-aggregated 1:1 on 'airport_ref' before join."
+    },
+    {
+      "table_pair": [
+        "airports",
+        "runways"
+      ],
+      "hazard": "1-TO-MANY MULTIPLICITY HAZARD (airports.ident -> runways.airport_ident)",
+      "rule": "Table 'runways' has duplicate keys for 'airport_ident'. Merging into 'airports' will duplicate fact rows.",
+      "defense_action": "Table 'runways' MUST be pre-aggregated 1:1 on 'airport_ident' before join."
+    },
+    {
+      "table_pair": [
+        "airports",
+        "runways"
+      ],
+      "hazard": "1-TO-MANY MULTIPLICITY HAZARD (airports.ident -> runways.le_ident)",
+      "rule": "Table 'runways' has duplicate keys for 'le_ident'. Merging into 'airports' will duplicate fact rows.",
+      "defense_action": "Table 'runways' MUST be pre-aggregated 1:1 on 'le_ident' before join."
+    },
+    {
+      "table_pair": [
+        "airports",
+        "runways"
+      ],
+      "hazard": "1-TO-MANY MULTIPLICITY HAZARD (airports.ident -> runways.he_ident)",
+      "rule": "Table 'runways' has duplicate keys for 'he_ident'. Merging into 'airports' will duplicate fact rows.",
+      "defense_action": "Table 'runways' MUST be pre-aggregated 1:1 on 'he_ident' before join."
+    },
+    {
+      "table_pair": [
+        "airports",
+        "runways"
+      ],
+      "hazard": "1-TO-MANY MULTIPLICITY HAZARD (airports.gps_code -> runways.airport_ident)",
+      "rule": "Table 'runways' has duplicate keys for 'airport_ident'. Merging into 'airports' will duplicate fact rows.",
+      "defense_action": "Table 'runways' MUST be pre-aggregated 1:1 on 'airport_ident' before join."
+    },
+    {
+      "table_pair": [
+        "airports",
+        "runways"
+      ],
+      "hazard": "1-TO-MANY MULTIPLICITY HAZARD (airports.iata_code -> runways.airport_ref)",
+      "rule": "Table 'runways' has duplicate keys for 'airport_ref'. Merging into 'airports' will duplicate fact rows.",
+      "defense_action": "Table 'runways' MUST be pre-aggregated 1:1 on 'airport_ref' before join."
+    },
+    {
+      "table_pair": [
+        "airports",
+        "runways"
+      ],
+      "hazard": "1-TO-MANY MULTIPLICITY HAZARD (airports.iata_code -> runways.airport_ident)",
+      "rule": "Table 'runways' has duplicate keys for 'airport_ident'. Merging into 'airports' will duplicate fact rows.",
+      "defense_action": "Table 'runways' MUST be pre-aggregated 1:1 on 'airport_ident' before join."
+    },
+    {
+      "table_pair": [
+        "airports",
+        "runways"
+      ],
+      "hazard": "1-TO-MANY MULTIPLICITY HAZARD (airports.iata_code -> runways.le_ident)",
+      "rule": "Table 'runways' has duplicate keys for 'le_ident'. Merging into 'airports' will duplicate fact rows.",
+      "defense_action": "Table 'runways' MUST be pre-aggregated 1:1 on 'le_ident' before join."
+    },
+    {
+      "table_pair": [
+        "airports",
+        "runways"
+      ],
+      "hazard": "1-TO-MANY MULTIPLICITY HAZARD (airports.iata_code -> runways.he_ident)",
+      "rule": "Table 'runways' has duplicate keys for 'he_ident'. Merging into 'airports' will duplicate fact rows.",
+      "defense_action": "Table 'runways' MUST be pre-aggregated 1:1 on 'he_ident' before join."
+    },
+    {
+      "table_pair": [
+        "airports",
+        "runways"
+      ],
+      "hazard": "1-TO-MANY MULTIPLICITY HAZARD (airports.local_code -> runways.airport_ident)",
+      "rule": "Table 'runways' has duplicate keys for 'airport_ident'. Merging into 'airports' will duplicate fact rows.",
+      "defense_action": "Table 'runways' MUST be pre-aggregated 1:1 on 'airport_ident' before join."
+    },
+    {
+      "table_pair": [
+        "Airlines",
+        "Dimension_Lookup"
+      ],
+      "hazard": "DUAL/MULTI FOREIGN KEY REFERENCE IN 'Airlines'",
+      "rule": "Table 'Airlines' references dimensions with paired roles (AirportFrom & AirportTo).",
+      "defense_action": "Requires dual joins with role prefixes (e.g. 'from_' and 'to_')."
+    }
+  ],
+  "composite_key_relations": [],
+  "sentinel_warnings": []
+}

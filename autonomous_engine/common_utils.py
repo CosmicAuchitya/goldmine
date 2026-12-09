@@ -11,8 +11,10 @@ across multiple pipeline stages.
 import ast
 import os
 import re
+import shutil
+import zipfile
 from pathlib import Path
-from typing import Dict, List, Optional, Set
+from typing import Dict, List, Optional, Set, Union
 
 
 FORBIDDEN_ETL_IMPORTS: Set[str] = {
@@ -285,3 +287,120 @@ def resolve_safe_workspace_path(user_path: str, workspace_root: Optional[Path] =
             f"Security Violation: Path '{user_path}' resolves outside workspace root '{root}'."
         )
     return resolved
+
+
+FACT_PARQUET_FILENAME = "bi_ready_fact.parquet"
+ENRICHED_FACT_PARQUET_FILENAME = "bi_enriched_fact.parquet"
+LEGACY_FACT_PARQUET_ALIASES = ("fact_bi_ready.parquet",)
+
+
+def locate_primary_fact_parquet(
+    out_dir: Union[str, Path],
+    allow_legacy: bool = True,
+) -> Optional[Path]:
+    """
+    Canonical primary fact Parquet resolver used across all DataX-Ray stages.
+    Resolution precedence:
+      1. Canonical `bi_ready_fact.parquet`
+      2. Optional legacy aliases (`fact_bi_ready.parquet`) when `allow_legacy=True`
+      3. Non-enriched `*fact*.parquet`, then `bi_ready_*.parquet`, then first non-enriched `*.parquet`
+    Strictly never returns `bi_enriched_fact.parquet` (or any `*enriched*.parquet`).
+    """
+    out = Path(out_dir)
+    if not out.exists():
+        return None
+
+    primary = out / FACT_PARQUET_FILENAME
+    if primary.exists() and primary.is_file():
+        return primary
+
+    if allow_legacy:
+        for alias in LEGACY_FACT_PARQUET_ALIASES:
+            legacy = out / alias
+            if legacy.exists() and legacy.is_file():
+                return legacy
+
+    legacy_exclude = set() if allow_legacy else set(LEGACY_FACT_PARQUET_ALIASES)
+    non_enriched = [
+        p for p in sorted(out.glob("*.parquet"))
+        if p.is_file()
+        and "enriched" not in p.name.lower()
+        and p.name not in legacy_exclude
+    ]
+    for p in non_enriched:
+        if "fact" in p.name.lower():
+            return p
+    for p in non_enriched:
+        if p.name.lower().startswith("bi_ready_"):
+            return p
+    if non_enriched:
+        return non_enriched[0]
+    return None
+
+
+MAX_UNCOMPRESSED_BYTES = 2 * 1024 * 1024 * 1024  # 2 GB ZIP safety ceiling
+
+
+def safe_extract_zip(
+    zip_path: Path,
+    dest_dir: Path,
+    max_bytes: int = MAX_UNCOMPRESSED_BYTES,
+    flatten_tabular: bool = False,
+) -> None:
+    """
+    Extracts a ZIP archive safely into dest_dir while blocking:
+    1. Zip-Slip path traversal ('../', absolute paths, drive letters)
+    2. Symbolic link archive entries
+    3. Decompression bombs exceeding max_bytes
+    """
+    dest_root = dest_dir.resolve()
+    dest_root.mkdir(parents=True, exist_ok=True)
+    total_uncompressed = 0
+
+    with zipfile.ZipFile(zip_path, "r") as zf:
+        for member in zf.infolist():
+            is_symlink = ((member.external_attr >> 16) & 0o170000) == 0o120000
+            if is_symlink:
+                raise ValueError(f"Security Violation: Refusing symlink entry '{member.filename}' in archive.")
+
+            target_path = (dest_root / member.filename).resolve()
+            if not target_path.is_relative_to(dest_root):
+                raise ValueError(
+                    f"Security Violation (Zip-Slip Blocked): Archive entry '{member.filename}' escapes '{dest_root}'."
+                )
+
+            total_uncompressed += max(member.file_size, 0)
+            if total_uncompressed > max_bytes:
+                raise ValueError(
+                    f"Security Violation (Zip-Bomb Blocked): Uncompressed archive size exceeds {max_bytes:,} bytes."
+                )
+
+        tabular_exts = {".csv", ".tsv", ".txt", ".xlsx", ".xls", ".parquet"}
+        for member in zf.infolist():
+            norm_parts = [p for p in Path(member.filename).parts if p not in ("", ".")]
+            if not norm_parts:
+                continue
+            fname = norm_parts[-1]
+            if any(p == "__MACOSX" for p in norm_parts) or fname.startswith("._") or fname in (".DS_Store", "Thumbs.db", "desktop.ini"):
+                continue
+
+            if member.is_dir():
+                target_path = (dest_root / member.filename).resolve()
+                target_path.mkdir(parents=True, exist_ok=True)
+                continue
+
+            ext_low = Path(fname).suffix.lower()
+            if flatten_tabular and len(norm_parts) > 1 and ext_low in tabular_exts:
+                flat_target = (dest_root / fname).resolve()
+                if flat_target.exists():
+                    parent_tag = "_".join(norm_parts[:-1]).replace(" ", "_")
+                    flat_target = (dest_root / f"{parent_tag}__{fname}").resolve()
+                if not flat_target.is_relative_to(dest_root):
+                    raise ValueError(f"Security Violation (Zip-Slip Blocked): Archive entry '{member.filename}' escapes '{dest_root}'.")
+                with zf.open(member, "r") as src, open(flat_target, "wb") as dst:
+                    shutil.copyfileobj(src, dst)
+            else:
+                target_path = (dest_root / member.filename).resolve()
+                target_path.parent.mkdir(parents=True, exist_ok=True)
+                with zf.open(member, "r") as src, open(target_path, "wb") as dst:
+                    shutil.copyfileobj(src, dst)

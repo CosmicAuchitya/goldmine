@@ -1,0 +1,41 @@
+{
+  "fact_table": "Airlines",
+  "fact_rows": 518556,
+  "joins": [
+    {
+      "table": "airports",
+      "join_type": "ROLE_PLAYING_STAR_JOIN",
+      "join_key": "AirportFrom/AirportTo -> iata_code",
+      "match_rate_pct": 99.99,
+      "status": "VERIFIED",
+      "columns_added": [
+        "origin_airport_type",
+        "origin_airport_name",
+        "origin_airport_latitude_deg",
+        "origin_airport_longitude_deg",
+        "origin_airport_elevation_ft",
+        "origin_airport_iso_country",
+        "origin_airport_municipality",
+        "dest_airport_type",
+        "dest_airport_name",
+        "dest_airport_latitude_deg",
+        "dest_airport_longitude_deg",
+        "dest_airport_elevation_ft",
+        "dest_airport_iso_country",
+        "dest_airport_municipality"
+      ]
+    },
+    {
+      "table": "runways",
+      "join_type": "TWO_HOP_SNOWFLAKE_AGGREGATED",
+      "join_key": "origin_airport_ident -> airport_ident (1:N pre-aggregated)",
+      "match_rate_pct": 99.99,
+      "status": "VERIFIED",
+      "columns_added": [
+        "origin_runway_count",
+        "origin_max_runway_length_ft",
+        "origin_pct_lighted_runways"
+      ]
+    }
+  ]
+}

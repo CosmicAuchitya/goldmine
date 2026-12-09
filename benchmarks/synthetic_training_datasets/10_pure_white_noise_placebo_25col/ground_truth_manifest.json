@@ -1,0 +1,13 @@
+{
+  "id": "10_pure_white_noise_placebo_25col",
+  "title": "25-Column Pure White-Noise Placebo (Must Trip Circuit-Breaker)",
+  "expected_target": "csat_bad",
+  "is_monetary": true,
+  "is_placebo": true,
+  "table_shapes": {
+    "placebo_survey.csv": [
+      900,
+      25
+    ]
+  }
+}

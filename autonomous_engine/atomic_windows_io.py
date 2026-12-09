@@ -17,12 +17,16 @@ import gc
 import os
 import sys
 import time
+import uuid
 from pathlib import Path
 from typing import Callable, Any
 import pandas as pd
 
-if sys.platform == "win32":
-    sys.stdout.reconfigure(encoding='utf-8')
+if sys.platform == "win32" and hasattr(sys.stdout, "reconfigure"):
+    try:
+        sys.stdout.reconfigure(encoding='utf-8')
+    except Exception:
+        pass
 
 def atomic_file_operation(target_path: Path, write_fn: Callable[[Path], Any], max_retries: int = 5) -> None:
     """
@@ -31,7 +35,7 @@ def atomic_file_operation(target_path: Path, write_fn: Callable[[Path], Any], ma
     p = Path(target_path)
     p.parent.mkdir(parents=True, exist_ok=True)
     
-    tmp_path = p.with_name(f"{p.stem}_tmp_{os.getpid()}_{int(time.time()*1000)}{p.suffix}")
+    tmp_path = p.with_name(f"{p.stem}_tmp_{os.getpid()}_{int(time.time()*1000)}_{uuid.uuid4().hex[:6]}{p.suffix}")
     
     # 1. Write to temporary staging file with auto-cleanup guard
     try:

@@ -72,6 +72,9 @@ _DB_MODULES = (
     "action_ledger.py",
     "decision_outcome_tracker.py",
     "worker_entry.py",
+    "rate_limiter.py",
+    "run_manager.py",
+    "token_usage_ledger.py",
 )
 
 
@@ -131,6 +134,9 @@ def verify_postgres_unified_ddl() -> Dict[str, Any]:
         "oauth_connections",
         "digest_schedules",
         "pipeline_runs",
+        "stage_telemetry",
+        "api_calls",
+        "api_token_usage",
         "decision_commitments",
     ]
     missing = [t for t in required_tables if f"CREATE TABLE IF NOT EXISTS {t}" not in ddl]

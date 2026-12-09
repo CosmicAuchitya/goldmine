@@ -1,0 +1,18 @@
+{
+  "id": "01_d2c_cod_rto_elasticity",
+  "title": "D2C COD RTO Elasticity, Indian ₹ & Post-Event Leakage",
+  "expected_target": "rto_failed",
+  "expected_operating_model": "d2c_marketplace",
+  "is_monetary": true,
+  "is_placebo": false,
+  "blocked_leakage_cols": [
+    "return_reason"
+  ],
+  "requires_negative_pnl": true,
+  "table_shapes": {
+    "orders.csv": [
+      900,
+      8
+    ]
+  }
+}

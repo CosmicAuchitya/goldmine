@@ -30,7 +30,7 @@ def is_synthetic_column(col_name: str, blueprint: Optional[Dict[str, Any]] = Non
     These must not be used as real financial ledgers, primary dimensions, or primary confounders.
     """
     c = str(col_name).strip().lower()
-    c_norm = re.sub(r'[\s\-]+', '_', c)
+    c_norm = re.sub(r'[.\s\-]+', '_', c).strip('_')
     if blueprint and isinstance(blueprint, dict):
         for f in blueprint.get("forensic_enrichment_columns", []):
             f_name = f.split("=")[0].strip().lower() if "=" in str(f) else str(f).strip().lower()
@@ -42,14 +42,29 @@ def is_synthetic_column(col_name: str, blueprint: Optional[Dict[str, Any]] = Non
         '_score', '_flag', '_surrogate', '_index', '_impurity', '_is_target', '_penalty',
         '_penalty_index', '_spend_velocity', '_risk_index', '_friction_index'
     )
-    if any(c_norm.endswith(s) for s in synthetic_suffixes):
-        return True
-    if any(k in c_norm for k in [
+    # Explicit synthetic derivation markers always remain synthetic unless a physical raw column was renamed cleanly
+    _always_synthetic_markers = (
         'friction_penalty', 'market_friction', 'service_friction',
-        'penalty_index', 'spend_velocity', 'penalty_score', 'composite_risk', 'synthetic_'
-    ]):
+        'penalty_index', 'spend_velocity', 'penalty_score', 'composite_risk', 'synthetic_',
+        '_zscore', '_scaled', '_normed', '_bin', '_bucket', '_tier', '_log', '_sq', '_impurity', '_is_target',
+    )
+    if any(k in c_norm for k in _always_synthetic_markers) or c_norm.startswith(('fact_', '_', 'surrogate_')):
         return True
-    if c_norm.startswith(('fact_', '_', 'surrogate_')):
+    # Preserve genuine raw business ratios/scores/pct/flags (e.g. debt_burden_ratio, workplace_score, promo_rebate_pct)
+    # unless explicitly enumerated in blueprint['forensic_enrichment_columns'] (checked above).
+    _physical_domain_roots = (
+        'debt', 'burden', 'credit', 'loan', 'income', 'dti', 'ltv', 'util',
+        'discount', 'rebate', 'promo', 'margin', 'tax', 'gst', 'interest',
+        'commission', 'increment', 'salary', 'pay', 'loss', 'claim', 'sla',
+        'nps', 'csat', 'satisfaction', 'workplace', 'balance', 'happiness',
+        'health', 'churn', 'retention', 'conversion', 'bounce', 'exit',
+        'click', 'engagement', 'coverage', 'efficiency', 'yield', 'savings',
+        'repayment', 'occupancy', 'utilization', 'turnover', 'attendance',
+        'quality', 'bmi', 'glucose', 'blood_pressure', 'heart_rate', 'risk_proxy',
+    )
+    if any(tok in c_norm for tok in _physical_domain_roots):
+        return False
+    if any(c_norm.endswith(s) for s in synthetic_suffixes):
         return True
     return False
 
@@ -61,7 +76,7 @@ def is_demographic_attribute(col_name: str) -> bool:
     so operational business dimensions and outcomes are prioritized over personal attributes.
     """
     c = str(col_name).strip().lower()
-    c_norm = re.sub(r'[\s\-]+', '_', c)
+    c_norm = re.sub(r'[.\s\-]+', '_', c).strip('_')
     exact_demo = {
         'sex', 'gender', 'genero', 'género', 'gênero', 'sexe', 'geschlecht', 'sesso',
         'race', 'ethnicity', 'marital_status', 'maritalstatus', 'estado_civil', 'estadocivil',
@@ -89,7 +104,10 @@ def is_pseudo_numeric_identifier(col_name: str, series: Optional[pd.Series] = No
     if is_index_artifact(col_name, series):
         return True
     c_camel = re.sub(r'([a-z0-9])([A-Z])', r'\1_\2', str(col_name).strip()).lower()
-    c = re.sub(r'[\s\-]+', '_', c_camel)
+    c = re.sub(r'[.\s\-]+', '_', c_camel).strip('_')
+    # Block bare surrogate / record ID names universally (e.g. `id`, `uid`, `pk`, `seq`)
+    if c in {'id', 'uid', 'uuid', 'guid', 'pk', 'sk', 'sno', 'sr_no', 'sl_no', 'seq', 'seq_no', 'record_no', 'row_no'}:
+        return True
     # Explicit nominal number patterns (handles both snake_case and CamelCase like StockCode, InvoiceNo)
     nominal_patterns = (
         r'(?:\broom[\s_]*(?:number|num|no|id)\b|'
@@ -538,6 +556,232 @@ def get_shared_telemetry(df: pd.DataFrame) -> Dict[str, Any]:
         return _SHARED_TELEMETRY_STORE[key]
 
 
+def _map_target_column_to_binary(
+    df: pd.DataFrame,
+    target_col: str,
+    erp_credit_note_target: Optional[pd.Series] = None,
+    erp_credit_note_desc: Optional[str] = None,
+    pnl_loss_target: Optional[pd.Series] = None,
+    pnl_loss_desc: Optional[str] = None,
+) -> Tuple[pd.Series, str, List[str]]:
+    """
+    Canonical Binary Target Mapper (`1 = adverse/event, 0 = normal`) shared across
+    both target-candidate positive-yield validation and final target output.
+    """
+    s_raw = df[target_col]
+    is_num = pd.api.types.is_numeric_dtype(s_raw)
+    target_desc = f"{target_col} Adverse Breach"
+
+    unconditional_adverse = (
+        r'\b(?:bad|default|defaulted|charged off|chgoff|delinquent|fraud|fraudulent|'
+        r'churn|churned|attrition|attrited|defect|defective|fail|failed|failure|'
+        r'cancel|cancelled|canceled|delayed|delay|late|anomaly|substandard|poor|'
+        r'low quality|malignant|dead|death|deceased|fatal|fatality|injury|injured|injuries|'
+        r'harm|hospitalized|hospitalization|disability|life threatening|complication|malpractice|'
+        r'disease|stroke|diabetic|'
+        r'return|returned|rto|undelivered|rejected|lost|disputed|'
+        r'damaged|damage|spoiled|spoilage|corrupt|corrupted|broken|shortage|missing|stolen|'
+        r'breach|breached|excursion|overdue|expired|contaminated|chargeback|writeoff|write off|'
+        r'rework|scrap|scrapped|outage|downtime|unfulfilled|refused|bounced|declined|void|voided|'
+        r'unacceptable|dissatisfied|exited|abnormal|emergency|'
+        r'cancelado|cancelada|devuelto|devuelta|devolvido|devolvida|reembolsado|rechazado|rechazada|'
+        r'fallido|fallida|fallo|impagado|moroso|vencido|retrasado|retraso|dañado|danado|perdido|anulado|fraude|'
+        r'annulé|annule|retourné|retourne|remboursé|rembourse|échoué|echoue|refusé|refuse|retard|retardé|endommagé|impayé|défaut|'
+        r'storniert|retourniert|zurückgegeben|fehlgeschlagen|abgelehnt|verspätet|beschädigt|verloren|überfällig|zahlungsausfall|'
+        r'annullato|cancellato|reso|rimborsato|rifiutato|ritardo|danneggiato|scaduto)\b'
+    )
+    conditional_adverse = r'\b(?:1|yes|y|true|t|sim|si|ja|oui|high|high risk|severe|critical|positive|pos)\b'
+    col_denotes_adverse = any(k in target_col.lower() for k in [
+        'risk', 'default', 'churn', 'fraud', 'defect', 'fail', 'bad', 'loss', 'delay',
+        'late', 'cancel', 'disease', 'stroke', 'death', 'mortality', 'complication',
+        'severity', 'adverse_event', 'event_type', 'harm',
+        'attrition', 'anomaly', 'claim', 'target', 'label', 'class', 'outcome', 'status',
+        'estado', 'statut', 'stato', 'ergebnis', '状態', '状态', 'الحالة',
+        'test results', 'test_results', 'admission'
+    ])
+
+    raw_pos_labels: List[str] = []
+    if erp_credit_note_target is not None:
+        return erp_credit_note_target, (erp_credit_note_desc or f"{target_col} < 0 (ERP Return)"), [f"{target_col} < 0"]
+    if pnl_loss_target is not None:
+        return pnl_loss_target, (pnl_loss_desc or f"{target_col} < 0 (Money-Losing Order)"), [f"{target_col} < 0"]
+
+    if not is_num:
+        s_str = s_raw.astype(str).str.lower().str.strip()
+        s_str_norm = s_str.str.replace(r'[_\-/]+', ' ', regex=True).str.replace(r'\s+', ' ', regex=True).str.strip()
+        s_str_unneg = s_str_norm.str.replace(
+            r'\b(?:not|non|no|never|without)\s+(?:cancel\w*|default\w*|fraud\w*|return\w*|delay\w*|fail\w*|defect\w*|churn\w*|damage\w*|late|bad|abnormal|disput\w*|overdue)\b',
+            'healthy_non_adverse',
+            regex=True,
+        )
+        is_adv = s_str_unneg.str.contains(unconditional_adverse, regex=True)
+        non_latin_adverse_tokens = (
+            'वापस', 'वापसी', 'रिटर्न', 'रद्द', 'कैंसल', 'खराब', 'फेल', 'विफल', 'नुकसान', 'देरी', 'डिफ़ॉल्ट', 'टूटा',
+            'キャンセル', '取消', '返品', '返金', '失敗', '遅延', '破損', '未払', '不正',
+            '退货', '退款', '失败', '延迟', '损坏', '违约', '逾期',
+            'ملغي', 'مرتجع', 'مرفوض', 'فشل', 'متأخر', 'تالف', 'متعثر',
+            '취소', '반품', '환불', '실패', '지연', '파손', '연체',
+        )
+        is_adv_nl = s_str_norm.apply(lambda v: any(ht in v for ht in non_latin_adverse_tokens))
+        if is_adv_nl.any():
+            is_adv = is_adv | is_adv_nl
+        known_missing = {'unknown', 'none', 'null', 'nan', '', 'na', 'n/a'}
+        clean_mask = s_raw.notna() & ~s_str.isin(known_missing)
+        clean_unique = [str(v).lower().strip() for v in s_raw.dropna().unique() if str(v).lower().strip() not in known_missing]
+
+        if int((is_adv & clean_mask).sum()) == 0:
+            t2_adv = s_str_norm.str.contains(r'\b(?:malfunction|recall|warning|incident)\b', regex=True) & clean_mask
+            n_clean = max(int(clean_mask.sum()), 1)
+            if 0 < int(t2_adv.sum()) < int(0.95 * n_clean):
+                is_adv = t2_adv
+
+        n_clean_tot = max(int(clean_mask.sum()), 1)
+        if int((is_adv & clean_mask).sum()) >= int(0.98 * n_clean_tot):
+            t1_severe = s_str_norm.str.contains(
+                r'\b(?:dead|death|deceased|fatal|fatality|injury|injured|injuries|hospitalized|hospitalization|critical|severe|life threatening)\b',
+                regex=True,
+            ) & clean_mask
+            if 5 <= int(t1_severe.sum()) <= int(0.85 * n_clean_tot):
+                is_adv = t1_severe
+
+        if target_col.lower() == 'cut' and any(k in s_str.unique() for k in ['ideal', 'premium', 'fair']):
+            is_cut_sub = s_str.isin(['fair', 'good'])
+            binary_target = is_cut_sub.astype(int)
+            raw_pos_labels = sorted(s_raw[is_cut_sub].dropna().astype(str).unique().tolist())
+            target_desc = f"{target_col} in ['Fair', 'Good'] (Substandard Cut)"
+        elif any(k in target_col.lower() for k in ['quality', 'grade', 'rating', 'condition']) and s_str_norm.str.contains(
+            r'\b(?:low|poor|substandard|bad|weak|inferior|rejected|spoiled|grade\s*[cdf])\b', regex=True
+        ).any():
+            is_low_q = s_str_norm.str.contains(
+                r'\b(?:low|poor|substandard|bad|weak|inferior|rejected|spoiled|grade\s*[cdf])\b', regex=True
+            ) & clean_mask
+            binary_target = is_low_q.astype(int)
+            raw_pos_labels = sorted(s_raw[is_low_q].dropna().astype(str).unique().tolist())
+            target_desc = f"{target_col} Low / Substandard Quality"
+        elif is_adv.sum() > 0:
+            binary_target = is_adv.astype(int)
+            raw_pos_labels = sorted(s_raw[is_adv].dropna().astype(str).unique().tolist())
+            if len(raw_pos_labels) == 1:
+                target_desc = f"{target_col} == '{raw_pos_labels[0]}'"
+            elif raw_pos_labels:
+                target_desc = f"{target_col} in {raw_pos_labels[:5]}"
+            else:
+                target_desc = f"{target_col} Adverse State"
+        elif col_denotes_adverse:
+            is_cond = s_str_norm.str.contains(conditional_adverse, regex=True) & clean_mask
+            if is_cond.sum() > 0:
+                binary_target = is_cond.astype(int)
+                raw_pos_labels = sorted(s_raw[is_cond].dropna().astype(str).unique().tolist())
+                adv_name = s_raw[is_cond].iloc[0] if is_cond.sum() > 0 else 'Positive'
+                target_desc = f"{target_col} == {adv_name}"
+            elif len(clean_unique) == 2:
+                min_val = s_raw[clean_mask].value_counts().index[-1]
+                binary_target = ((s_raw == min_val) & clean_mask).astype(int)
+                raw_pos_labels = [str(min_val)]
+                target_desc = f"{target_col} == {min_val}"
+            else:
+                binary_target = pd.Series(0, index=df.index)
+        elif len(clean_unique) == 2:
+            is_pos = s_str_norm.str.contains(r'\b(?:good|success|pass|approved|performing|normal|clean)\b', regex=True)
+            if is_pos.sum() > 0:
+                adv_mask = (~is_pos) & clean_mask
+                binary_target = adv_mask.astype(int)
+                raw_pos_labels = sorted(s_raw[adv_mask].dropna().astype(str).unique().tolist())
+                target_desc = f"{target_col} Non-Good Event"
+            else:
+                min_val = s_raw[clean_mask].value_counts().index[-1]
+                binary_target = ((s_raw == min_val) & clean_mask).astype(int)
+                raw_pos_labels = [str(min_val)]
+                target_desc = f"{target_col} == {min_val}"
+        else:
+            binary_target = pd.Series(0, index=df.index)
+    else:
+        s_clean = pd.to_numeric(s_raw, errors='coerce').fillna(0)
+        if s_raw.nunique() <= 2 and set(s_clean.unique()).issubset({0, 1, 0.0, 1.0}):
+            tc_norm = re.sub(r'[.\-\s]+', '_', target_col.lower())
+            is_neg_prefix = any(k in tc_norm for k in ('not_', 'unpaid', 'non_', 'undelivered', 'incomplete', 'failed', 'default'))
+            if (not is_neg_prefix) and any(k in tc_norm for k in ['survive', 'survival', 'pass', 'retention', 'policy', 'approved', 'delivered', 'retained']):
+                binary_target = (s_clean == 0).astype(int)
+                raw_pos_labels = ["0"]
+                target_desc = f"{target_col} == 0 (Casualty / Mortality)" if any(k in tc_norm for k in ['survive', 'survival']) else f"{target_col} == 0 (Non-Compliant / Breach)"
+            else:
+                binary_target = s_clean.astype(int)
+                if pd.api.types.is_bool_dtype(s_raw) and tc_norm in {'revenue', 'converted', 'purchased', 'purchase', 'subscribed', 'response', 'clicked', 'won'}:
+                    raw_pos_labels = ["True"]
+                    target_desc = f"{target_col} == True (Purchase / Conversion)"
+                else:
+                    raw_pos_labels = ["1"]
+                    target_desc = f"{target_col} == 1"
+        elif any(k in target_col.lower() for k in ['quality', 'score', 'rating', 'grade']):
+            if s_clean.max() <= 5.5:
+                q25 = float(s_clean.quantile(0.25))
+                if q25 < s_clean.max() and q25 >= s_clean.min() and (s_clean <= q25).mean() <= 0.45:
+                    thresh = q25
+                elif (s_clean <= 3.8).sum() > 0:
+                    thresh = 3.8
+                else:
+                    thresh = 3.5
+            elif s_clean.max() <= 10.5:
+                q25 = float(s_clean.quantile(0.25))
+                if q25 < 5.0 and q25 >= s_clean.min():
+                    thresh = q25
+                elif s_clean.min() >= 5.0:
+                    thresh = q25
+                else:
+                    thresh = 5.0
+            else:
+                thresh = float(s_clean.quantile(0.25)) if s_clean.quantile(0.25) > 0 else float(s_clean.median())
+            if (s_clean <= thresh).sum() == len(s_clean) and s_clean.nunique() > 1:
+                thresh = float(s_clean.quantile(0.25))
+                if (s_clean <= thresh).sum() == len(s_clean):
+                    thresh = float(s_clean.min())
+            binary_target = (s_clean <= thresh).astype(int)
+            target_desc = f"{target_col} <= {thresh:.2f}"
+        elif any(k in target_col.lower() for k in ['dep_delay', 'arr_delay', 'delay']):
+            thresh = 15.0 if s_clean.max() >= 15 else float(s_clean.quantile(0.75))
+            binary_target = (s_clean > thresh).astype(int)
+            target_desc = f"{target_col} > {thresh:.0f} mins (Flight Delay)"
+        elif target_col.lower() in ['mpg', 'fuel_efficiency', 'mileage']:
+            thresh = 20.0 if ((s_clean <= 20).sum() > 0 and (s_clean <= 20).mean() <= 0.60) else float(s_clean.quantile(0.25))
+            binary_target = (s_clean <= thresh).astype(int)
+            target_desc = f"{target_col} <= {thresh:.1f} mpg (Low Fuel Efficiency)"
+        elif any(k in target_col.lower() for k in ['house_value', 'property_value', 'asset_value', 'stream', 'streams', 'sales', 'revenue', 'view', 'views', 'profit', 'yield', 'conversion', 'units', 'units_sold', 'quantity', 'qty', 'sold_qty', 'spend']):
+            if any(k in target_col.lower() for k in ['profit', 'margin', 'ebitda', 'net_income']) and 0.01 <= float((s_clean < 0).mean()) <= 0.48 and int((s_clean < 0).sum()) >= 5:
+                binary_target = (s_clean < 0).astype(int)
+                target_desc = f"{target_col} < 0 (Money-Losing / Negative Profit Orders)"
+            else:
+                thresh = float(s_clean.quantile(0.25)) if s_clean.quantile(0.25) > 0 else float(s_clean.median())
+                binary_target = (s_clean <= thresh).astype(int)
+                if 'value' in target_col.lower():
+                    target_desc = f"{target_col} <= ${thresh:,.0f} (Distressed Asset Valuation)"
+                elif target_col.lower().strip() in ('units', 'units_sold', 'sold_qty', 'quantity', 'qty', 'order_qty', 'billed_qty'):
+                    target_desc = f"{target_col} <= {thresh:.0f} (Slow-Moving / Low Sales Velocity)"
+                else:
+                    target_desc = f"{target_col} <= {thresh:.2f}"
+        else:
+            if col_denotes_adverse:
+                thresh = float(s_clean.median())
+                binary_target = (s_clean > thresh).astype(int)
+                target_desc = f"{target_col} > {thresh:.2f}"
+            else:
+                thresh = float(s_clean.quantile(0.25))
+                binary_target = (s_clean <= thresh).astype(int)
+                target_desc = f"{target_col} <= {thresh:.2f}"
+    return binary_target, target_desc, raw_pos_labels
+
+
+def _has_valid_binary_yield(df: pd.DataFrame, col_name: str) -> bool:
+    """True when mapping `col_name` yields both minority and majority classes."""
+    if len(df) < 4:
+        return True
+    try:
+        bt, _, _ = _map_target_column_to_binary(df, col_name)
+        pos = int(bt.sum())
+        return 0 < pos < len(bt)
+    except Exception:
+        return False
+
+
 def resolve_canonical_target_and_cost(
     df: pd.DataFrame,
     blueprint: Optional[Dict[str, Any]] = None,
@@ -579,10 +823,11 @@ def resolve_canonical_target_and_cost(
     target_keywords = [
         'not_fully_paid', 'not.fully.paid', 'unpaid', 'charged_off', 'charge_off', 'delinquent', 'writeoff', 'write_off',
         'is_rto', 'rto_flag', 'rto_status',
+        'no_show', 'no-show', 'noshow', 'dropout', 'absent', 'absenteeism', 'missed',
         'loan_status', 'loanstatus', 'claim_status', 'claim', 'death', 'mortality', 'fatal', 'fatality', 'crash', 'collision', 'fire', 'injured', 'injury',
         'event_type', 'adverse_event', 'severity', 'complication', 'harm', 'malfunction', 'churn', 'fraud', 'default', 'stroke',
-        'readmit', 'attrition', 'satisfaction', 'dissatisfied', 'exited', 'failure', 'fail', 'defect', 'fault', 'incident', 'hazard', 'reach', 'ontime',
-        'on_time', 'time_y', 'y_n', 'cancel', 'is_returned', 'returned', 'refund', 'chargeback', 'error', 'late', 'delay', 'smoker', 'survived', 'survival', 'cut',
+        'readmit', 'attrition', 'reached_on_time', 'on_time', 'ontime', 'satisfaction', 'dissatisfied', 'exited', 'failure', 'fail', 'defect', 'fault', 'incident', 'hazard', 'reach',
+        'time_y', 'y_n', 'cancel', 'is_returned', 'returned', 'refund', 'chargeback', 'error', 'late', 'delay', 'smoker', 'survived', 'survival', 'cut',
         'risk', 'outcome', 'status', 'event', 'target', 'label', 'class', 'quality',
         'grade', 'rating', 'score', 'test results', 'test_results', 'test result',
         'admission type', 'admission_type', 'diagnosis', 'abnormal', 'emergency',
@@ -674,20 +919,43 @@ def resolve_canonical_target_and_cost(
             and not is_index_artifact(c)
             for c in cols
         )
-        if not is_bad_bp and not is_artifact and not is_spatial and not (is_monetary and has_discrete_targets) and not (is_continuous_delay_driver and has_discrete_targets) and not (is_historical_counter and has_discrete_targets) and not (is_demographic and has_discrete_targets) and not (is_high_card_non_outcome and has_discrete_targets):
+        is_unresolved_bp = False
+        try:
+            _bp_pol = resolve_target_polarity(bp_cand, f"{bp_cand} == 1")
+            if _bp_pol == "UNRESOLVED":
+                _strong_resolved_exists = any(
+                    c != bp_cand
+                    and not is_index_artifact(c)
+                    and not is_demographic_attribute(c)
+                    and not c.lower().endswith(('_id', '_key', '_code', '_num'))
+                    and not bool(re.search(r'(?:^|_)(?:previous|prior|past|no_of|num_of|number_of|count_of)_', re.sub(r'[.\-\s]+', '_', c.lower())))
+                    and any(_matches_target_kw(c, k) for k in target_keywords)
+                    and resolve_target_polarity(c, f"{c} == 1") != "UNRESOLVED"
+                    and _has_valid_binary_yield(df, c)
+                    for c in cols
+                )
+                if _strong_resolved_exists:
+                    is_unresolved_bp = True
+        except Exception:
+            is_unresolved_bp = False
+        if not is_bad_bp and not is_artifact and not is_spatial and not is_unresolved_bp and not (is_monetary and has_discrete_targets) and not (is_continuous_delay_driver and has_discrete_targets) and not (is_historical_counter and has_discrete_targets) and not (is_demographic and has_discrete_targets) and not (is_high_card_non_outcome and has_discrete_targets):
             target_col = bp_cand
             _from_blueprint_hint = True
     if not target_col:
         has_spatial = 'x' in [col.lower() for col in cols] and 'y' in [col.lower() for col in cols]
         if has_spatial:
             canonical_targets = [
-                'dep_delay', 'arr_delay', 'delay', 'mpg', 'is_canceled', 'booking_status', 'churn', 'death_event', 'crash', 'survived', 'survival', 'cut', 'outcome',
+                'dep_delay', 'arr_delay', 'delay', 'mpg', 'no_show', 'no-show', 'noshow', 'dropout',
+                'reached.on.time_y.n', 'reached_on_time',
+                'is_canceled', 'booking_status', 'churn', 'death_event', 'crash', 'survived', 'survival', 'cut', 'outcome',
                 'deposit', 'subscribed', 'smoker', 'default', 'fraud', 'customer stratification rating',
                 'median_house_value', 'payment', 'target', 'response', 'label'
             ]
         else:
             canonical_targets = [
-                'dep_delay', 'arr_delay', 'delay', 'mpg', 'y', 'target', 'response', 'label', 'deposit', 'subscribed', 'is_canceled', 'booking_status', 'is_returned', 'churn',
+                'dep_delay', 'arr_delay', 'delay', 'mpg', 'not.fully.paid', 'not_fully_paid',
+                'no_show', 'no-show', 'noshow', 'dropout', 'reached.on.time_y.n', 'reached_on_time',
+                'y', 'target', 'response', 'label', 'deposit', 'subscribed', 'is_canceled', 'booking_status', 'is_returned', 'churn',
                 'death_event', 'crash', 'smoker', 'survived', 'survival', 'cut', 'outcome', 'default', 'fraud',
                 'customer stratification rating', 'median_house_value', 'payment'
             ]
@@ -736,17 +1004,19 @@ def resolve_canonical_target_and_cost(
                 continue
             is_rating_scale = any(_matches_target_kw(c, k) for k in ['rating', 'quality', 'score', 'grade']) and pd.api.types.is_numeric_dtype(df[c]) and (df[c].nunique() <= 100 or (df[c].min() >= 0 and df[c].max() <= 10.5))
             is_multi_status = (_matches_target_kw(c, 'status') or _matches_target_kw(c, 'outcome')) and (not pd.api.types.is_numeric_dtype(df[c])) and (2 <= df[c].nunique() <= 25)
-            if (any(_matches_target_kw(c, k) for k in target_keywords)) and (df[c].nunique() <= 10 or is_rating_scale or is_multi_status) and not c_norm.endswith(('_id', '_key', '_code', '_num')):
+            if (any(_matches_target_kw(c, k) for k in target_keywords) or (df[c].nunique(dropna=True) == 2 and c_norm.endswith(('_left', '_quit', '_resigned', '_terminated', '_departed', '_gaya', '_chhoda')))) and (df[c].nunique() <= 10 or is_rating_scale or is_multi_status) and not c_norm.endswith(('_id', '_key', '_code', '_num')):
                 if c_low == 'class' and any(val in ['eco', 'business', 'first'] for val in df[c].astype(str).str.lower().unique()):
                     continue
                 target_candidates.append(c)
         
         priority_targets = [
             'not_fully_paid', 'unpaid', 'charged_off', 'charge_off', 'chgoff', 'delinquent', 'is_rto',
-            'loan_status', 'loanstatus', 'claim_status', 'claim', 'death', 'mortality', 'fatal', 'fatality', 'crash', 'collision', 'fire', 'injured', 'injury',
+            'no_show', 'no-show', 'noshow', 'dropout', 'absent', 'missed',
+            'loan_status', 'loanstatus', 'claim_status', 'fraud', 'churn', 'default', 'attrition', 'defect', 'defective', 'failure', 'fault',
+            '_left', '_quit', '_resigned', '_terminated', '_departed', '_gaya', '_chhoda',
+            'claim', 'death', 'mortality', 'fatal', 'fatality', 'crash', 'collision', 'fire', 'injured', 'injury',
             'adverse_event', 'event_type', 'severity', 'complication', 'harm', 'malfunction',
-            'churn', 'fraud', 'default', 'stroke', 'attrition',
-            'readmit', 'satisfaction', 'exited', 'cancel', 'reached_on_time', 'on_time', 'ontime', 'order_status', 'delivery_status', 'fulfillment_status', 'payment_status',
+            'stroke', 'readmit', 'reached_on_time', 'reached.on.time_y.n', 'on_time', 'ontime', 'satisfaction', 'exited', 'cancel', 'order_status', 'delivery_status', 'fulfillment_status', 'payment_status',
             'smoker', 'survived', 'survival', 'cut', 'outcome', 'incident', 'hazard', 'fail', 'status', 'event', 'delay',
             'late', 'risk', 'quality', 'grade', 'rating', 'test results', 'test_results', 'test result', 'abnormal', 'emergency'
         ]
@@ -756,7 +1026,7 @@ def resolve_canonical_target_and_cost(
             r'defect|fail|failed|failure|cancel|cancelled|canceled|delayed|delay|late|returned|rto|rejected|overdue|writeoff|write off|'
             r'injury|injured|injuries|harm|dead|death|deceased|fatal|fatality|hospitalized|hospitalization|complication|malfunction|recall|critical|severe)\b'
         )
-        _flag_status_cols = {'revolver_status', 'revolverstatus', 'marital_status', 'maritalstatus', 'employment_status', 'tax_status'}
+        _flag_status_cols = {'revolver_status', 'revolverstatus', 'marital_status', 'maritalstatus', 'family_status', 'familystatus', 'employment_status', 'tax_status'}
 
         def _cand_sort_key(col: str) -> Tuple[int, int, int]:
             c_l = col.lower()
@@ -771,27 +1041,40 @@ def resolve_canonical_target_and_cost(
             kw_rank = next((i for i, pt in enumerate(priority_targets) if pt in c_l or pt in c_n), 999)
             if kw_rank < _generic_idx and is_structural_class == 0:
                 return (0, kw_rank, 0)
-            is_flag = 1 if (c_l in _flag_status_cols or c_n in _flag_status_cols) else 0
+            is_flag = 1 if (c_l in _flag_status_cols or c_n in _flag_status_cols or is_demographic_attribute(col)) else 0
             return (1, is_structural_class * 20 + is_flag * 10 + has_adv_val, kw_rank)
 
         target_candidates.sort(key=_cand_sort_key)
-        if target_candidates:
-            target_col = target_candidates[0]
+        # Positive-Yield Guard: never let a 0-yield status/class/grade attribute hijack valid positive-yield candidates
+        yield_candidates = [c for c in target_candidates if _has_valid_binary_yield(df, c)]
+        if yield_candidates:
+            target_col = yield_candidates[0]
+        elif target_candidates:
+            # Only fall back to 0-yield candidate if Step 1.3 has NO true non-demographic binary outcome column
+            _top_c = target_candidates[0]
+            _top_c_norm = re.sub(r'[.\-\s]+', '_', _top_c.lower())
+            if _top_c.lower() not in _flag_status_cols and _top_c_norm not in _flag_status_cols and not is_demographic_attribute(_top_c) and pd.api.types.is_numeric_dtype(df[_top_c]):
+                target_col = _top_c
 
-    # 1.3 Binary fallback (avoid input policy/calendar/promotional lever flag columns; prefer rightmost outcome column)
+    # 1.3 Binary fallback (avoid input policy/calendar/promotional lever flag columns; prefer outcome-named binary columns)
     _fallback_input_binary_cols: List[str] = []
     if not target_col:
         _input_flag_tokens = (
             'policy', 'approved', 'eligible', 'has_', 'is_active', 'is_member', 'is_vip',
-            'verified', 'consent', 'opted', 'weekend', 'holiday', 'weekday',
+            'verified', 'consent', 'opted', 'weekend', 'holiday', 'weekday', 'adult_flag',
             'feature', 'display', 'tpr', 'promo', 'promotion', 'on_sale', 'in_ad',
             'circular', 'endcap', 'bogo', 'markdown', 'is_promo', 'is_featured',
-            'is_displayed', 'discount_flag', 'coupon_flag',
+            'is_displayed', 'discount_flag', 'coupon_flag', 'extra_shift', 'overtime', 'over_time',
+        )
+        _outcome_bin_suffixes = (
+            '_left', '_churn', '_churned', '_exit', '_exited', '_quit', '_resigned', '_departed',
+            '_lost', '_gaya', '_chhoda', '_failed', '_clicked', '_converted', '_won', '_income',
         )
         def _is_true_binary_outcome_col(col_c: str) -> bool:
-            if df[col_c].nunique() != 2:
+            if df[col_c].nunique(dropna=True) != 2:
                 return False
             cl_c = col_c.lower().strip()
+            c_n = re.sub(r'[.\-\s]+', '_', cl_c).strip('_')
             _non_outcome_dim_tokens = (
                 'price', 'cost', 'spend', 'amount', 'salary', 'income', 'fee', 'fare', 'rent',
                 'area', 'size', 'sqft', 'parking', 'baskets',
@@ -799,9 +1082,13 @@ def resolve_canonical_target_and_cost(
                 'store', 'branch', 'warehouse', 'region', 'state', 'city', 'country',
                 'segment', 'seg_value', 'channel', 'product', 'item', 'description',
             )
-            if any(k in cl_c for k in _non_outcome_dim_tokens):
-                return False
-            if pd.api.types.is_numeric_dtype(df[col_c]) and not pd.api.types.is_bool_dtype(df[col_c]):
+            # Only block monetary tokens (`income`, `salary`, `fee`) when column is numeric, NOT categorical outcomes like `'<=50K'/'>50K'`
+            is_num_c = pd.api.types.is_numeric_dtype(df[col_c]) and not pd.api.types.is_bool_dtype(df[col_c])
+            _num_only_tokens = {'price', 'cost', 'spend', 'amount', 'salary', 'income', 'fee', 'fare', 'rent'}
+            for k in _non_outcome_dim_tokens:
+                if k in c_n and (is_num_c or k not in _num_only_tokens):
+                    return False
+            if is_num_c:
                 u_num = set(pd.to_numeric(df[col_c], errors='coerce').dropna().unique())
                 if not u_num.issubset({0, 1, 0.0, 1.0}):
                     return False
@@ -822,15 +1109,27 @@ def resolve_canonical_target_and_cost(
         ]
         _fallback_input_binary_cols = strictly_binary
         cand_bin = non_policy_binary
+        outcome_named_bin = [
+            c for c in cand_bin
+            if (
+                re.sub(r'[.\-\s]+', '_', c.lower()).strip('_') in {'income', 'click', 'left', 'attrition', 'churn', 'exited', 'default'}
+                or re.sub(r'[.\-\s]+', '_', c.lower()).strip('_').endswith(_outcome_bin_suffixes)
+            )
+            and _has_valid_binary_yield(df, c)
+        ]
         yes_no_cols = [
             c for c in cand_bin
             if any(str(val).strip().lower() in ['yes', 'y', '1', 'true', 't', 'sim', 'si'] for val in df[c].dropna().unique())
             and not is_demographic_attribute(c)
+            and _has_valid_binary_yield(df, c)
         ]
-        if yes_no_cols:
+        if outcome_named_bin:
+            target_col = outcome_named_bin[-1]
+        elif yes_no_cols:
             target_col = yes_no_cols[-1]
         elif cand_bin:
-            target_col = cand_bin[-1]
+            valid_cbin = [c for c in cand_bin if _has_valid_binary_yield(df, c)]
+            target_col = valid_cbin[-1] if valid_cbin else cand_bin[-1]
 
     # 1.4 Raw ERP Invoice Credit-Note / Negative-Quantity Return Auto-Detector (Tally/SAP/Shopify/UK Retail)
     erp_credit_note_target: Optional[pd.Series] = None
@@ -956,236 +1255,14 @@ def resolve_canonical_target_and_cost(
     # -------------------------------------------------------------
     # 2. Canonical Binary Target Mapping (_is_target_event: 1 = adverse, 0 = normal)
     # -------------------------------------------------------------
-    s_raw = df[target_col]
-    is_num = pd.api.types.is_numeric_dtype(s_raw)
-    target_desc = f"{target_col} Adverse Breach"
-
-    # Define unambiguous global adverse tokens (English, Spanish, Portuguese, French, German, Italian + ERP snake_case)
-    unconditional_adverse = (
-        r'\b(?:bad|default|defaulted|charged off|chgoff|delinquent|fraud|fraudulent|'
-        r'churn|churned|attrition|attrited|defect|defective|fail|failed|failure|'
-        r'cancel|cancelled|canceled|delayed|delay|late|anomaly|substandard|poor|'
-        r'low quality|malignant|dead|death|deceased|fatal|fatality|injury|injured|injuries|'
-        r'harm|hospitalized|hospitalization|disability|life threatening|complication|malpractice|'
-        r'disease|stroke|diabetic|'
-        r'return|returned|rto|undelivered|rejected|lost|disputed|'
-        r'damaged|damage|spoiled|spoilage|corrupt|corrupted|broken|shortage|missing|stolen|'
-        r'breach|breached|excursion|overdue|expired|contaminated|chargeback|writeoff|write off|'
-        r'rework|scrap|scrapped|outage|downtime|unfulfilled|refused|bounced|declined|void|voided|'
-        r'unacceptable|dissatisfied|exited|abnormal|emergency|'
-        r'cancelado|cancelada|devuelto|devuelta|devolvido|devolvida|reembolsado|rechazado|rechazada|'
-        r'fallido|fallida|fallo|impagado|moroso|vencido|retrasado|retraso|dañado|danado|perdido|anulado|fraude|'
-        r'annulé|annule|retourné|retourne|remboursé|rembourse|échoué|echoue|refusé|refuse|retard|retardé|endommagé|impayé|défaut|'
-        r'storniert|retourniert|zurückgegeben|fehlgeschlagen|abgelehnt|verspätet|beschädigt|verloren|überfällig|zahlungsausfall|'
-        r'annullato|cancellato|reso|rimborsato|rifiutato|ritardo|danneggiato|scaduto)\b'
+    binary_target, target_desc, raw_pos_labels = _map_target_column_to_binary(
+        df,
+        target_col,
+        erp_credit_note_target=erp_credit_note_target,
+        erp_credit_note_desc=erp_credit_note_desc,
+        pnl_loss_target=pnl_loss_target,
+        pnl_loss_desc=pnl_loss_desc,
     )
-    # Conditional adverse tokens (only adverse if target column denotes risk/failure/default)
-    conditional_adverse = r'\b(?:1|yes|y|true|t|sim|si|ja|oui|high|high risk|severe|critical|positive|pos)\b'
-    col_denotes_adverse = any(k in target_col.lower() for k in [
-        'risk', 'default', 'churn', 'fraud', 'defect', 'fail', 'bad', 'loss', 'delay',
-        'late', 'cancel', 'disease', 'stroke', 'death', 'mortality', 'complication',
-        'severity', 'adverse_event', 'event_type', 'harm',
-        'attrition', 'anomaly', 'claim', 'target', 'label', 'class', 'outcome', 'status',
-        'estado', 'statut', 'stato', 'ergebnis', '状態', '状态', 'الحالة',
-        'test results', 'test_results', 'admission'
-    ])
-
-    raw_pos_labels: List[str] = []
-    if erp_credit_note_target is not None:
-        binary_target = erp_credit_note_target
-        raw_pos_labels = [f"{target_col} < 0"]
-        target_desc = erp_credit_note_desc or f"{target_col} < 0 (ERP Return)"
-    elif pnl_loss_target is not None:
-        binary_target = pnl_loss_target
-        raw_pos_labels = [f"{target_col} < 0"]
-        target_desc = pnl_loss_desc or f"{target_col} < 0 (Money-Losing Order)"
-    elif not is_num:
-        s_str = s_raw.astype(str).str.lower().str.strip()
-        # Normalize ERP snake_case / kebab-case / slash codes (e.g. Delayed_SLA_Breach -> delayed sla breach)
-        # Neutralize negated healthy statuses ('Not_Canceled', 'Non_Default', 'No_Return') BEFORE matching adverse tokens!
-        s_str_norm = s_str.str.replace(r'[_\-/]+', ' ', regex=True).str.replace(r'\s+', ' ', regex=True).str.strip()
-        s_str_unneg = s_str_norm.str.replace(
-            r'\b(?:not|non|no|never|without)\s+(?:cancel\w*|default\w*|fraud\w*|return\w*|delay\w*|fail\w*|defect\w*|churn\w*|damage\w*|late|bad|abnormal|disput\w*|overdue)\b',
-            'healthy_non_adverse',
-            regex=True,
-        )
-        is_adv = s_str_unneg.str.contains(unconditional_adverse, regex=True)
-        # Also match non-Latin global adverse status terms (Devanagari Hindi, Japanese, Chinese, Arabic, Korean)
-        non_latin_adverse_tokens = (
-            'वापस', 'वापसी', 'रिटर्न', 'रद्द', 'कैंसल', 'खराब', 'फेल', 'विफल', 'नुकसान', 'देरी', 'डिफ़ॉल्ट', 'टूटा',
-            'キャンセル', '取消', '返品', '返金', '失敗', '遅延', '破損', '未払', '不正',
-            '退货', '退款', '失败', '延迟', '损坏', '违约', '逾期',
-            'ملغي', 'مرتجع', 'مرفوض', 'فشل', 'متأخر', 'تالف', 'متعثر',
-            '취소', '반품', '환불', '실패', '지연', '파손', '연체',
-        )
-        is_adv_nl = s_str_norm.apply(lambda v: any(ht in v for ht in non_latin_adverse_tokens))
-        if is_adv_nl.any():
-            is_adv = is_adv | is_adv_nl
-        # Exclude sentinel missing value tokens from being considered genuine adverse or non-adverse categories
-        known_missing = {'unknown', 'none', 'null', 'nan', '', 'na', 'n/a'}
-        clean_mask = s_raw.notna() & ~s_str.isin(known_missing)
-        clean_unique = [str(v).lower().strip() for v in s_raw.dropna().unique() if str(v).lower().strip() not in known_missing]
-
-        # Tier-2 equipment malfunction/recall fallback when no Tier-1 harm/failure tokens matched
-        if int((is_adv & clean_mask).sum()) == 0:
-            t2_adv = s_str_norm.str.contains(r'\b(?:malfunction|recall|warning|incident)\b', regex=True) & clean_mask
-            n_clean = max(int(clean_mask.sum()), 1)
-            if 0 < int(t2_adv.sum()) < int(0.95 * n_clean):
-                is_adv = t2_adv
-
-        # Anti-saturation safeguard: if broad adverse tokens match >= 98% of records (multi-tier log), isolate severe tier
-        n_clean_tot = max(int(clean_mask.sum()), 1)
-        if int((is_adv & clean_mask).sum()) >= int(0.98 * n_clean_tot):
-            t1_severe = s_str_norm.str.contains(
-                r'\b(?:dead|death|deceased|fatal|fatality|injury|injured|injuries|hospitalized|hospitalization|critical|severe|life threatening)\b',
-                regex=True,
-            ) & clean_mask
-            if 5 <= int(t1_severe.sum()) <= int(0.85 * n_clean_tot):
-                is_adv = t1_severe
-
-        raw_pos_labels: List[str] = []
-        if target_col.lower() == 'cut' and any(k in s_str.unique() for k in ['ideal', 'premium', 'fair']):
-            is_cut_sub = s_str.isin(['fair', 'good'])
-            binary_target = is_cut_sub.astype(int)
-            raw_pos_labels = sorted(s_raw[is_cut_sub].dropna().astype(str).unique().tolist())
-            target_desc = f"{target_col} in ['Fair', 'Good'] (Substandard Cut)"
-        elif any(k in target_col.lower() for k in ['quality', 'grade', 'rating', 'condition']) and s_str_norm.str.contains(
-            r'\b(?:low|poor|substandard|bad|weak|inferior|rejected|spoiled|grade\s*[cdf])\b', regex=True
-        ).any():
-            is_low_q = s_str_norm.str.contains(
-                r'\b(?:low|poor|substandard|bad|weak|inferior|rejected|spoiled|grade\s*[cdf])\b', regex=True
-            ) & clean_mask
-            binary_target = is_low_q.astype(int)
-            raw_pos_labels = sorted(s_raw[is_low_q].dropna().astype(str).unique().tolist())
-            target_desc = f"{target_col} Low / Substandard Quality"
-        elif is_adv.sum() > 0:
-            binary_target = is_adv.astype(int)
-            raw_pos_labels = sorted(s_raw[is_adv].dropna().astype(str).unique().tolist())
-            if len(raw_pos_labels) == 1:
-                target_desc = f"{target_col} == '{raw_pos_labels[0]}'"
-            elif raw_pos_labels:
-                target_desc = f"{target_col} in {raw_pos_labels[:5]}"
-            else:
-                target_desc = f"{target_col} Adverse State"
-        elif col_denotes_adverse:
-            is_cond = s_str_norm.str.contains(conditional_adverse, regex=True) & clean_mask
-            if is_cond.sum() > 0:
-                binary_target = is_cond.astype(int)
-                raw_pos_labels = sorted(s_raw[is_cond].dropna().astype(str).unique().tolist())
-                adv_name = s_raw[is_cond].iloc[0] if is_cond.sum() > 0 else 'Positive'
-                target_desc = f"{target_col} == {adv_name}"
-            elif len(clean_unique) == 2:
-                # Minority class as adverse among clean records
-                min_val = s_raw[clean_mask].value_counts().index[-1]
-                binary_target = ((s_raw == min_val) & clean_mask).astype(int)
-                raw_pos_labels = [str(min_val)]
-                target_desc = f"{target_col} == {min_val}"
-            else:
-                binary_target = pd.Series(0, index=df.index)
-        elif len(clean_unique) == 2:
-            # Positive column name (e.g. good/bad): look for 'good', 'success', 'pass', '0', 'no'
-            is_pos = s_str_norm.str.contains(r'\b(?:good|success|pass|approved|performing|normal|clean)\b', regex=True)
-            if is_pos.sum() > 0:
-                adv_mask = (~is_pos) & clean_mask
-                binary_target = adv_mask.astype(int)
-                raw_pos_labels = sorted(s_raw[adv_mask].dropna().astype(str).unique().tolist())
-                target_desc = f"{target_col} Non-Good Event"
-            else:
-                min_val = s_raw[clean_mask].value_counts().index[-1]
-                binary_target = ((s_raw == min_val) & clean_mask).astype(int)
-                raw_pos_labels = [str(min_val)]
-                target_desc = f"{target_col} == {min_val}"
-        else:
-            binary_target = pd.Series(0, index=df.index)
-    else:
-        raw_pos_labels = []
-        s_clean = pd.to_numeric(s_raw, errors='coerce').fillna(0)
-        if s_raw.nunique() <= 2 and set(s_clean.unique()).issubset({0, 1, 0.0, 1.0}):
-            tc_norm = re.sub(r'[.\-\s]+', '_', target_col.lower())
-            is_neg_prefix = any(k in tc_norm for k in ('not_', 'unpaid', 'non_', 'undelivered', 'incomplete', 'failed', 'default'))
-            if (not is_neg_prefix) and any(k in tc_norm for k in ['survive', 'survival', 'pass', 'retention', 'policy', 'approved', 'delivered', 'retained']):
-                binary_target = (s_clean == 0).astype(int)
-                raw_pos_labels = ["0"]
-                target_desc = f"{target_col} == 0 (Casualty / Mortality)" if any(k in tc_norm for k in ['survive', 'survival']) else f"{target_col} == 0 (Non-Compliant / Breach)"
-            else:
-                binary_target = s_clean.astype(int)
-                if pd.api.types.is_bool_dtype(s_raw) and tc_norm in {'revenue', 'converted', 'purchased', 'purchase', 'subscribed', 'response', 'clicked', 'won'}:
-                    raw_pos_labels = ["True"]
-                    target_desc = f"{target_col} == True (Purchase / Conversion)"
-                else:
-                    raw_pos_labels = ["1"]
-                    target_desc = f"{target_col} == 1"
-        elif any(k in target_col.lower() for k in ['quality', 'score', 'rating', 'grade']):
-            # For quality ratings (e.g. 1 to 5, or 1 to 10): lower ratings are adverse
-            if s_clean.max() <= 5.5:
-                # 5-star scale (e.g. Amazon, app stores, hospitality): adverse is substandard rating
-                q25 = float(s_clean.quantile(0.25))
-                if q25 < s_clean.max() and q25 >= s_clean.min() and (s_clean <= q25).mean() <= 0.45:
-                    thresh = q25
-                elif (s_clean <= 3.8).sum() > 0:
-                    thresh = 3.8
-                else:
-                    thresh = 3.5
-            elif s_clean.max() <= 10.5:
-                # 10-point scale: adverse is <= 5.0 (or bottom quartile if lower)
-                q25 = float(s_clean.quantile(0.25))
-                if q25 < 5.0 and q25 >= s_clean.min():
-                    thresh = q25
-                elif s_clean.min() >= 5.0:
-                    thresh = q25
-                else:
-                    thresh = 5.0
-            else:
-                thresh = float(s_clean.quantile(0.25)) if s_clean.quantile(0.25) > 0 else float(s_clean.median())
-            
-            # Ensure thresh never captures 100% or 0% of records if variation exists
-            if (s_clean <= thresh).sum() == len(s_clean) and s_clean.nunique() > 1:
-                thresh = float(s_clean.quantile(0.25))
-                if (s_clean <= thresh).sum() == len(s_clean):
-                    thresh = float(s_clean.min())
-            binary_target = (s_clean <= thresh).astype(int)
-            target_desc = f"{target_col} <= {thresh:.2f}"
-        elif any(k in target_col.lower() for k in ['dep_delay', 'arr_delay', 'delay']):
-            # Aviation FAA / DOT delay threshold (15 minutes or more past scheduled time)
-            if s_clean.max() >= 15:
-                thresh = 15.0
-            else:
-                thresh = float(s_clean.quantile(0.75))
-            binary_target = (s_clean > thresh).astype(int)
-            target_desc = f"{target_col} > {thresh:.0f} mins (Flight Delay)"
-        elif target_col.lower() in ['mpg', 'fuel_efficiency', 'mileage']:
-            # Automotive fleet fuel efficiency: <= 20 mpg low fuel economy breach (fuel guzzlers)
-            if (s_clean <= 20).sum() > 0 and (s_clean <= 20).mean() <= 0.60:
-                thresh = 20.0
-            else:
-                thresh = float(s_clean.quantile(0.25))
-            binary_target = (s_clean <= thresh).astype(int)
-            target_desc = f"{target_col} <= {thresh:.1f} mpg (Low Fuel Efficiency)"
-        elif any(k in target_col.lower() for k in ['house_value', 'property_value', 'asset_value', 'stream', 'streams', 'sales', 'revenue', 'view', 'views', 'profit', 'yield', 'conversion', 'units', 'units_sold', 'quantity', 'qty', 'sold_qty', 'spend']):
-            # If profit/yield column contains real money-losing orders (< 0), classify Profit < 0 directly
-            if any(k in target_col.lower() for k in ['profit', 'margin', 'ebitda', 'net_income']) and 0.01 <= float((s_clean < 0).mean()) <= 0.48 and int((s_clean < 0).sum()) >= 5:
-                binary_target = (s_clean < 0).astype(int)
-                target_desc = f"{target_col} < 0 (Money-Losing / Negative Profit Orders)"
-            else:
-                # For valuation/volume/yield metrics: bottom quartile is adverse underperformance / distressed valuation
-                thresh = float(s_clean.quantile(0.25)) if s_clean.quantile(0.25) > 0 else float(s_clean.median())
-                binary_target = (s_clean <= thresh).astype(int)
-                if 'value' in target_col.lower():
-                    target_desc = f"{target_col} <= ${thresh:,.0f} (Distressed Asset Valuation)"
-                elif target_col.lower().strip() in ('units', 'units_sold', 'sold_qty', 'quantity', 'qty', 'order_qty', 'billed_qty'):
-                    target_desc = f"{target_col} <= {thresh:.0f} (Slow-Moving / Low Sales Velocity)"
-                else:
-                    target_desc = f"{target_col} <= {thresh:.2f}"
-        else:
-            # Default continuous target: if name denotes adverse, upper median is bad; else lower quartile is bad
-            if col_denotes_adverse:
-                thresh = float(s_clean.median())
-                binary_target = (s_clean > thresh).astype(int)
-                target_desc = f"{target_col} > {thresh:.2f}"
-            else:
-                thresh = float(s_clean.quantile(0.25))
-                binary_target = (s_clean <= thresh).astype(int)
-                target_desc = f"{target_col} <= {thresh:.2f}"
 
     # -------------------------------------------------------------
     # 3. Canonical Physical Financial / Cost Column Detection

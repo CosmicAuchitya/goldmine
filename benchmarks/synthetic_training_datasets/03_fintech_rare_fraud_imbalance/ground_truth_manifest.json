@@ -1,0 +1,15 @@
+{
+  "id": "03_fintech_rare_fraud_imbalance",
+  "title": "FinTech 0.6%-1.5% Rare Fraud Imbalance & Loan Exposure",
+  "expected_target": "is_fraud",
+  "expected_operating_model": "fintech_credit_lending",
+  "is_monetary": true,
+  "is_placebo": false,
+  "requires_imbalance_guard": true,
+  "table_shapes": {
+    "credit_txns.csv": [
+      2000,
+      6
+    ]
+  }
+}

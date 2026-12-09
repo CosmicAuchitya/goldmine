@@ -1,0 +1,623 @@
+{
+  "experiment": "4-Year Real Indian Dairy 4-Part Progressive Backward-Learning & Noise-Immunity Audit (2019-2022)",
+  "elapsed_sec": 66.92,
+  "dataset_source": "C:\\Users\\91945\\OneDrive\\Desktop\\XXX\\Ai aotumation learning\\user_test_datasets\\indian_dairy_goods_kaggle.csv",
+  "periods": {
+    "part1_2019": {
+      "rows": 1109,
+      "spoilage_risk_pct": 24.89,
+      "mean_revenue_inr": 13740.59
+    },
+    "part2_2020": {
+      "rows": 1125,
+      "spoilage_risk_pct": 25.87,
+      "mean_revenue_inr": 13186.13
+    },
+    "part3_2021": {
+      "rows": 1056,
+      "spoilage_risk_pct": 25.85,
+      "mean_revenue_inr": 13794.21
+    },
+    "part4_2022": {
+      "rows": 1035,
+      "spoilage_risk_pct": 26.96,
+      "mean_revenue_inr": 13618.6
+    }
+  },
+  "track_a_commercial_and_noise_honesty": {
+    "blind_commercial_p1": {
+      "label": "p1_blind_commercial",
+      "train_rows": 1109,
+      "target_col": "Reorder Quantity (liters/kg)",
+      "cost_col": "Approx. Total Revenue(INR)",
+      "unit_symbol": "\u20b9",
+      "playbook_id": "manufacturing_scada",
+      "operating_model_id": "agri_dairy_coldchain",
+      "sdm_domain_key": "agri_dairy_quality",
+      "algorithm": "3-Fold Multi-Model Ensemble [HGB(80%) + ExtraTrees(10%) + Logistic(10%)] + Platt Calibrated",
+      "confidence_tier": "LOW",
+      "train_oof_auc": 0.5563,
+      "train_ece_pct": 0.73,
+      "strategic_is_significant": false,
+      "strategic_bottleneck": "Location = Madhya Pradesh",
+      "top_drivers": [
+        {
+          "feature": "Product Name",
+          "type": "categorical",
+          "auc_drop": 0.0301,
+          "fold_win_count": 2,
+          "fold_total": 3,
+          "is_fold_stable": true,
+          "importance_pct": 28.6
+        },
+        {
+          "feature": "Customer Location",
+          "type": "categorical",
+          "auc_drop": 0.0243,
+          "fold_win_count": 3,
+          "fold_total": 3,
+          "is_fold_stable": true,
+          "importance_pct": 23.1
+        },
+        {
+          "feature": "Location",
+          "type": "categorical",
+          "auc_drop": 0.0207,
+          "fold_win_count": 3,
+          "fold_total": 3,
+          "is_fold_stable": true,
+          "importance_pct": 19.6
+        },
+        {
+          "feature": "Approx. Total Revenue(INR)",
+          "type": "numeric",
+          "auc_drop": 0.0153,
+          "fold_win_count": 2,
+          "fold_total": 3,
+          "is_fold_stable": true,
+          "importance_pct": 14.5
+        },
+        {
+          "feature": "Total Value",
+          "type": "numeric",
+          "auc_drop": 0.0074,
+          "fold_win_count": 2,
+          "fold_total": 3,
+          "is_fold_stable": true,
+          "importance_pct": 7.0
+        }
+      ],
+      "boardroom_shutdown_verdict": null
+    },
+    "noise_ablation_low_revenue_p1": {
+      "label": "p1_revenue_noise",
+      "train_rows": 1109,
+      "target_col": "low_revenue_risk",
+      "cost_col": "Price per Unit",
+      "unit_symbol": "\u20b9",
+      "playbook_id": "manufacturing_scada",
+      "operating_model_id": "agri_dairy_coldchain",
+      "sdm_domain_key": "agri_dairy_quality",
+      "algorithm": "3-Fold Multi-Model Ensemble [HGB(35%) + Logistic(65%)] + Platt Calibrated",
+      "confidence_tier": "HIGH",
+      "train_oof_auc": 0.9821,
+      "train_ece_pct": 1.93,
+      "strategic_is_significant": true,
+      "strategic_bottleneck": "Quantity (liters/kg) in (1.169, 247.81]",
+      "top_drivers": [
+        {
+          "feature": "Quantity (liters/kg)",
+          "type": "numeric",
+          "auc_drop": 0.4944,
+          "fold_win_count": 3,
+          "fold_total": 3,
+          "is_fold_stable": true,
+          "importance_pct": 70.1
+        },
+        {
+          "feature": "Quantity in Stock (liters/kg)",
+          "type": "numeric",
+          "auc_drop": 0.185,
+          "fold_win_count": 3,
+          "fold_total": 3,
+          "is_fold_stable": true,
+          "importance_pct": 26.2
+        },
+        {
+          "feature": "Price per Unit (sold)",
+          "type": "numeric",
+          "auc_drop": 0.0125,
+          "fold_win_count": 3,
+          "fold_total": 3,
+          "is_fold_stable": true,
+          "importance_pct": 1.8
+        },
+        {
+          "feature": "Price per Unit",
+          "type": "numeric",
+          "auc_drop": 0.0083,
+          "fold_win_count": 2,
+          "fold_total": 3,
+          "is_fold_stable": true,
+          "importance_pct": 1.2
+        },
+        {
+          "feature": "Shelf Life (days)",
+          "type": "numeric",
+          "auc_drop": 0.0007,
+          "fold_win_count": 0,
+          "fold_total": 3,
+          "is_fold_stable": false,
+          "importance_pct": 0.1
+        }
+      ],
+      "boardroom_shutdown_verdict": null
+    }
+  },
+  "track_b1_coldchain_full": {
+    "p1_summary": {
+      "label": "cc_p1",
+      "train_rows": 1109,
+      "target_col": "high_spoilage_risk",
+      "cost_col": "Approx. Total Revenue(INR)",
+      "unit_symbol": "\u20b9",
+      "playbook_id": "manufacturing_scada",
+      "operating_model_id": "agri_dairy_coldchain",
+      "sdm_domain_key": "agri_dairy_quality",
+      "algorithm": "3-Fold Multi-Model Ensemble [HGB(50%) + ExtraTrees(25%) + Logistic(25%)]",
+      "confidence_tier": "HIGH",
+      "train_oof_auc": 0.9719,
+      "train_ece_pct": 4.2,
+      "strategic_is_significant": true,
+      "strategic_bottleneck": "Product Name = Curd",
+      "top_drivers": [
+        {
+          "feature": "Product Name",
+          "type": "categorical",
+          "auc_drop": 0.3083,
+          "fold_win_count": 3,
+          "fold_total": 3,
+          "is_fold_stable": true,
+          "importance_pct": 84.7
+        },
+        {
+          "feature": "Storage Condition",
+          "type": "categorical",
+          "auc_drop": 0.0456,
+          "fold_win_count": 3,
+          "fold_total": 3,
+          "is_fold_stable": true,
+          "importance_pct": 12.5
+        },
+        {
+          "feature": "Customer Location",
+          "type": "categorical",
+          "auc_drop": 0.0025,
+          "fold_win_count": 2,
+          "fold_total": 3,
+          "is_fold_stable": true,
+          "importance_pct": 0.7
+        },
+        {
+          "feature": "Reorder Quantity (liters/kg)",
+          "type": "numeric",
+          "auc_drop": 0.0024,
+          "fold_win_count": 0,
+          "fold_total": 3,
+          "is_fold_stable": false,
+          "importance_pct": 0.7
+        },
+        {
+          "feature": "Location",
+          "type": "categorical",
+          "auc_drop": 0.0016,
+          "fold_win_count": 1,
+          "fold_total": 3,
+          "is_fold_stable": false,
+          "importance_pct": 0.4
+        }
+      ],
+      "boardroom_shutdown_verdict": "SUPPORTED_BY_DATA"
+    },
+    "p123_summary": {
+      "label": "cc_p123",
+      "train_rows": 3290,
+      "target_col": "high_spoilage_risk",
+      "cost_col": "Approx. Total Revenue(INR)",
+      "unit_symbol": "\u20b9",
+      "playbook_id": "manufacturing_scada",
+      "operating_model_id": "agri_dairy_coldchain",
+      "sdm_domain_key": "agri_dairy_quality",
+      "algorithm": "3-Fold Multi-Model Ensemble [HGB(20%) + ExtraTrees(15%) + Logistic(65%)]",
+      "confidence_tier": "HIGH",
+      "train_oof_auc": 0.9734,
+      "train_ece_pct": 2.57,
+      "strategic_is_significant": true,
+      "strategic_bottleneck": "Product Name = Curd",
+      "top_drivers": [
+        {
+          "feature": "Product Name",
+          "type": "categorical",
+          "auc_drop": 0.2593,
+          "fold_win_count": 3,
+          "fold_total": 3,
+          "is_fold_stable": true,
+          "importance_pct": 75.8
+        },
+        {
+          "feature": "Storage Condition",
+          "type": "categorical",
+          "auc_drop": 0.0712,
+          "fold_win_count": 3,
+          "fold_total": 3,
+          "is_fold_stable": true,
+          "importance_pct": 20.8
+        },
+        {
+          "feature": "Total Value",
+          "type": "numeric",
+          "auc_drop": 0.0025,
+          "fold_win_count": 1,
+          "fold_total": 3,
+          "is_fold_stable": false,
+          "importance_pct": 0.7
+        },
+        {
+          "feature": "Price per Unit",
+          "type": "numeric",
+          "auc_drop": 0.0019,
+          "fold_win_count": 0,
+          "fold_total": 3,
+          "is_fold_stable": false,
+          "importance_pct": 0.6
+        },
+        {
+          "feature": "Quantity in Stock (liters/kg)",
+          "type": "numeric",
+          "auc_drop": 0.0015,
+          "fold_win_count": 0,
+          "fold_total": 3,
+          "is_fold_stable": false,
+          "importance_pct": 0.4
+        }
+      ],
+      "boardroom_shutdown_verdict": "SUPPORTED_BY_DATA"
+    },
+    "evals": {
+      "p1_on_p2_2020": {
+        "rows": 1125,
+        "actual_events": 291,
+        "actual_rate_pct": 25.87,
+        "predicted_mean_rate_pct": 24.47,
+        "calibration_bias_pp": -1.4,
+        "ece_pct": 4.59,
+        "sealed_auc": 0.9702,
+        "top20_n": 225,
+        "top20_events_captured": 199,
+        "top20_precision_pct": 88.44,
+        "top20_capture_pct": 68.38,
+        "bottom20_rate_pct": 0.0,
+        "top20_vs_bot20_lift_x": 176.89
+      },
+      "p1_on_p3_2021": {
+        "rows": 1056,
+        "actual_events": 273,
+        "actual_rate_pct": 25.85,
+        "predicted_mean_rate_pct": 24.04,
+        "calibration_bias_pp": -1.81,
+        "ece_pct": 4.29,
+        "sealed_auc": 0.9796,
+        "top20_n": 212,
+        "top20_events_captured": 197,
+        "top20_precision_pct": 92.92,
+        "top20_capture_pct": 72.16,
+        "bottom20_rate_pct": 0.0,
+        "top20_vs_bot20_lift_x": 185.85
+      },
+      "p1_on_p4_2022": {
+        "rows": 1035,
+        "actual_events": 279,
+        "actual_rate_pct": 26.96,
+        "predicted_mean_rate_pct": 25.12,
+        "calibration_bias_pp": -1.83,
+        "ece_pct": 5.0,
+        "sealed_auc": 0.9709,
+        "top20_n": 207,
+        "top20_events_captured": 190,
+        "top20_precision_pct": 91.79,
+        "top20_capture_pct": 68.1,
+        "bottom20_rate_pct": 0.0,
+        "top20_vs_bot20_lift_x": 183.57
+      },
+      "p12_on_p3_2021": {
+        "rows": 1056,
+        "actual_events": 273,
+        "actual_rate_pct": 25.85,
+        "predicted_mean_rate_pct": 24.74,
+        "calibration_bias_pp": -1.11,
+        "ece_pct": 2.79,
+        "sealed_auc": 0.9779,
+        "top20_n": 212,
+        "top20_events_captured": 193,
+        "top20_precision_pct": 91.04,
+        "top20_capture_pct": 70.7,
+        "bottom20_rate_pct": 0.0,
+        "top20_vs_bot20_lift_x": 182.08
+      },
+      "p12_on_p4_2022": {
+        "rows": 1035,
+        "actual_events": 279,
+        "actual_rate_pct": 26.96,
+        "predicted_mean_rate_pct": 26.23,
+        "calibration_bias_pp": -0.73,
+        "ece_pct": 2.12,
+        "sealed_auc": 0.9771,
+        "top20_n": 207,
+        "top20_events_captured": 193,
+        "top20_precision_pct": 93.24,
+        "top20_capture_pct": 69.18,
+        "bottom20_rate_pct": 0.0,
+        "top20_vs_bot20_lift_x": 186.47
+      },
+      "p123_on_p4_2022": {
+        "rows": 1035,
+        "actual_events": 279,
+        "actual_rate_pct": 26.96,
+        "predicted_mean_rate_pct": 26.59,
+        "calibration_bias_pp": -0.36,
+        "ece_pct": 2.39,
+        "sealed_auc": 0.9755,
+        "top20_n": 207,
+        "top20_events_captured": 194,
+        "top20_precision_pct": 93.72,
+        "top20_capture_pct": 69.53,
+        "bottom20_rate_pct": 0.0,
+        "top20_vs_bot20_lift_x": 187.44
+      }
+    },
+    "p123_presets_verified_on_2022": [
+      {
+        "title_en": "Replace 'Milk' with 'Yogurt' (Product Name)",
+        "column": "Product Name",
+        "from_value": "Milk",
+        "to_value": "Yogurt",
+        "from_count": 103,
+        "to_count": 96,
+        "future_from_risk_pct": 58.25,
+        "future_to_risk_pct": 0.0,
+        "gap_pp": 58.25,
+        "direction_accurate": true
+      },
+      {
+        "title_en": "Replace 'Refrigerated' with 'Tetra Pack' (Storage Condition)",
+        "column": "Storage Condition",
+        "from_value": "Refrigerated",
+        "to_value": "Tetra Pack",
+        "from_count": 596,
+        "to_count": 43,
+        "future_from_risk_pct": 36.74,
+        "future_to_risk_pct": 0.0,
+        "gap_pp": 36.74,
+        "direction_accurate": true
+      }
+    ]
+  },
+  "track_b2_coldchain_no_product_ablation": {
+    "p1_summary": {
+      "label": "cc_noprod_p1",
+      "train_rows": 1109,
+      "target_col": "high_spoilage_risk",
+      "cost_col": "Approx. Total Revenue(INR)",
+      "unit_symbol": "\u20b9",
+      "playbook_id": "manufacturing_scada",
+      "operating_model_id": "agri_dairy_coldchain",
+      "sdm_domain_key": "agri_dairy_quality",
+      "algorithm": "3-Fold Multi-Model Ensemble [HGB(20%) + ExtraTrees(30%) + Logistic(50%)]",
+      "confidence_tier": "HIGH",
+      "train_oof_auc": 0.8468,
+      "train_ece_pct": 5.08,
+      "strategic_is_significant": true,
+      "strategic_bottleneck": "Storage Condition = Polythene Packet",
+      "top_drivers": [
+        {
+          "feature": "Storage Condition",
+          "type": "categorical",
+          "auc_drop": 0.282,
+          "fold_win_count": 3,
+          "fold_total": 3,
+          "is_fold_stable": true,
+          "importance_pct": 73.8
+        },
+        {
+          "feature": "Brand",
+          "type": "categorical",
+          "auc_drop": 0.0755,
+          "fold_win_count": 3,
+          "fold_total": 3,
+          "is_fold_stable": true,
+          "importance_pct": 19.8
+        },
+        {
+          "feature": "Approx. Total Revenue(INR)",
+          "type": "numeric",
+          "auc_drop": 0.0141,
+          "fold_win_count": 1,
+          "fold_total": 3,
+          "is_fold_stable": false,
+          "importance_pct": 3.7
+        },
+        {
+          "feature": "Reorder Quantity (liters/kg)",
+          "type": "numeric",
+          "auc_drop": 0.0025,
+          "fold_win_count": 2,
+          "fold_total": 3,
+          "is_fold_stable": true,
+          "importance_pct": 0.7
+        },
+        {
+          "feature": "Price per Unit (sold)",
+          "type": "numeric",
+          "auc_drop": 0.0023,
+          "fold_win_count": 1,
+          "fold_total": 3,
+          "is_fold_stable": false,
+          "importance_pct": 0.6
+        }
+      ],
+      "boardroom_shutdown_verdict": null
+    },
+    "p123_summary": {
+      "label": "cc_noprod_p123",
+      "train_rows": 3290,
+      "target_col": "high_spoilage_risk",
+      "cost_col": "Approx. Total Revenue(INR)",
+      "unit_symbol": "\u20b9",
+      "playbook_id": "manufacturing_scada",
+      "operating_model_id": "agri_dairy_coldchain",
+      "sdm_domain_key": "agri_dairy_quality",
+      "algorithm": "3-Fold Multi-Model Ensemble [HGB(35%) + ExtraTrees(20%) + Logistic(45%)]",
+      "confidence_tier": "HIGH",
+      "train_oof_auc": 0.87,
+      "train_ece_pct": 3.32,
+      "strategic_is_significant": true,
+      "strategic_bottleneck": "Storage Condition = Polythene Packet",
+      "top_drivers": [
+        {
+          "feature": "Storage Condition",
+          "type": "categorical",
+          "auc_drop": 0.309,
+          "fold_win_count": 3,
+          "fold_total": 3,
+          "is_fold_stable": true,
+          "importance_pct": 82.7
+        },
+        {
+          "feature": "Brand",
+          "type": "categorical",
+          "auc_drop": 0.0587,
+          "fold_win_count": 3,
+          "fold_total": 3,
+          "is_fold_stable": true,
+          "importance_pct": 15.7
+        },
+        {
+          "feature": "Minimum Stock Threshold (liters/kg)",
+          "type": "numeric",
+          "auc_drop": 0.0019,
+          "fold_win_count": 2,
+          "fold_total": 3,
+          "is_fold_stable": true,
+          "importance_pct": 0.5
+        },
+        {
+          "feature": "Farm Size",
+          "type": "categorical",
+          "auc_drop": 0.0019,
+          "fold_win_count": 0,
+          "fold_total": 3,
+          "is_fold_stable": false,
+          "importance_pct": 0.5
+        },
+        {
+          "feature": "Customer Location",
+          "type": "categorical",
+          "auc_drop": 0.0007,
+          "fold_win_count": 0,
+          "fold_total": 3,
+          "is_fold_stable": false,
+          "importance_pct": 0.2
+        }
+      ],
+      "boardroom_shutdown_verdict": null
+    },
+    "evals": {
+      "p1_on_p2_2020": {
+        "rows": 1125,
+        "actual_events": 291,
+        "actual_rate_pct": 25.87,
+        "predicted_mean_rate_pct": 23.98,
+        "calibration_bias_pp": -1.89,
+        "ece_pct": 6.06,
+        "sealed_auc": 0.872,
+        "top20_n": 225,
+        "top20_events_captured": 142,
+        "top20_precision_pct": 63.11,
+        "top20_capture_pct": 48.8,
+        "bottom20_rate_pct": 0.0,
+        "top20_vs_bot20_lift_x": 126.22
+      },
+      "p1_on_p4_2022": {
+        "rows": 1035,
+        "actual_events": 279,
+        "actual_rate_pct": 26.96,
+        "predicted_mean_rate_pct": 25.78,
+        "calibration_bias_pp": -1.18,
+        "ece_pct": 5.08,
+        "sealed_auc": 0.8812,
+        "top20_n": 207,
+        "top20_events_captured": 136,
+        "top20_precision_pct": 65.7,
+        "top20_capture_pct": 48.75,
+        "bottom20_rate_pct": 0.0,
+        "top20_vs_bot20_lift_x": 131.4
+      },
+      "p12_on_p4_2022": {
+        "rows": 1035,
+        "actual_events": 279,
+        "actual_rate_pct": 26.96,
+        "predicted_mean_rate_pct": 27.12,
+        "calibration_bias_pp": 0.16,
+        "ece_pct": 3.55,
+        "sealed_auc": 0.8956,
+        "top20_n": 207,
+        "top20_events_captured": 141,
+        "top20_precision_pct": 68.12,
+        "top20_capture_pct": 50.54,
+        "bottom20_rate_pct": 0.0,
+        "top20_vs_bot20_lift_x": 136.23
+      },
+      "p123_on_p4_2022": {
+        "rows": 1035,
+        "actual_events": 279,
+        "actual_rate_pct": 26.96,
+        "predicted_mean_rate_pct": 26.84,
+        "calibration_bias_pp": -0.12,
+        "ece_pct": 3.76,
+        "sealed_auc": 0.8928,
+        "top20_n": 207,
+        "top20_events_captured": 141,
+        "top20_precision_pct": 68.12,
+        "top20_capture_pct": 50.54,
+        "bottom20_rate_pct": 0.0,
+        "top20_vs_bot20_lift_x": 136.23
+      }
+    },
+    "p123_presets_verified_on_2022": [
+      {
+        "title_en": "Replace 'Refrigerated' with 'Tetra Pack' (Storage Condition)",
+        "column": "Storage Condition",
+        "from_value": "Refrigerated",
+        "to_value": "Tetra Pack",
+        "from_count": 596,
+        "to_count": 43,
+        "future_from_risk_pct": 36.74,
+        "future_to_risk_pct": 0.0,
+        "gap_pp": 36.74,
+        "direction_accurate": true
+      },
+      {
+        "title_en": "Replace 'Sudha' with 'Warana' (Brand)",
+        "column": "Brand",
+        "from_value": "Sudha",
+        "to_value": "Warana",
+        "from_count": 161,
+        "to_count": 30,
+        "future_from_risk_pct": 44.1,
+        "future_to_risk_pct": 0.0,
+        "gap_pp": 44.1,
+        "direction_accurate": true
+      }
+    ]
+  }
+}

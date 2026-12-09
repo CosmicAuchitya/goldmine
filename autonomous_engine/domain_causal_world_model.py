@@ -29,6 +29,23 @@ from typing import Any, Dict, List, Optional, Sequence, Tuple
 import numpy as np
 import pandas as pd
 
+try:
+    from .business_operations_knowledge_graph import (
+        BUSINESS_OPERATIONS_ENCYCLOPEDIA,
+        evaluate_supply_chain_ripples,
+        map_dataset_to_value_chain,
+        resolve_business_operating_model,
+        sample_value_tokens,
+    )
+except ImportError:
+    from business_operations_knowledge_graph import (
+        BUSINESS_OPERATIONS_ENCYCLOPEDIA,
+        evaluate_supply_chain_ripples,
+        map_dataset_to_value_chain,
+        resolve_business_operating_model,
+        sample_value_tokens,
+    )
+
 
 def _norm_col(name: str) -> str:
     s = re.sub(r"([a-z0-9])([A-Z])", r"\1_\2", str(name or "").strip())
@@ -41,6 +58,24 @@ def _col_tokens(columns: Sequence[str]) -> Tuple[List[str], set]:
     for nc in norm_list:
         toks.update(t for t in nc.split("_") if t)
     return norm_list, toks
+
+
+def _has_word_signal(norm_cols: Sequence[str], toks: set, joined: str, signals: Sequence[str]) -> bool:
+    """Word-boundary & CamelCase token matcher — blocks substring collisions like 'adr' in 'address'."""
+    norm_set = set(norm_cols)
+    j_pad = f" {joined} "
+    for sig in signals:
+        s = _norm_col(sig)
+        if not s:
+            continue
+        if s in norm_set:
+            return True
+        if "_" in s:
+            if re.search(rf"(?:^|[_\s]){re.escape(s)}(?:$|[_\s])", j_pad):
+                return True
+        elif len(s) >= 3 and s in toks:
+            return True
+    return False
 
 
 # =============================================================================
@@ -235,6 +270,19 @@ DOMAIN_PLAYBOOK_CATALOG: Dict[str, Dict[str, Any]] = {
     },
 }
 
+GENERAL_OPERATIONS_FALLBACK_PLAYBOOK: Dict[str, Any] = {
+    "domain_id": "general_enterprise_operations",
+    "title_en": "General Enterprise & Empirical Decision Operations",
+    "title_hi": "सामान्य एंटरप्राइज व डेटा-आधारित संचालन",
+    "unit_economics_law": "Net Decision Gain = Verified_Incremental_Outcome_Improvement - Intervention_Cost - Extrapolation_Risk",
+    "galat_traps": [
+        "Forcing retail/inventory metaphors onto census, demographic, or unfamiliar tabular cohorts.",
+        "Acting on correlated demographic proxies instead of controllable operational policies.",
+    ],
+    "sahi_moves": ["Validate any operational threshold or policy change with a 14-day controlled holdout pilot."],
+    "default_elasticity": {"pilot_holdout_share": 0.20},
+}
+
 
 # =============================================================================
 # ROW ENTITY GRAIN & CHANNEL REALITY CLASSIFIER
@@ -246,17 +294,43 @@ def classify_entity_grain_and_channels(
     cols = list(df.columns) if isinstance(df, pd.DataFrame) else []
     norm_cols, toks = _col_tokens(cols)
     joined = " ".join(norm_cols)
+    val_toks = sample_value_tokens(df) if isinstance(df, pd.DataFrame) else set()
 
     has_web_session_telemetry = sum(
         1 for k in ("bounce_rates", "bouncerates", "exit_rates", "exitrates", "page_values", "pagevalues", "product_related", "visitor_type", "browser")
         if k in norm_cols or k in toks
     ) >= 3
+    has_ad_funnel_telemetry = (
+        ("ad_position" in norm_cols or "ad_click" in joined or "browsing_history" in norm_cols)
+        and ("click" in toks or "ctr" in toks or "impression" in toks or "device_type" in norm_cols)
+    )
     has_crm_identity = any(
         k in norm_cols or k in toks
         for k in ("customer_id", "customerid", "client_id", "phone", "email", "accepted_cmp1", "acceptedcmp1", "z_costcontact", "z_cost_contact")
     )
+    telco_val_hits = sum(
+        1 for vs in ("month_to_month", "one_year", "two_year", "fiber_optic", "electronic_check", "mailed_check", "no_internet_service", "no_phone_service")
+        if vs in val_toks
+    )
+    hr_val_hits = sum(
+        1 for vs in ("travel_rarely", "travel_frequently", "research_development", "human_resources", "sales_executive", "laboratory_technician", "healthcare_representative", "manufacturing_director", "life_sciences")
+        if vs in val_toks
+    )
+    retail_val_hits = sum(
+        1 for vs in ("standard_class", "second_class", "first_class", "office_supplies", "furniture", "home_office")
+        if vs in val_toks
+    )
 
-    if has_web_session_telemetry and not has_crm_identity:
+    clinical_val_hits = sum(
+        1 for vs in ("malignant", "benign", "hospital", "physician", "health_professional", "lay_user_patient", "inpatient", "outpatient")
+        if vs in val_toks
+    )
+    dairy_val_hits = sum(
+        1 for vs in ("paneer", "buttermilk", "curd", "ghee", "lassi", "tetra_pack", "polythene_packet", "amul", "mother_dairy", "dodla_dairy")
+        if vs in val_toks
+    )
+
+    if (has_web_session_telemetry or has_ad_funnel_telemetry) and not has_crm_identity:
         grain = "ANONYMOUS_WEB_SESSION"
         playbook_id = "web_cro_funnel"
         entity_en, entity_hi = "anonymous web sessions", "वेबसाइट विज़िटर सेशंस"
@@ -264,7 +338,14 @@ def classify_entity_grain_and_channels(
         forbidden = ["manual_outbound_calls", "crm_phone_queue", "sms_whatsapp_blast", "account_manager_visit"]
         guard_en = "Rows are anonymous browser sessions (no phone/CRM ID) — use on-site UX triggers and paid-media bid pacing, NEVER manual outbound call queues."
         guard_hi = "यह डेटा अनाम वेबसाइट सेशंस का है (फ़ोन/CRM आईडी नहीं है) — यहाँ मैनुअल कॉल क्यू नहीं, बल्कि लाइव वेबसाइट पॉपअप, चेकआउट सुधार और एड बजट पेसिंग लागू करें।"
-    elif any(k in joined for k in ("z_costcontact", "z_cost_contact", "acceptedcmp", "accepted_cmp", "mntwines", "numwebpurchases", "poutcome")):
+    elif _has_word_signal(
+        norm_cols, toks, joined,
+        (
+            "z_costcontact", "z_cost_contact", "accepted_cmp1", "accepted_cmp2", "accepted_cmp3",
+            "accepted_cmp4", "accepted_cmp5", "acceptedcmp1", "acceptedcmp5",
+            "mnt_wines", "mntwines", "num_web_purchases", "numwebpurchases", "poutcome",
+        ),
+    ):
         grain = "KNOWN_CRM_CUSTOMER"
         playbook_id = "crm_growth_marketing"
         entity_en, entity_hi = "CRM customer profiles", "CRM ग्राहक प्रोफ़ाइल"
@@ -272,7 +353,7 @@ def classify_entity_grain_and_channels(
         forbidden = ["anonymous_browser_pixel_only"]
         guard_en = "Rows are addressable CRM contacts — gate paid outreach strictly at or above unit-economic break-even conversion."
         guard_hi = "ये पहचाने गए CRM ग्राहक हैं — पेड कैंपेन सिर्फ़ ब्रेक-ईवन कन्वर्ज़न से ऊपर वाले ग्राहकों पर ही चलाएँ।"
-    elif any(k in joined for k in ("lead_time", "assigned_room_type", "reserved_room_type", "stays_in_weekend", "is_canceled")) and any(k in toks for k in ("hotel", "adr", "deposit", "room")):
+    elif _has_word_signal(norm_cols, toks, joined, ("lead_time", "assigned_room_type", "reserved_room_type", "stays_in_weekend", "stays_in_weekend_nights", "is_canceled")) and _has_word_signal(norm_cols, toks, joined, ("hotel", "adr", "deposit_type", "room_type", "assigned_room_type")):
         grain = "BOOKING_OR_RESERVATION"
         playbook_id = "hotel_airline_rev_mgmt"
         entity_en, entity_hi = "reservations", "बुकिंग रिकॉर्ड्स"
@@ -280,7 +361,11 @@ def classify_entity_grain_and_channels(
         forbidden = ["blanket_100pct_non_refundable_ota_ban"]
         guard_en = "Avoid 100% strict non-refundable mandates on OTAs (hurts search conversion); use tiered deposits + rebooking credits on long lead-times."
         guard_hi = "सभी OTA बुकिंग पर 100% नॉन-रिफंडेबल शर्त न थोपें (इससे नई बुकिंग गिरती है); केवल लंबे लीड-टाइम पर आंशिक डिपॉज़िट व री-बुकिंग विकल्प दें।"
-    elif any(k in joined for k in ("internet_service", "internetservice", "monthly_charges", "monthlycharges", "tipo_contrato", "tipocontrato")) or ("tenure" in toks and "contract" in toks and "churn" in toks):
+    elif (
+        _has_word_signal(norm_cols, toks, joined, ("internet_service", "internetservice", "monthly_charges", "monthlycharges", "tipo_contrato", "tipocontrato"))
+        or ("tenure" in toks and "contract" in toks and "churn" in toks)
+        or telco_val_hits >= 2
+    ):
         grain = "SUBSCRIPTION_ACCOUNT"
         playbook_id = "telecom_subscriptions"
         entity_en, entity_hi = "subscriber accounts", "सब्सक्राइबर खाते"
@@ -288,7 +373,18 @@ def classify_entity_grain_and_channels(
         forbidden = ["kill_high_arpu_flagship_plan"]
         guard_en = "Never discontinue high-ARPU flagship tiers (like Fiber Optic) when churn spikes — fix service QoS and migrate month-to-month users to annual plans."
         guard_hi = "महँगे हाई-ARPU प्लान (जैसे Fiber Optic) में चर्न दिखने पर उसे बेचना बंद न करें — सर्विस क्वालिटी सुधारें और मंथली ग्राहकों को वार्षिक प्लान पर शिफ़्ट करें।"
-    elif any(k in joined for k in ("attrition", "job_role", "jobrole", "years_at_company", "yearsatcompany", "over_time", "overtime")):
+    elif (
+        _has_word_signal(
+            norm_cols, toks, joined,
+            (
+                "attrition", "job_role", "jobrole", "years_at_company", "yearsatcompany",
+                "over_time", "overtime", "empid", "emp_id", "employee_name",
+                "dateofhire", "date_of_hire", "dateoftermination", "date_of_termination",
+                "termd", "perfscoreid", "recruitment_source", "engagement_survey", "managername",
+            ),
+        )
+        or hr_val_hits >= 2
+    ):
         grain = "WORKFORCE_EMPLOYEE"
         playbook_id = "hr_workforce_attrition"
         entity_en, entity_hi = "employees", "कर्मचारी"
@@ -296,7 +392,20 @@ def classify_entity_grain_and_channels(
         forbidden = ["demographic_hiring_filter", "stop_hiring_core_sales_role"]
         guard_en = "Never freeze core revenue roles or filter demographics; fix overtime burnout, quota ramp, and early-tenure coaching."
         guard_hi = "मुख्य सेल्स रोल बंद न करें और उम्र/वैवाहिक स्थिति पर भेदभाव न करें — ओवरटाइम बोझ व शुरुआती ट्रेनिंग सुधारें।"
-    elif any(k in joined for k in ("ejection_fraction", "serum_creatinine", "glucose", "insulin", "pregnancies", "stroke", "death_event")):
+    elif (
+        _has_word_signal(
+            norm_cols, toks, joined,
+            (
+                "ejection_fraction", "serum_creatinine", "glucose", "insulin", "pregnancies", "stroke", "death_event",
+                "radius_mean", "texture_mean", "perimeter_mean", "concavity_mean", "concave_points_mean", "biopsy", "malignant",
+                "patient", "patient_age", "patient_sex", "patient_id", "hospital", "medical_condition", "medication",
+                "doctor", "physician", "health_professional", "device_operator", "device_class", "implant_flag",
+                "severe_patient_harm", "adverse_event_flag", "admission_type", "blood_type", "mdr_report_key",
+            ),
+        )
+        or ("diagnosis" in toks and ("radius_worst" in toks or "area_mean" in toks or "tumor" in toks))
+        or clinical_val_hits >= 2
+    ):
         grain = "CLINICAL_PATIENT_RECORD"
         playbook_id = "healthcare_clinical"
         entity_en, entity_hi = "patient records", "मरीज़ रिकॉर्ड्स"
@@ -304,7 +413,34 @@ def classify_entity_grain_and_channels(
         forbidden = ["commercial_discount_promo", "deny_high_risk_patient_admission"]
         guard_en = "Clinical records require high-sensitivity early screening protocols — zero commercial pricing/promo framing."
         guard_hi = "क्लीनिकल डेटा में समय पर मरीज़ स्क्रीनिंग और मेडिकल प्रोटोकॉल लागू करें — कोई कमर्शियल ऑफ़र भाषा नहीं।"
-    elif any(k in joined for k in ("rotational_speed", "tool_wear", "machine_failure", "torque", "cylinders", "mpg", "carat", "clarity")):
+    elif (
+        _has_word_signal(
+            norm_cols, toks, joined,
+            (
+                "policy_number", "policy_id", "policy_deductable", "policy_annual_premium", "total_claim_amount",
+                "bodily_injuries", "umbrella_limit", "fraud_reported", "is_claim", "sum_insured", "policy_tenure",
+            ),
+        )
+    ):
+        grain = "INSURANCE_POLICY_CLAIM"
+        playbook_id = "insurance_actuarial"
+        entity_en, entity_hi = "insurance policies & claims", "बीमा पॉलिसी व क्लेम"
+        allowed = ["actuarial_pricing_tier", "siu_fraud_triage", "deductible_recalibration", "network_tariff_audit"]
+        forbidden = ["blanket_renewal_price_shock", "demographic_redlining"]
+        guard_en = "Price actuarial risk segments accurately and route anomalies to SIU triage without chasing statistically uniform regional noise."
+        guard_hi = "सही रिस्क स्कोरिंग और संदिग्ध क्लेम जांच (SIU) करें — सभी ग्राहकों पर एक साथ प्रीमियम बढ़ाकर कम क्लेम वाले ग्राहक न भगाएँ।"
+    elif (
+        _has_word_signal(
+            norm_cols, toks, joined,
+            (
+                "rotational_speed", "tool_wear", "machine_failure", "torque", "cylinders", "mpg", "carat", "clarity",
+                "sweetness", "crunchiness", "juiciness", "ripeness", "acidity", "turbidity", "temprature",
+                "vin", "drive_train", "fuel_type", "trans_type", "tire_size", "crash", "maketxt", "modeltxt",
+                "veh_speed", "milk", "dairy", "number_of_cows", "farm_size",
+            ),
+        )
+        or dairy_val_hits >= 2
+    ):
         grain = "INDUSTRIAL_ASSET_OR_QUALITY_UNIT"
         playbook_id = "manufacturing_scada"
         entity_en, entity_hi = "production/engineering units", "मशीन / प्रोडक्शन यूनिट्स"
@@ -312,7 +448,18 @@ def classify_entity_grain_and_channels(
         forbidden = ["customer_sms_campaign", "coupon_discounting"]
         guard_en = "Physical engineering telemetry — restrict levers strictly to SCADA maintenance interlocks, process tolerances, and QA gates."
         guard_hi = "यह मशीन/प्रोडक्शन टेलीमेट्री है — केवल मेंटेनेंस अलर्ट, ऑपरेटिंग सीमा और क्वालिटी चेक लागू करें।"
-    elif any(k in joined for k in ("loan_amnt", "loan_amount", "int_rate", "dti", "credit_score", "fico", "not_fully_paid", "default", "exited", "geography")):
+    elif (
+        _has_word_signal(
+            norm_cols, toks, joined,
+            (
+                "loan_amnt", "loan_amount", "loan_status", "gross_approval", "sba_guaranteed_approval",
+                "initial_interest_rate", "revolver_status", "collateral_ind", "int_rate", "dti",
+                "fico", "credit_score", "not_fully_paid", "chargeoff", "charged_off", "disbursement_gross",
+            ),
+        )
+        or ("default" in toks and not _has_word_signal(norm_cols, toks, joined, ("machine_failure", "torque", "browser", "endpoint")))
+        or ("exited" in toks and _has_word_signal(norm_cols, toks, joined, ("credit_score", "balance", "estimated_salary", "num_of_products", "numofproducts")))
+    ):
         grain = "FINANCIAL_CREDIT_ACCOUNT"
         playbook_id = "fintech_credit_lending"
         entity_en, entity_hi = "credit/banking accounts", "बैंकिंग / लोन खाते"
@@ -320,7 +467,7 @@ def classify_entity_grain_and_channels(
         forbidden = ["demographic_redlining", "treat_customer_salary_as_bank_cash_loss"]
         guard_en = "Balance credit loss prevention against lost NIM interest from over-rejecting performing borrowers; never redline demographics."
         guard_hi = "डिफ़ॉल्ट रोकते समय सही लोन ग्राहकों को रिजेक्ट होने से बचाएँ और किसी भी डेमोग्राफिक आधार पर भेदभाव न करें।"
-    elif any(k in joined for k in ("dep_delay", "arr_delay", "tailnum", "dropoff_borough", "origin_hub", "freight")):
+    elif _has_word_signal(norm_cols, toks, joined, ("dep_delay", "arr_delay", "tailnum", "dropoff_borough", "pickup_borough", "origin_hub", "freight")):
         grain = "LOGISTICS_TRIP_OR_SHIPMENT"
         playbook_id = "logistics_3pl_fleet"
         entity_en, entity_hi = "trips/shipments", "ट्रिप / शिपमेंट"
@@ -328,7 +475,7 @@ def classify_entity_grain_and_channels(
         forbidden = ["post_arrival_leakage_targeting"]
         guard_en = "Use upstream schedule/dispatch buffers and hub routing — never post-arrival delay flags."
         guard_hi = "डिस्पैच और शेड्यूल बफ़र सुधारें — यात्रा पूरी होने के बाद वाले कॉलम से भविष्यवाणी न करें।"
-    elif bool(re.search(r"\b(?:rto|is_rto|courier|cod|awb|reverse_shipping)\b", joined)):
+    elif bool(re.search(r"\b(?:rto|is_rto|courier|cod|is_cod|awb|reverse_shipping)\b", joined)):
         grain = "D2C_SHIPMENT_ORDER"
         playbook_id = "d2c_marketplace"
         entity_en, entity_hi = "orders", "ई-कॉमर्स ऑर्डर"
@@ -336,7 +483,7 @@ def classify_entity_grain_and_channels(
         forbidden = ["blanket_nationwide_cod_shutdown"]
         guard_en = "Use surgical COD verification + UPI nudges on high-RTO cohorts rather than blanket COD shutdowns."
         guard_hi = "पूरे देश में COD बंद करने के बजाय सिर्फ़ हाई-RTO पिनकोड/कूरियर पर वेरिफिकेशन व प्रीपेड छूट लगाएँ।"
-    elif any(k in joined for k in ("upc", "tpr_only", "base_price", "avg_weekly_baskets", "sales_area_size", "store_num", "store_id")):
+    elif _has_word_signal(norm_cols, toks, joined, ("upc", "tpr_only", "base_price", "avg_weekly_baskets", "sales_area_size", "sales_area_size_num", "store_num", "store_id")) or ({"store", "item", "sales"} <= toks):
         grain = "RETAIL_SKU_STORE_WEEK"
         playbook_id = "retail_pos_inventory"
         entity_en, entity_hi = "SKU-store weeks", "SKU-स्टोर बिक्री रिकॉर्ड्स"
@@ -344,7 +491,16 @@ def classify_entity_grain_and_channels(
         forbidden = ["unfeatured_silent_price_cut_tpr", "d2c_whatsapp_otp_checkout"]
         guard_en = "Pair price promotions with circular feature + end-cap display instead of margin-eroding silent TPR cuts; localize planograms by store tier."
         guard_hi = "चुपचाप कीमत घटाने (TPR) के बजाय ऑफर को फीचर व एंड-कैप डिस्प्ले के साथ चलाएँ और स्टोर टियर के हिसाब से शेल्फ प्लानोग्राम सुधारें।"
-    elif any(k in joined for k in ("sub_category", "subcategory", "profit", "discount", "quantity", "invoiceno", "unit_price")):
+    elif (
+        _has_word_signal(
+            norm_cols, toks, joined,
+            (
+                "sub_category", "subcategory", "profit", "discount", "quantity", "invoiceno", "unit_price",
+                "net_item_earnings", "gross_bill_amt", "promo_rebate_pct", "shuddh_munafa", "kul_bikri", "chhoot_dar",
+            ),
+        )
+        or retail_val_hits >= 2
+    ):
         grain = "TRANSACTION_ORDER_LINE"
         playbook_id = "retail_pos_inventory"
         entity_en, entity_hi = "order lines", "बिल / ऑर्डर लाइन्स"
@@ -354,12 +510,12 @@ def classify_entity_grain_and_channels(
         guard_hi = "जहाँ ज़्यादा छूट से प्रति-ऑर्डर घाटा हो रहा है वहाँ हार्ड डिस्काउंट कैप लगाएँ और ग्राहक वॉक-अवे असर गिनें।"
     else:
         grain = "GENERAL_BUSINESS_RECORD"
-        playbook_id = "retail_pos_inventory"
+        playbook_id = "general_enterprise_operations"
         entity_en, entity_hi = "records", "रिकॉर्ड्स"
         allowed = ["targeted_priority_queue", "process_sla_standardization", "controlled_ab_pilot"]
-        forbidden = ["unverified_blanket_capex"]
-        guard_en = "Validate interventions via a 14-day controlled holdout pilot before full rollout."
-        guard_hi = "पूरे बिज़नेस में लागू करने से पहले 14 दिन का कंट्रोल्ड ट्रायल चलाएँ।"
+        forbidden = ["unverified_blanket_capex", "demographic_redlining"]
+        guard_en = "Schema-agnostic table — validate any policy threshold or cohort split via a 14-day controlled holdout pilot before full rollout."
+        guard_hi = "सामान्य डेटा तालिका — बिना पक्के प्रमाण के बड़े बदलाव न करें; पहले 14 दिन का कंट्रोल्ड होल्डआउट ट्रायल चलाएँ।"
 
     return {
         "entity_grain": grain,
@@ -370,7 +526,7 @@ def classify_entity_grain_and_channels(
         "forbidden_action_channels": forbidden,
         "channel_guardrail_en": guard_en,
         "channel_guardrail_hi": guard_hi,
-        "playbook": DOMAIN_PLAYBOOK_CATALOG.get(playbook_id, DOMAIN_PLAYBOOK_CATALOG["retail_pos_inventory"]),
+        "playbook": DOMAIN_PLAYBOOK_CATALOG.get(playbook_id, GENERAL_OPERATIONS_FALLBACK_PLAYBOOK),
     }
 
 
@@ -634,8 +790,23 @@ def build_domain_world_model(
     immutable_cols = [c for c, m in col_timeline.items() if m["stage"] == "STAGE_0_IMMUTABLE_CONTEXT"]
     upstream_cols = [c for c, m in col_timeline.items() if m["stage"] == "STAGE_1_PRE_DECISION_UPSTREAM"]
 
+    op_model = resolve_business_operating_model(
+        df,
+        playbook_id=grain_meta["playbook_id"],
+        target_col=target_col,
+        cost_col=cost_col,
+    )
+    # Consensus sync: if row grain stayed generic while BOKG matched a clear domain vertical, adopt its playbook
+    if grain_meta["playbook_id"] == "general_enterprise_operations" and op_model.get("vertical_id") not in (None, "", "general_enterprise_operations"):
+        for linked_pb in (op_model.get("linked_playbooks") or []):
+            if linked_pb in DOMAIN_PLAYBOOK_CATALOG:
+                grain_meta["playbook_id"] = linked_pb
+                grain_meta["playbook"] = DOMAIN_PLAYBOOK_CATALOG[linked_pb]
+                break
+    vc_audit = map_dataset_to_value_chain(df, op_model, top_driver_col=upstream_cols[0] if upstream_cols else None)
+
     return {
-        "schema_version": "15.0",
+        "schema_version": "16.0",
         "entity_grain": grain_meta["entity_grain"],
         "playbook_id": grain_meta["playbook_id"],
         "entity_label_en": grain_meta["entity_label_en"],
@@ -650,4 +821,16 @@ def build_domain_world_model(
         "immutable_context_columns": immutable_cols,
         "upstream_actionable_columns": upstream_cols,
         "domain_paradoxes": paradoxes,
+        "operating_model_id": op_model.get("vertical_id"),
+        "operating_model_title_en": op_model.get("title_en"),
+        "operating_model_title_hi": op_model.get("title_hi"),
+        "sourcing_and_supply_origin_en": op_model.get("sourcing_and_supply_origin_en"),
+        "sourcing_and_supply_origin_hi": op_model.get("sourcing_and_supply_origin_hi"),
+        "value_chain_stages": op_model.get("value_chain_stages"),
+        "cash_conversion_physics": op_model.get("cash_conversion_physics"),
+        "benchmark_ranges": op_model.get("benchmark_ranges"),
+        "hidden_operational_leaks": op_model.get("hidden_operational_leaks"),
+        "human_behavior_mechanics": op_model.get("human_behavior_mechanics"),
+        "supply_chain_ripple_rules": op_model.get("supply_chain_ripple_rules"),
+        "value_chain_audit": vc_audit,
     }

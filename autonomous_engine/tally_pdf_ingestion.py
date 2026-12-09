@@ -336,9 +336,9 @@ def extract_table_from_pdf(
     # Run Tally/accounting flattener & numeric cleaner automatically
     result_df, _ = flatten_grouped_accounting_ledger(result_df)
     try:
-        from .robust_excel_scanner import clean_accounting_series, strip_accounting_summary_rows
+        from .accounting_cleaners import clean_accounting_series, strip_accounting_summary_rows
     except ImportError:
-        from robust_excel_scanner import clean_accounting_series, strip_accounting_summary_rows
+        from accounting_cleaners import clean_accounting_series, strip_accounting_summary_rows
 
     result_df = strip_accounting_summary_rows(result_df)
     for col in result_df.columns:

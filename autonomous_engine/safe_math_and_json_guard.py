@@ -13,12 +13,26 @@ Solves:
 import math
 import sys
 import json
+from pathlib import Path
 from typing import Any, Union
 import numpy as np
 import pandas as pd
 
-if sys.platform == "win32":
-    sys.stdout.reconfigure(encoding='utf-8')
+if sys.platform == "win32" and hasattr(sys.stdout, "reconfigure"):
+    try:
+        sys.stdout.reconfigure(encoding='utf-8')
+    except Exception:
+        pass
+
+try:
+    from .atomic_windows_io import atomic_write_text
+except ImportError:
+    try:
+        from atomic_windows_io import atomic_write_text
+    except ImportError:
+        def atomic_write_text(content: str, target_path: Path, encoding: str = 'utf-8') -> None:
+            Path(target_path).parent.mkdir(parents=True, exist_ok=True)
+            Path(target_path).write_text(content, encoding=encoding)
 
 def safe_divide(
     numerator: Union[pd.Series, np.ndarray, float],
@@ -55,25 +69,28 @@ def safe_divide(
 def clean_for_json(obj: Any) -> Any:
     """
     Recursively sanitizes Python and NumPy data structures for safe, strict JSON serialization.
-    Converts inf, -inf, and nan into None or 0.0.
-    Converts np.int64/np.float64 to native Python types.
+    Converts inf, -inf, and nan into None, preserves booleans strictly before int coercion,
+    and converts np.int64/np.float64 to native Python types.
     """
     if isinstance(obj, dict):
         return {str(k): clean_for_json(v) for k, v in obj.items()}
-    elif isinstance(obj, list) or isinstance(obj, tuple):
+    elif isinstance(obj, (list, tuple)):
         return [clean_for_json(v) for v in obj]
+    elif isinstance(obj, (bool, np.bool_)):
+        return bool(obj)
     elif isinstance(obj, (np.floating, float)):
         if np.isinf(obj) or np.isnan(obj):
             return None
         return float(obj)
     elif isinstance(obj, (np.integer, int)):
         return int(obj)
-    elif isinstance(obj, np.bool_):
-        return bool(obj)
     elif isinstance(obj, np.ndarray):
         return clean_for_json(obj.tolist())
-    elif pd.isna(obj):
-        return None
+    try:
+        if pd.isna(obj):
+            return None
+    except Exception:
+        pass
     return obj
 
 class SafeJSONEncoder(json.JSONEncoder):
@@ -81,7 +98,9 @@ class SafeJSONEncoder(json.JSONEncoder):
     Drop-in JSON encoder that never crashes on infinity, NaN, or NumPy objects.
     """
     def default(self, o):
-        if isinstance(o, (np.integer, int)):
+        if isinstance(o, (bool, np.bool_)):
+            return bool(o)
+        elif isinstance(o, (np.integer, int)):
             return int(o)
         elif isinstance(o, (np.floating, float)):
             if np.isinf(o) or np.isnan(o):
@@ -89,15 +108,22 @@ class SafeJSONEncoder(json.JSONEncoder):
             return float(o)
         elif isinstance(o, np.ndarray):
             return o.tolist()
-        elif pd.isna(o):
-            return None
+        try:
+            if pd.isna(o):
+                return None
+        except Exception:
+            pass
         return super().default(o)
 
-def safe_dump_json(data: Any, filepath: str, indent: int = 2) -> None:
-    """Writes JSON safely, immune to float out-of-range or numpy type crashes."""
-    sanitized = clean_for_json(data)
-    with open(filepath, 'w', encoding='utf-8') as f:
-        json.dump(sanitized, f, indent=indent, cls=SafeJSONEncoder)
+def atomic_write_json(path: Union[str, Path], payload: Any, indent: int = 2) -> None:
+    """Sanitizes JSON payload cleanly and persists via atomic Windows file-lock-safe swap."""
+    sanitized = clean_for_json(payload)
+    serialized = json.dumps(sanitized, indent=indent, cls=SafeJSONEncoder, default=str, ensure_ascii=False)
+    atomic_write_text(serialized, Path(path), encoding='utf-8')
+
+def safe_dump_json(data: Any, filepath: Union[str, Path], indent: int = 2) -> None:
+    """Writes JSON safely & atomically, immune to float out-of-range or numpy type crashes."""
+    atomic_write_json(filepath, data, indent=indent)
 
 if __name__ == "__main__":
     # Test safe divide with 0 and negative denominators

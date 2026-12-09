@@ -1,0 +1,14 @@
+{
+  "id": "06_wholesale_udhaar_credit_pareto",
+  "title": "B2B Wholesale Udhaar 60+ DPD Cliff, ₹ & Sentinel Guard",
+  "expected_target": "overdue_default",
+  "expected_operating_model": "b2b_wholesale_udhaar",
+  "is_monetary": true,
+  "is_placebo": false,
+  "table_shapes": {
+    "wholesale_udhaar.csv": [
+      700,
+      6
+    ]
+  }
+}

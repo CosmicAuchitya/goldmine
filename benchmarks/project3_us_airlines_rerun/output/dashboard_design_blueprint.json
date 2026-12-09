@@ -1,0 +1,112 @@
+{
+  "dataset_name": "project3_us_airlines_rerun",
+  "matched_ontology": {
+    "ontology_key": "aviation_airlines",
+    "domain_code": "AVIATION",
+    "domain_name": "Aviation Flight Operations & Airline Network Dispatch",
+    "key_metrics_kpis": [
+      "On-Time Departure Reliability % (OTP)",
+      "Carrier & Hub Delay Concentration Multiplier",
+      "Evening-Wave Delay Propagation Cascade Rate",
+      "Route Corridor & Turnaround Buffer Efficiency"
+    ],
+    "hidden_leakage_risks": []
+  },
+  "archetype": "nordic_saas_command",
+  "archetype_name": "Nordic SaaS Command Center",
+  "executive_persona": "Chief Revenue Officer (CRO) & VP Customer Success",
+  "dfii_score": 18,
+  "dfii_breakdown": {
+    "aesthetic_impact": 5,
+    "context_fit": 5,
+    "implementation_feasibility": 5,
+    "performance_safety": 4,
+    "consistency_risk": 1,
+    "dfii": 18
+  },
+  "design_system": {
+    "layout_concept": "8-col / 4-col executive bento layout with prominent MRR leakage focus",
+    "default_theme": "stripe_alabaster",
+    "font_display": "'Segoe UI Variable Display', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif",
+    "font_body": "-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif"
+  },
+  "data_shape_diagnostics": {
+    "total_records": 518556,
+    "total_columns": 26,
+    "is_temporal": false,
+    "has_monetary_ledger": false,
+    "has_secondary_dim": true,
+    "cliffs_count": 6,
+    "has_2x2_interaction": true,
+    "has_triage_policies": true,
+    "is_imbalanced_rare_event": false,
+    "circuit_breaker_active": false,
+    "has_worklist": true
+  },
+  "selected_panels": [
+    {
+      "id": "segment_vulnerability_lollipop",
+      "name": "Primary Segment Vulnerability & Wilson 95% CIs",
+      "justification": "Primary operational dimension ranked by adverse rate with exact binomial confidence intervals.",
+      "priority": 2
+    },
+    {
+      "id": "secondary_cross_tab_heatmap",
+      "name": "2D Cross-Tabulation Risk Concentration Heatmap",
+      "justification": "Bivariate categorical cross-tab (Airline x origin_airport_type) exposes sub-node vulnerability hubs.",
+      "priority": 4
+    },
+    {
+      "id": "nonlinear_cliff_step_area",
+      "name": "Non-Linear Parameter Threshold Cliff & Danger Zone",
+      "justification": "Isolates discrete physical inflection points across 6 continuous driver(s).",
+      "priority": 5
+    },
+    {
+      "id": "exposure_vs_risk_bubble",
+      "name": "Exposure Volume vs Adverse Risk Bubble Dispersion",
+      "justification": "Separates high-volume systemic friction from low-volume niche outliers.",
+      "priority": 6
+    },
+    {
+      "id": "orthogonal_2x2_quadrant",
+      "name": "2x2 Orthogonal Risk vs Protective Buffer Matrix",
+      "justification": "Tests whether protective factors successfully buffer or succumb to primary risk driver.",
+      "priority": 7
+    },
+    {
+      "id": "triage_efficiency_frontier",
+      "name": "Operational Intake Screening Yield Frontier",
+      "justification": "Quantifies trade-off between intake discard/scrap % and adverse defect containment.",
+      "priority": 8
+    },
+    {
+      "id": "what_if_counterfactual_simulator",
+      "name": "What-If Counterfactual ROI & Excess-Risk Simulator",
+      "justification": "Allows executive leadership to interactively model 0-100% excess-risk compression scenarios.",
+      "priority": 9
+    },
+    {
+      "id": "actionable_worklist_explorer",
+      "name": "Actionable Priority Worklist & Incident Triage Table",
+      "justification": "Equips frontline operations with prioritized record-level retention and recovery queues.",
+      "priority": 10
+    }
+  ],
+  "rejected_panels": [
+    {
+      "id": "temporal_momentum_ribbon",
+      "name": "Temporal Failure Rate & Volume Momentum",
+      "reason": "Dataset is cross-sectional; lacks verified calendar timestamp column."
+    },
+    {
+      "id": "pareto_loss_waterfall",
+      "name": "Pareto Cumulative Financial Loss Waterfall",
+      "reason": "Dataset contains no verified monetary exposure ledger; Pareto financial loss waterfall rejected to prevent fabricated currency."
+    }
+  ],
+  "executive_narrative": {
+    "title_en": "Enterprise Analytics & Dimensional Architecture for raw_input \u2014 Executive Forensic Command Cockpit",
+    "title_hi": "Enterprise Analytics & Dimensional Architecture for raw_input \u2014 Karyakari Business Command Cockpit"
+  }
+}

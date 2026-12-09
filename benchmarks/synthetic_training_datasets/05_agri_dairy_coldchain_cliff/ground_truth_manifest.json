@@ -1,0 +1,14 @@
+{
+  "id": "05_agri_dairy_coldchain_cliff",
+  "title": "Dairy Cold-Chain Interactive Temperature x pH Spoilage Cliff",
+  "expected_target": "spoilage",
+  "expected_operating_model": "agri_dairy_coldchain",
+  "is_monetary": false,
+  "is_placebo": false,
+  "table_shapes": {
+    "dairy_bmc_batches.csv": [
+      650,
+      7
+    ]
+  }
+}

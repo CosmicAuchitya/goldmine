@@ -48,6 +48,32 @@ except ImportError:
 # ---------------------------------------------------------------------------
 # 1. Domain-Aware Entity & Outcome Vocabulary
 # ---------------------------------------------------------------------------
+def _narrator_tokenize_cols(columns: List[str]) -> Tuple[List[str], set]:
+    norms: List[str] = []
+    toks = set()
+    for c in (columns or []):
+        s = re.sub(r"([a-z0-9])([A-Z])", r"\1 \2", str(c or ""))
+        s = re.sub(r"([A-Z]+)([A-Z][a-z])", r"\1 \2", s)
+        parts = [tok for tok in re.findall(r"[a-z0-9]+", s.lower()) if tok]
+        norms.append(" ".join(parts))
+        toks.update(parts)
+    return norms, toks
+
+
+def _vocab_match(cols_norm: List[str], all_tokens: set, keywords: Tuple[str, ...]) -> bool:
+    for kw in keywords:
+        kw_s = str(kw or "").strip().lower().replace("_", " ")
+        if not kw_s:
+            continue
+        if " " in kw_s:
+            pat = r"\b" + re.escape(kw_s) + r"\b"
+            if any(re.search(pat, cn) for cn in cols_norm):
+                return True
+        elif kw_s in all_tokens:
+            return True
+    return False
+
+
 def infer_domain_vocab(
     columns: List[str],
     target_col: Optional[str] = None,
@@ -55,15 +81,14 @@ def infer_domain_vocab(
     target_desc: Optional[str] = None,
 ) -> Dict[str, str]:
     """
-    Infers everyday business nouns and verbs from schema columns so a dairy owner
-    never sees 'Check 1 orders in Today's Call List' and a restaurant owner sees
-    'outlets' & 'ratings' instead of generic 'records'.
+    Infers everyday business nouns and verbs from schema columns using word-boundary
+    tokenization (zero substring collisions like 'adr' inside 'address').
     """
-    joined = " ".join(str(c).lower() for c in (columns or []))
+    cols_norm, all_tokens = _narrator_tokenize_cols(list(columns or []))
     t_low = str(target_col or "").lower()
 
     # Dairy / Milk Quality Lab
-    if any(k in joined for k in ("turbidity", "temprature", "milk", "cows", "dairy", "shelf life", "butter", "paneer", "curd")):
+    if _vocab_match(cols_norm, all_tokens, ("turbidity", "temprature", "milk", "cows", "dairy", "shelf life", "butter", "paneer", "curd")):
         if any(k in t_low for k in ("grade", "quality", "spoil", "defect")):
             return {
                 "domain": "dairy_quality",
@@ -99,14 +124,15 @@ def infer_domain_vocab(
         }
 
     # Restaurant / Zomato / Dining
-    if any(k in joined for k in ("restaurant", "cuisines", "table booking", "online delivery", "average cost for two", "dining", "smoker")):
+    if _vocab_match(cols_norm, all_tokens, ("restaurant", "cuisines", "table booking", "online delivery", "average cost for two", "dining", "smoker")) and not _vocab_match(cols_norm, all_tokens, ("policy number", "policy annual premium", "total claim amount")):
         is_rating = any(k in t_low for k in ("rating", "score", "review", "csat"))
+        is_rest = _vocab_match(cols_norm, all_tokens, ("restaurant",))
         return {
             "domain": "restaurant",
-            "entity_en": "restaurants" if "restaurant" in joined else "dining orders",
-            "entity_sg_en": "restaurant" if "restaurant" in joined else "table",
-            "entity_hi": "रेस्टोरेंट्स" if "restaurant" in joined else "टेबल / बिल",
-            "entity_sg_hi": "रेस्टोरेंट" if "restaurant" in joined else "बिल",
+            "entity_en": "restaurants" if is_rest else "dining orders",
+            "entity_sg_en": "restaurant" if is_rest else "table",
+            "entity_hi": "रेस्टोरेंट्स" if is_rest else "टेबल / बिल",
+            "entity_sg_hi": "रेस्टोरेंट" if is_rest else "बिल",
             "fail_en": "get low ratings" if is_rating else "run into service issues",
             "fail_short_en": "rated low" if is_rating else "face issues",
             "fail_hi": "कम रेटिंग पा रहे हैं" if is_rating else "सर्विस में दिक्कत दिखा रहे हैं",
@@ -119,7 +145,7 @@ def infer_domain_vocab(
         }
 
     # Aviation / Airlines / Flight Operations & Passenger Satisfaction (checked before generic logistics/ecommerce)
-    if any(k in joined for k in ("airline", "airportfrom", "airportto", "flight", "dep_delay", "arr_delay", "runway", "tailnum", "origin_airport", "online boarding", "inflight")):
+    if _vocab_match(cols_norm, all_tokens, ("airline", "airportfrom", "airportto", "flight", "dep_delay", "arr_delay", "runway", "tailnum", "origin_airport", "online boarding", "inflight")):
         is_cx = (
             any(k in t_low for k in ("satisf", "csat", "rating", "sentiment", "nps", "experience"))
             and not any(k in t_low for k in ("delay", "cancel"))
@@ -161,7 +187,7 @@ def infer_domain_vocab(
         }
 
     # Hotel / Hospitality Bookings
-    if any(k in joined for k in ("assigned_room_type", "hotel", "adr", "lead_time", "deposit_type", "stays_in_weekend")):
+    if _vocab_match(cols_norm, all_tokens, ("assigned_room_type", "hotel", "adr", "lead_time", "deposit_type", "stays_in_weekend", "stays_in_weekend_nights")):
         return {
             "domain": "hotel",
             "entity_en": "bookings",
@@ -179,8 +205,46 @@ def infer_domain_vocab(
             "action_owner_hi": "रिज़र्वेशन टीम",
         }
 
-    # E-commerce / Retail / Logistics / Courier
-    if any(k in joined for k in ("courier", "rto", "shipment", "warehouse", "order_id", "sku", "dispatch", "delivery_days", "payment_mode", "return")):
+    # Insurance Underwriting & Claims (checked BEFORE banking so claims never map to bank loans)
+    if _vocab_match(cols_norm, all_tokens, ("policy_number", "policy_id", "policy_annual_premium", "policy_deductable", "claim", "claims", "premium", "deductible", "bodily_injuries", "umbrella_limit", "fraud_reported", "insured")):
+        return {
+            "domain": "insurance",
+            "entity_en": "policies & claims",
+            "entity_sg_en": "policy",
+            "entity_hi": "पॉलिसी व क्लेम",
+            "entity_sg_hi": "पॉलिसी",
+            "fail_en": "trigger high-risk claims",
+            "fail_short_en": "claim / flag",
+            "fail_hi": "हाई-रिस्क क्लेम में आ रही हैं",
+            "safe_en": "remain claim-free",
+            "safe_hi": "बिना क्लेम के सुरक्षित चल रही हैं",
+            "leak_label_en": "claims & underwriting exposure",
+            "leak_label_hi": "क्लेम और अंडरराइटिंग जोखिम",
+            "action_owner_en": "underwriting & claims audit team",
+            "action_owner_hi": "अंडरराइटिंग और क्लेम ऑडिट टीम",
+        }
+
+    # Retail POS / Merchandising (checked BEFORE generic e-commerce so Superstore stays retail)
+    if _vocab_match(cols_norm, all_tokens, ("sub_category", "upc", "base_price", "sales_area_size", "ship_mode", "tpr_only", "store_num")) or {"store", "item", "sales"} <= all_tokens:
+        return {
+            "domain": "retail",
+            "entity_en": "store / product lines",
+            "entity_sg_en": "item",
+            "entity_hi": "स्टोर / प्रोडक्ट रिकॉर्ड्स",
+            "entity_sg_hi": "आइटम",
+            "fail_en": "lose margin or stall",
+            "fail_short_en": "underperform",
+            "fail_hi": "नुकसान या धीमी बिक्री दिखा रहे हैं",
+            "safe_en": "sell profitably",
+            "safe_hi": "मुनाफ़े के साथ बिक रहे हैं",
+            "leak_label_en": "merchandising margin leak" if is_financial else "velocity gap",
+            "leak_label_hi": "मार्जिन व स्टॉक नुकसान" if is_financial else "बिक्री अंतर",
+            "action_owner_en": "merchandising & store ops team",
+            "action_owner_hi": "मर्चेंडाइज़िंग व स्टोर टीम",
+        }
+
+    # E-commerce / D2C Logistics / Courier
+    if _vocab_match(cols_norm, all_tokens, ("courier", "rto", "is_rto", "shipment", "warehouse", "order_id", "sku", "dispatch", "delivery_days", "payment_mode", "reverse_shipping", "awb")):
         return {
             "domain": "ecommerce",
             "entity_en": "orders",
@@ -198,27 +262,28 @@ def infer_domain_vocab(
             "action_owner_hi": "ऑपरेशंस और डिस्पैच टीम",
         }
 
-    # Banking / Credit / Loans
-    if any(k in joined for k in ("loan", "credit_limit", "emi", "interest_rate", "default", "borrower")):
+    # Banking / Credit / Loans (checked BEFORE telecom so Bank Churn 'Tenure' resolves to banking!)
+    has_bank_churn = "exited" in all_tokens and _vocab_match(cols_norm, all_tokens, ("credit_score", "balance", "estimated_salary", "num_of_products", "numofproducts"))
+    if has_bank_churn or _vocab_match(cols_norm, all_tokens, ("loan", "credit_limit", "emi", "interest_rate", "default", "borrower", "loan_status", "credit_score", "gross_approval", "sba_guaranteed_approval", "initial_interest_rate", "chargeoff")):
         return {
             "domain": "banking",
-            "entity_en": "loan accounts",
+            "entity_en": "bank / loan accounts",
             "entity_sg_en": "account",
-            "entity_hi": "लोन खाते",
+            "entity_hi": "बैंक / लोन खाते",
             "entity_sg_hi": "खाता",
-            "fail_en": "fall into default",
-            "fail_short_en": "default",
-            "fail_hi": "डिफॉल्ट हो रहे हैं",
-            "safe_en": "repay on time",
-            "safe_hi": "समय पर किस्त भर रहे हैं",
-            "leak_label_en": "default exposure",
-            "leak_label_hi": "डिफॉल्ट जोखिम",
-            "action_owner_en": "credit & collections team",
-            "action_owner_hi": "क्रेडिट और रिकवरी टीम",
+            "fail_en": "fall into default or exit",
+            "fail_short_en": "default / exit",
+            "fail_hi": "डिफॉल्ट या खाता बंद कर रहे हैं",
+            "safe_en": "stay active & repay on time",
+            "safe_hi": "समय पर भुगतान / सक्रिय जुड़े हुए हैं",
+            "leak_label_en": "default & retention exposure",
+            "leak_label_hi": "डिफॉल्ट व खाता छूटने का जोखिम",
+            "action_owner_en": "credit risk & retention team",
+            "action_owner_hi": "क्रेडिट रिस्क और रिटेंशन टीम",
         }
 
     # Telecom / SaaS / Subscriptions
-    if any(k in joined for k in ("churn", "monthlycharges", "tipocontrato", "contract", "tenure", "mrr")):
+    if _vocab_match(cols_norm, all_tokens, ("churn", "monthlycharges", "monthly_charges", "tipocontrato", "internet_service", "mrr", "arr", "saas")) or ("tenure" in all_tokens and "contract" in all_tokens):
         return {
             "domain": "telecom",
             "entity_en": "customers",
@@ -236,8 +301,8 @@ def infer_domain_vocab(
             "action_owner_hi": "कस्टमर रिटेंशन टीम",
         }
 
-    # Healthcare / Clinical
-    if any(k in joined for k in ("ejection_fraction", "insulin", "glucose", "diabetes", "patient", "bloodpressure", "serum_creatinine")):
+    # Healthcare / Clinical / MedTech
+    if _vocab_match(cols_norm, all_tokens, ("ejection_fraction", "insulin", "glucose", "diabetes", "patient", "bloodpressure", "serum_creatinine", "hospital", "medical_condition", "medication", "doctor", "physician", "health_professional", "device_operator", "severe_patient_harm", "admission_type", "diagnosis", "malignant", "tumor", "biopsy")):
         return {
             "domain": "clinical",
             "entity_en": "patient cases",
@@ -251,12 +316,12 @@ def infer_domain_vocab(
             "safe_hi": "स्थिर और सुरक्षित हैं",
             "leak_label_en": "clinical risk concentration",
             "leak_label_hi": "क्लीनिकल रिस्क",
-            "action_owner_en": "clinical care team",
-            "action_owner_hi": "क्लीनिकल टीम",
+            "action_owner_en": "clinical care & safety team",
+            "action_owner_hi": "क्लीनिकल व सेफ्टी टीम",
         }
 
     # HR / Attrition
-    if any(k in joined for k in ("attrition", "jobrole", "overtime", "monthlyincome", "yearscompany")):
+    if _vocab_match(cols_norm, all_tokens, ("attrition", "jobrole", "job_role", "overtime", "monthlyincome", "monthly_income", "years_at_company", "empid", "emp_id", "employee_name", "dateofhire", "date_of_hire", "dateoftermination", "termd", "perfscoreid")):
         return {
             "domain": "hr",
             "entity_en": "employees",
@@ -272,6 +337,25 @@ def infer_domain_vocab(
             "leak_label_hi": "कर्मचारी छोड़ने का जोखिम",
             "action_owner_en": "HR & team managers",
             "action_owner_hi": "HR और टीम मैनेजर्स",
+        }
+
+    # Automotive / Fleet Safety & Powertrain
+    if _vocab_match(cols_norm, all_tokens, ("vin", "drive_train", "fuel_type", "trans_type", "tire_size", "crash", "mpg", "cylinders", "horsepower", "maketxt", "modeltxt")):
+        return {
+            "domain": "automotive",
+            "entity_en": "vehicle cases",
+            "entity_sg_en": "vehicle",
+            "entity_hi": "वाहन रिकॉर्ड्स",
+            "entity_sg_hi": "वाहन",
+            "fail_en": "show safety or efficiency issues",
+            "fail_short_en": "face defects",
+            "fail_hi": "सुरक्षा या माइलेज समस्या दिखा रहे हैं",
+            "safe_en": "operate reliably",
+            "safe_hi": "सही चल रहे हैं",
+            "leak_label_en": "safety & fleet risk",
+            "leak_label_hi": "वाहन सुरक्षा व फ्लीट जोखिम",
+            "action_owner_en": "vehicle quality & fleet engineering team",
+            "action_owner_hi": "ऑटो क्वालिटी व फ्लीट इंजीनियरिंग टीम",
         }
 
     # Generic business fallback

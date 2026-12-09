@@ -20,7 +20,6 @@ import time
 import json
 import uuid
 import secrets
-import sqlite3
 import shutil
 import threading
 import asyncio
@@ -34,70 +33,39 @@ import tempfile
 
 import numpy as np
 import pandas as pd
-from fastapi import FastAPI, Request, UploadFile, File, Form, HTTPException, status, Query
+from fastapi import FastAPI, Request, HTTPException, status
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import FileResponse, JSONResponse, HTMLResponse, StreamingResponse
-from pydantic import BaseModel, Field
+from fastapi.responses import JSONResponse, HTMLResponse
 
 # Support both package and direct script execution
 try:
-    from .common_utils import resolve_safe_workspace_path
-    from .kaggle_harvester import safe_extract_zip
+    from .common_utils import locate_primary_fact_parquet
     from .master_orchestrator import run_master_pipeline
     from .anti_hallucination_guard import run_anti_hallucination_audit, run_strict_production_audit
-    from .conversational_qa_engine import ConversationalBusinessQAEngine
     from .action_ledger import ActionLedger
     from .decision_outcome_tracker import DecisionOutcomeTracker
     from .historical_drift_radar import analyze_historical_drift
-    from .target_resolver import resolve_canonical_target_and_cost
-    from .stage1_topology_profiler import profile_raw_directory
-    from .robust_csv_sniffer import smart_read_csv, smart_read_csv_bytes, normalize_european_decimal_columns
     from .tenant_auth import TenantAuthManager, is_valid_admin_api_key, sanitize_tenant_id, role_satisfies
     from .billing_manager import TenantBillingManager
     from .oauth_connectors import OAuthVaultAndScheduleManager
     from .db_adapter import DatabaseAdapter
     from .storage_backend import build_storage_backend
     from .queue_backend import DistributedQueueBackend, DistributedRateLimiter
-    from .live_connectors import (
-        CONNECTOR_CATALOG,
-        stage_connector_or_url_to_directory,
-        build_morning_executive_digest,
-        render_printable_audit_certificate_html,
-        validate_safe_external_url,
-        safe_urlopen,
-        build_mathematical_proof_dossier,
-        list_workspace_runs,
-        compare_workspace_runs,
-    )
+    from .token_usage_ledger import TokenUsageLedger
 except ImportError:
-    from common_utils import resolve_safe_workspace_path
-    from kaggle_harvester import safe_extract_zip
+    from common_utils import locate_primary_fact_parquet
     from master_orchestrator import run_master_pipeline
     from anti_hallucination_guard import run_anti_hallucination_audit, run_strict_production_audit
-    from conversational_qa_engine import ConversationalBusinessQAEngine
     from action_ledger import ActionLedger
     from decision_outcome_tracker import DecisionOutcomeTracker
     from historical_drift_radar import analyze_historical_drift
-    from target_resolver import resolve_canonical_target_and_cost
-    from stage1_topology_profiler import profile_raw_directory
-    from robust_csv_sniffer import smart_read_csv, smart_read_csv_bytes, normalize_european_decimal_columns
     from tenant_auth import TenantAuthManager, is_valid_admin_api_key, sanitize_tenant_id, role_satisfies
     from billing_manager import TenantBillingManager
     from oauth_connectors import OAuthVaultAndScheduleManager
     from db_adapter import DatabaseAdapter
     from storage_backend import build_storage_backend
     from queue_backend import DistributedQueueBackend, DistributedRateLimiter
-    from live_connectors import (
-        CONNECTOR_CATALOG,
-        stage_connector_or_url_to_directory,
-        build_morning_executive_digest,
-        render_printable_audit_certificate_html,
-        validate_safe_external_url,
-        safe_urlopen,
-        build_mathematical_proof_dossier,
-        list_workspace_runs,
-        compare_workspace_runs,
-    )
+    from token_usage_ledger import TokenUsageLedger
 
 WORKSPACE_ROOT = Path.cwd().resolve()
 WEB_CLIENT_PATH = Path(__file__).resolve().parent / "web_client.html"
@@ -125,7 +93,7 @@ ALLOWED_ARTIFACTS = {
     "POWERBI_TABLEAU_MEASURE_GUIDE.md",
     "CERTIFICATION_AUDIT_CHECKLIST.md",
     "actionable_priority_worklist.csv",
-    "enterprise_interactive_dashboard.html",
+    "enterprise_interactive_dashboard.html",  # Legacy Stage 6 opt-in / historical runs; canonical offline HTML is bespoke_executive_dashboard.html
     "bespoke_executive_dashboard.html",
     "dashboard_design_blueprint.json",
     "semantic_metrics_manifest.json",
@@ -146,6 +114,7 @@ ALLOWED_ARTIFACTS = {
 action_ledger = ActionLedger()
 decision_outcome_tracker = DecisionOutcomeTracker()
 auth_manager = TenantAuthManager()
+usage_ledger = TokenUsageLedger()
 
 # Sliding-window IP rate limiter (thread-safe)
 _RATE_BUCKETS: Dict[str, deque] = defaultdict(deque)
@@ -412,6 +381,10 @@ async def api_key_auth_middleware(request: Request, call_next):
             "/api/v1/billing/webhooks/razorpay",
             "/api/v1/i18n/languages",
             "/api/v1/i18n/translate-ui",
+            "/admin-usage",
+            "/api/v1/usage-admin/login",
+            "/api/v1/usage-admin/logout",
+            "/api/v1/usage-admin/summary",
         }
         is_oauth_callback = (
             request.method == "GET"
@@ -493,72 +466,6 @@ def _require_role(request: Request, min_role: str = "analyst") -> str:
     return str(auth_role)
 
 
-class AuthRegisterRequest(BaseModel):
-    email: str = Field(..., min_length=5, max_length=160)
-    password: str = Field(..., min_length=8, max_length=128)
-    workspace_name: Optional[str] = Field(None, max_length=80)
-
-
-class AuthLoginRequest(BaseModel):
-    email: str = Field(..., min_length=5, max_length=160)
-    password: str = Field(..., min_length=1, max_length=128)
-
-
-@app.post("/api/v1/auth/register", status_code=status.HTTP_201_CREATED, tags=["Authentication"])
-def register_account(req: AuthRegisterRequest) -> Dict[str, Any]:
-    """Creates an isolated multi-tenant workspace account and returns a signed Bearer token."""
-    try:
-        return auth_manager.register_user(req.email, req.password, req.workspace_name)
-    except ValueError as ve:
-        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(ve))
-
-
-@app.post("/api/v1/auth/login", tags=["Authentication"])
-def login_account(req: AuthLoginRequest) -> Dict[str, Any]:
-    """Authenticates a tenant user and returns a signed Bearer token."""
-    res = auth_manager.authenticate_user(req.email, req.password)
-    if not res:
-        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid email or password.")
-    return res
-
-
-@app.get("/api/v1/auth/me", tags=["Authentication"])
-def get_current_account(request: Request) -> Dict[str, Any]:
-    """Returns the authenticated user's isolated tenant profile."""
-    if getattr(request.state, "auth_user", None):
-        return {"authenticated": True, "user": request.state.auth_user}
-    if getattr(request.state, "is_admin", False):
-        return {"authenticated": True, "role": "admin", "tenant_id": "*"}
-    raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Not authenticated.")
-
-
-class WorklistActionRequest(BaseModel):
-    tenant_id: str = Field("default_tenant", description="Tenant or workspace ID")
-    entity_id: str = Field(..., description="Unique ID of customer, transaction, or unit")
-    run_id: str = Field("", description="Run identifier where entity was flagged")
-    action_type: str = Field("CONTACTED", description="Intervention type: CONTACTED, DISCOUNT_OFFERED, TRIAGE_ESCALATED, ROOT_CAUSE_FIXED, REPLACED, RETAINED")
-    notes: str = Field("", description="Intervention notes or frontline commentary")
-    monetary_exposure: float = Field(0.0, description="Amount of revenue or capital at risk")
-    status: str = Field("RESOLVED", description="Intervention status: OPEN, IN_PROGRESS, RESOLVED, DISMISSED")
-
-
-class ConnectorIngestRequest(BaseModel):
-    connector_id: Optional[str] = Field(None, description="Preset ERP/Cloud connector ID (e.g. shopify_orders_live, tally_prime_ledger_in)")
-    source_url: Optional[str] = Field(None, description="Google Sheets share URL or direct HTTPS CSV/JSON URL")
-    data_url: Optional[str] = Field(None, description="Alias for source_url")
-    tenant_id: str = Field("founder_workspace", description="Workspace / tenant identifier")
-    region_profile: str = Field("IN", description="Currency & numbering profile: US, IN, EU, GB")
-    target_override: Optional[str] = Field(None, description="Optional target outcome column override")
-    cost_override: Optional[str] = Field(None, description="Optional financial exposure column override")
-
-
-class DigestDispatchRequest(BaseModel):
-    run_id: str = Field(..., description="Run ID or benchmark ID to generate digest for")
-    tenant_id: str = Field("founder_workspace", description="Tenant identifier")
-    language: str = Field("bilingual", description="en, hi, or bilingual")
-    webhook_url: Optional[str] = Field(None, description="Optional Slack or custom HTTPS webhook URL")
-
-
 class JobRecord:
     def __init__(
         self,
@@ -586,6 +493,8 @@ class JobRecord:
         self.status = "QUEUED"  # QUEUED, PROCESSING, COMPLETED, FAILED, PURGED
         self.current_stage = "QUEUED"
         self.progress_pct = 0
+        self.active_node = "ingest"
+        self.brain_trace: List[Dict[str, Any]] = []
         self.created_at = time.time()
         self.started_at: Optional[float] = None
         self.completed_at: Optional[float] = None
@@ -600,6 +509,8 @@ class JobRecord:
             "status": self.status,
             "current_stage": self.current_stage,
             "progress_pct": self.progress_pct,
+            "active_node": self.active_node,
+            "brain_trace": list(self.brain_trace),
             "created_at": self.created_at,
             "started_at": self.started_at,
             "completed_at": self.completed_at,
@@ -616,6 +527,7 @@ try:
         _localize_currency_in_text,
         _humanize_interval_str,
         _extract_executive_pulse,
+        build_brain_trace_from_output,
     )
 except ImportError:
     from pulse_payload_builder import (
@@ -624,6 +536,7 @@ except ImportError:
         _localize_currency_in_text,
         _humanize_interval_str,
         _extract_executive_pulse,
+        build_brain_trace_from_output,
     )
 
 
@@ -858,6 +771,7 @@ def _build_run_result_payload(
         "dashboard_url": f"/api/v1/dashboard/{run_id}",
         "printable_report_url": f"/api/v1/report/{run_id}/printable",
         "boardroom_brief_url": f"/api/v1/report/{run_id}/boardroom-brief",
+        "brain_trace": build_brain_trace_from_output(staging_out),
     }
 
 
@@ -868,6 +782,7 @@ def _execute_job_in_background(job_id: str) -> None:
 
     job.status = "PROCESSING"
     job.started_at = time.time()
+    job.active_node = "stage1_topology"
     job.current_stage = "Stage 1: Topology Profiling & Cardinality Scan"
     job.progress_pct = 15
     job_manager.persist_job(job)
@@ -876,11 +791,24 @@ def _execute_job_in_background(job_id: str) -> None:
     staging_out = job.run_root / "output"
     staging_cache = job.run_root / "cache"
 
+    def _on_stage_event(evt: Dict[str, Any]) -> None:
+        nid = str(evt.get("node_id") or "").strip()
+        if not nid:
+            return
+        with job_manager._lock:
+            job.active_node = nid
+            if evt.get("label"):
+                job.current_stage = str(evt["label"])
+            if evt.get("progress_pct") is not None:
+                job.progress_pct = int(evt["progress_pct"])
+            idx = next((i for i, x in enumerate(job.brain_trace) if x.get("node_id") == nid), None)
+            if idx is None:
+                job.brain_trace.append(dict(evt))
+            else:
+                job.brain_trace[idx] = dict(evt)
+
     try:
         pipeline_mode = _resolve_safe_pipeline_mode(job.mode)
-        job.current_stage = "Stages 1-4: Deterministic ETL Execution & Verification"
-        job.progress_pct = 40
-        job_manager.persist_job(job)
 
         success = run_master_pipeline(
             data_dir=str(staging_raw),
@@ -891,6 +819,7 @@ def _execute_job_in_background(job_id: str) -> None:
             cost_override=job.cost_override,
             region_profile=job.region_profile, run_id=job_id,
             business_category=getattr(job, "business_category", "auto"), business_sub_category=getattr(job, "business_sub_category", None),
+            stage_callback=_on_stage_event,
         )
         if not success:
             job.status = "FAILED"
@@ -934,6 +863,9 @@ def _execute_job_in_background(job_id: str) -> None:
             reconcile_ledger=True
         )
         with job_manager._lock:
+            payload["brain_trace"] = build_brain_trace_from_output(staging_out, live_trace=job.brain_trace)
+            job.brain_trace = list(payload["brain_trace"])
+            job.active_node = "completed"
             job.result_payload = payload
             job.completed_at = completed_ts
             job.progress_pct = 100
@@ -1023,7 +955,7 @@ class JobManager:
                 ),
             )
 
-    def _row_to_job(self, row: sqlite3.Row) -> JobRecord:
+    def _row_to_job(self, row: Any) -> JobRecord:
         jr = JobRecord(
             job_id=row["job_id"],
             tenant_id=row["tenant_id"],
@@ -1206,97 +1138,6 @@ def _estimate_staged_max_rows(staging_raw: Path) -> int:
     return max_rows
 
 
-class BillingCheckoutRequest(BaseModel):
-    plan_id: str = Field(..., description="Target paid plan: 'starter', 'pro', or 'enterprise'")
-    provider: str = Field("stripe", description="Payment gateway: 'stripe' (global USD/EUR/GBP) or 'razorpay' (India INR/UPI)")
-    success_url: str = Field("https://app.dataxray.io/app?billing=success", max_length=500)
-    cancel_url: str = Field("https://app.dataxray.io/app?billing=cancelled", max_length=500)
-
-
-@app.get("/api/v1/billing/plans", tags=["Billing & Subscriptions"])
-def list_billing_plans() -> Dict[str, Any]:
-    """Public global pricing and quota matrix (USD & INR) for Free, Starter, Pro, and Enterprise plans."""
-    return {
-        "status": "success",
-        "plans": billing_manager.get_plan_catalog(),
-        "providers": ["stripe", "razorpay"],
-    }
-
-
-@app.get("/api/v1/billing/status", tags=["Billing & Subscriptions"])
-def get_billing_status(request: Request, tenant_id: Optional[str] = None) -> Dict[str, Any]:
-    """Returns the authenticated tenant's active subscription plan, usage counts, and remaining monthly quota."""
-    auth_tenant = getattr(request.state, "auth_tenant_id", None)
-    is_admin = bool(getattr(request.state, "is_admin", False))
-    if auth_tenant and not is_admin:
-        target_tid = sanitize_tenant_id(auth_tenant)
-    else:
-        target_tid = sanitize_tenant_id(tenant_id or auth_tenant or "default_tenant")
-    return billing_manager.get_tenant_billing_status(target_tid)
-
-
-@app.post("/api/v1/billing/checkout", tags=["Billing & Subscriptions"])
-def create_billing_checkout(req: BillingCheckoutRequest, request: Request) -> Dict[str, Any]:
-    """Initiates a Stripe (Global) or Razorpay (India UPI/Cards) upgrade checkout session for the authenticated tenant."""
-    _require_role(request, "owner")
-    auth_tenant = getattr(request.state, "auth_tenant_id", None)
-    auth_user = getattr(request.state, "auth_user", None) or {}
-    is_admin = bool(getattr(request.state, "is_admin", False))
-    target_tid = sanitize_tenant_id(auth_tenant or ("default_tenant" if is_admin else "default_tenant"))
-    try:
-        return billing_manager.create_checkout_session(
-            tenant_id=target_tid,
-            plan_id=req.plan_id,
-            provider=req.provider,
-            success_url=req.success_url,
-            cancel_url=req.cancel_url,
-            customer_email=auth_user.get("email"),
-        )
-    except ValueError as ve:
-        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(ve))
-    except Exception as exc:
-        raise HTTPException(status_code=status.HTTP_502_BAD_GATEWAY, detail=f"Payment provider error: {exc}")
-
-
-@app.post("/api/v1/billing/webhooks/stripe", tags=["Billing & Subscriptions"])
-async def stripe_billing_webhook(request: Request) -> Dict[str, Any]:
-    """Cryptographically verifies Stripe-Signature (HMAC-SHA256 + 300s replay guard) and updates tenant plan idempotently."""
-    raw_body = await request.body()
-    if len(raw_body) > 1_048_576:
-        raise HTTPException(status_code=413, detail="Webhook payload exceeds 1 MB limit.")
-    sig_header = request.headers.get("Stripe-Signature", "")
-    try:
-        return billing_manager.handle_stripe_webhook(raw_body, sig_header)
-    except PermissionError as pe:
-        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail=str(pe))
-    except Exception as exc:
-        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=f"Malformed Stripe webhook: {exc}")
-
-
-@app.post("/api/v1/billing/webhooks/razorpay", tags=["Billing & Subscriptions"])
-async def razorpay_billing_webhook(request: Request) -> Dict[str, Any]:
-    """Cryptographically verifies X-Razorpay-Signature (HMAC-SHA256) and updates tenant plan idempotently."""
-    raw_body = await request.body()
-    if len(raw_body) > 1_048_576:
-        raise HTTPException(status_code=413, detail="Webhook payload exceeds 1 MB limit.")
-    sig_header = request.headers.get("X-Razorpay-Signature", "")
-    try:
-        return billing_manager.handle_razorpay_webhook(raw_body, sig_header)
-    except PermissionError as pe:
-        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail=str(pe))
-    except Exception as exc:
-        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=f"Malformed Razorpay webhook: {exc}")
-
-
-class AskRequest(BaseModel):
-    output_dir: Optional[str] = Field(None, description="Target output directory containing bi_ready_fact.parquet (optional if run_id is provided)")
-    run_id: Optional[str] = Field(None, description="Run ID or benchmark ID to resolve automatically without exposing filesystem paths")
-    question: str = Field(..., min_length=1, max_length=1000, description="Business inquiry in English or Hinglish")
-    language: str = Field("auto", description="'auto', 'english', or 'hinglish'")
-    use_llm: bool = Field(True, description="Enable LLM SQL synthesis with fallback to deterministic engine")
-    history: Optional[List[Dict[str, Any]]] = Field(default=None, description="Optional prior turns for multi-turn follow-up context")
-
-
 @app.get("/health", tags=["System"])
 @app.get("/api/v1/health", tags=["System"])
 def get_health() -> Dict[str, str]:
@@ -1374,987 +1215,9 @@ def get_cloud_scale_status() -> Dict[str, Any]:
     }
 
 
-@app.post("/api/v1/jobs/submit", status_code=status.HTTP_202_ACCEPTED, tags=["Job Queue"])
-async def submit_job(
-    request: Request,
-    files: Optional[List[UploadFile]] = File(None),
-    file: Optional[UploadFile] = File(None),
-    tenant_id: str = Form("default_tenant"),
-    mode: str = Form("ai"),
-    region_profile: str = Form("US"),
-    language: str = Form("english"),
-    target_override: Optional[str] = Form(None),
-    cost_override: Optional[str] = Form(None),
-    business_category: str = Form("auto"),
-    business_sub_category: Optional[str] = Form(None),
-    business_context: Optional[str] = Form(None),
-    unit_failure_cost: Optional[str] = Form(None),
-) -> Dict[str, Any]:
-    """Submits raw dataset files asynchronously for autonomous pipeline execution."""
-    _require_role(request, "analyst")
-    upload_list: List[UploadFile] = []
-    if files: upload_list.extend(files)
-    if file: upload_list.append(file)
-    if not upload_list:
-        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="No files provided for analysis.")
-
-    # Enforce authenticated tenant workspace isolation if logged in as tenant user
-    auth_tenant = getattr(request.state, "auth_tenant_id", None)
-    is_admin = bool(getattr(request.state, "is_admin", False))
-    if auth_tenant and not is_admin:
-        safe_tenant = sanitize_tenant_id(auth_tenant)
-    else:
-        safe_tenant = re.sub(r'[^A-Za-z0-9_-]', '_', str(tenant_id).strip()) or "default_tenant"
-
-    allowed_q, q_reason, _ = billing_manager.check_run_quota(safe_tenant, is_admin=is_admin)
-    if not allowed_q:
-        raise HTTPException(status_code=status.HTTP_402_PAYMENT_REQUIRED, detail=q_reason)
-
-    job_id = f"job_{int(time.time())}_{secrets.token_hex(8)}"
-    run_root = WORKSPACE_ROOT / "runs" / "tenants" / safe_tenant / "jobs" / job_id
-    staging_raw = run_root / "raw_data"
-    staging_out = run_root / "output"
-    staging_cache = run_root / "cache"
-
-    staging_raw.mkdir(parents=True, exist_ok=True)
-    staging_out.mkdir(parents=True, exist_ok=True)
-    staging_cache.mkdir(parents=True, exist_ok=True)
-
-    total_bytes = 0
-    try:
-        from .pulse_payload_builder import is_ignorable_folder_junk, safe_unique_staged_filename
-    except ImportError:
-        from pulse_payload_builder import is_ignorable_folder_junk, safe_unique_staged_filename
-    used_names: set = set()
-    staged_count = 0
-    multi_mode = len(upload_list) > 1
-    try:
-        for uf in upload_list:
-            raw_name = uf.filename or "upload_file"
-            ext = Path(raw_name).suffix.lower()
-
-            if ext not in ALLOWED_EXTENSIONS:
-                if multi_mode and is_ignorable_folder_junk(raw_name, ALLOWED_EXTENSIONS):
-                    continue
-                shutil.rmtree(run_root, ignore_errors=True)
-                raise HTTPException(
-                    status_code=status.HTTP_400_BAD_REQUEST,
-                    detail=f"Unsupported file extension '{ext}' for file '{Path(raw_name).name}'."
-                )
-
-            safe_name = safe_unique_staged_filename(raw_name, used_names)
-            dest_file = staging_raw / safe_name
-            file_bytes = 0
-            with open(dest_file, "wb") as f_out:
-                while True:
-                    chunk = await uf.read(CHUNK_SIZE)
-                    if not chunk:
-                        break
-                    total_bytes += len(chunk)
-                    file_bytes += len(chunk)
-                    if total_bytes > MAX_UPLOAD_BYTES:
-                        f_out.close()
-                        shutil.rmtree(run_root, ignore_errors=True)
-                        raise HTTPException(
-                            status_code=getattr(status, "HTTP_413_CONTENT_TOO_LARGE", 413),
-                            detail=f"Uploaded files exceed maximum size ceiling of {MAX_UPLOAD_BYTES // (1024 * 1024)} MB."
-                        )
-                    f_out.write(chunk)
-            if file_bytes == 0:
-                dest_file.unlink(missing_ok=True)
-                continue
-            staged_count += 1
-
-            if ext == ".zip":
-                try:
-                    safe_extract_zip(dest_file, staging_raw, flatten_tabular=True)
-                except ValueError as ve:
-                    shutil.rmtree(run_root, ignore_errors=True)
-                    raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=f"Archive Security Violation: {ve}")
-
-        if staged_count == 0:
-            shutil.rmtree(run_root, ignore_errors=True)
-            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="No valid non-empty CSV, Excel, Parquet, PDF, or ZIP files found in upload.")
-
-        if not is_admin and billing_manager.get_tenant_billing_status(safe_tenant).get("quota_enforcement_active"):
-            est_rows = await asyncio.to_thread(_estimate_staged_max_rows, staging_raw)
-            ok_rows, rows_reason, _ = billing_manager.check_row_limit(safe_tenant, est_rows, is_admin=is_admin)
-            if not ok_rows:
-                shutil.rmtree(run_root, ignore_errors=True)
-                raise HTTPException(status_code=status.HTTP_402_PAYMENT_REQUIRED, detail=rows_reason)
-
-        try:
-            from .business_category_registry import validate_category_id, validate_sub_category_id
-        except ImportError:
-            from business_category_registry import validate_category_id, validate_sub_category_id
-        safe_biz_cat = validate_category_id(business_category)
-        safe_biz_sub = validate_sub_category_id(safe_biz_cat, business_sub_category)
-
-        if (business_context and str(business_context).strip()) or (unit_failure_cost and str(unit_failure_cost).strip()):
-            (run_root / "output").mkdir(parents=True, exist_ok=True)
-            (run_root / "output" / "user_context.json").write_text(json.dumps({"business_context": str(business_context or "").strip()[:500], "unit_failure_cost": str(unit_failure_cost or "").strip()[:40]}), encoding="utf-8")
-        job_record = JobRecord(
-            job_id=job_id, tenant_id=safe_tenant, run_root=run_root, mode=mode,
-            region_profile=region_profile, language=language, target_override=target_override,
-            cost_override=cost_override, business_category=safe_biz_cat, business_sub_category=safe_biz_sub,
-        )
-        job_manager.submit_job(job_record)
-        billing_manager.record_run_usage(safe_tenant)
-
-        return {
-            "status": "QUEUED",
-            "job_id": job_id,
-            "tenant_id": safe_tenant,
-            "poll_url": f"/api/v1/jobs/{job_id}",
-            "events_url": f"/api/v1/jobs/{job_id}/events",
-            "message": "Dataset accepted and scheduled for autonomous processing in background worker."
-        }
-    except HTTPException:
-        raise
-    except Exception as exc:
-        shutil.rmtree(run_root, ignore_errors=True)
-        raise HTTPException(
-            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail=f"Job submission failure: {exc}"
-        )
-
-
-@app.get("/api/v1/jobs/{job_id}", tags=["Job Queue"])
-@app.get("/api/v1/jobs/{job_id}/status", tags=["Job Queue"])
-def get_job_status(job_id: str, request: Request) -> Dict[str, Any]:
-    """Retrieves current execution state, stage progress, and results payload for a job."""
-    if not re.match(r'^[A-Za-z0-9_-]{3,80}$', job_id):
-        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Invalid job_id format.")
-
-    job = job_manager.get_job(job_id)
-    if not job:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=f"Job '{job_id}' not found.")
-
-    _enforce_tenant_access(request, job.tenant_id, run_id=job_id, allow_public_benchmark=False)
-    with job_manager._lock:
-        return job.to_dict()
-
-
-@app.get("/api/v1/jobs/{job_id}/events", tags=["Job Queue & Events"])
-async def stream_job_events(job_id: str, request: Request):
-    """
-    Server-Sent Events (SSE) live streaming feed for frontline progress tracking.
-    Enables zero-lag live progress bars on Next.js/React frontends without polling.
-    """
-    if not re.match(r'^[A-Za-z0-9_-]{3,80}$', job_id):
-        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Invalid job_id format.")
-
-    job = job_manager.get_job(job_id)
-    if not job:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=f"Job '{job_id}' not found.")
-    _enforce_tenant_access(request, job.tenant_id, run_id=job_id, allow_public_benchmark=False)
-
-    async def event_generator():
-        last_pct = -1
-        last_stage = ""
-        while True:
-            cur_job = job_manager.get_job(job_id)
-            if not cur_job:
-                break
-            if cur_job.progress_pct != last_pct or cur_job.current_stage != last_stage:
-                last_pct = cur_job.progress_pct
-                last_stage = cur_job.current_stage
-                payload = {
-                    "job_id": job_id,
-                    "status": cur_job.status,
-                    "stage": cur_job.current_stage,
-                    "progress_pct": cur_job.progress_pct,
-                    "error": cur_job.error
-                }
-                yield f"data: {json.dumps(payload)}\n\n"
-            if cur_job.status in ("COMPLETED", "FAILED", "PURGED"):
-                break
-            await asyncio.sleep(0.4)
-
-    return StreamingResponse(event_generator(), media_type="text/event-stream")
-
-
-@app.delete("/api/v1/workspaces/{job_id}/purge", tags=["Privacy & Compliance"])
-def purge_workspace_data(job_id: str, request: Request) -> Dict[str, Any]:
-    """
-    1-Click GDPR Article 17 / India DPDP Act 2023 Right to Erasure Endpoint.
-    Enforces strict tenant ownership before permanently wiping uploaded files,
-    cached state, DuckDB Parquet tables, HTML artifacts, and Action Ledger entries.
-    """
-    _require_role(request, "owner")
-    if not re.match(r'^[A-Za-z0-9_-]{3,80}$', job_id):
-        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Invalid job_id format.")
-
-    # Verify tenant ownership BEFORE deleting anything
-    existing_job = job_manager.get_job(job_id)
-    if existing_job:
-        _enforce_tenant_access(request, existing_job.tenant_id, run_id=job_id, allow_public_benchmark=False)
-
-    tenant_dir = WORKSPACE_ROOT / "runs" / "tenants"
-    matched_tenant_dirs: List[Tuple[str, Path]] = []
-    if tenant_dir.exists():
-        for cand in tenant_dir.glob(f"*/jobs/{job_id}"):
-            owner_tenant = cand.parent.parent.name
-            _enforce_tenant_access(request, owner_tenant, run_id=job_id, allow_public_benchmark=False)
-            matched_tenant_dirs.append((owner_tenant, cand))
-
-    upload_cand = WORKSPACE_ROOT / "runs" / "uploads" / job_id
-    if upload_cand.exists() and getattr(request.state, "auth_tenant_id", None) and not getattr(request.state, "is_admin", False):
-        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Forbidden: Cannot purge unscoped upload workspace.")
-
-    purged_from_manager = job_manager.purge_job(job_id)
-    purged_disk = False
-
-    if upload_cand.exists():
-        shutil.rmtree(upload_cand, ignore_errors=True)
-        purged_disk = True
-
-    for owner_tenant, cand in matched_tenant_dirs:
-        shutil.rmtree(cand, ignore_errors=True)
-        purged_disk = True
-
-    # Also erase Action Ledger records & Cloud S3/R2 objects associated with this run (complete GDPR Art. 17 compliance)
-    eff_purge_tenant = (
-        existing_job.tenant_id if existing_job
-        else (matched_tenant_dirs[0][0] if matched_tenant_dirs else getattr(request.state, "auth_tenant_id", None))
-    )
-    purged_cloud_objects = 0
-    if eff_purge_tenant:
-        try:
-            purged_cloud_objects = storage_backend.delete_prefix(f"tenants/{sanitize_tenant_id(eff_purge_tenant)}/runs/{job_id}")
-        except Exception:
-            purged_cloud_objects = 0
-
-    purged_actions = action_ledger.purge_run_actions(
-        run_id=job_id,
-        tenant_id=getattr(request.state, "auth_tenant_id", None) if not getattr(request.state, "is_admin", False) else None,
-    )
-
-    if not purged_from_manager and not purged_disk and purged_actions == 0 and purged_cloud_objects == 0:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=f"Workspace for job_id '{job_id}' not found.")
-
-    return {
-        "status": "purged",
-        "job_id": job_id,
-        "purged_ledger_actions": purged_actions,
-        "purged_cloud_objects": purged_cloud_objects,
-        "message": "All customer raw data, Parquet facts, cloud artifacts, and action ledger records permanently erased in compliance with GDPR & DPDP."
-    }
-
-
-@app.post("/api/v1/analyze-upload", tags=["Pipeline Execution"])
-async def analyze_upload(
-    request: Request,
-    files: Optional[List[UploadFile]] = File(None),
-    file: Optional[UploadFile] = File(None),
-    tenant_id: str = Form("default_tenant"),
-    mode: str = Form("ai"),
-    region_profile: str = Form("US"),
-    language: str = Form("hinglish"),
-    target_override: Optional[str] = Form(None),
-    cost_override: Optional[str] = Form(None),
-    business_category: str = Form("auto"),
-    business_sub_category: Optional[str] = Form(None),
-) -> Dict[str, Any]:
-    """
-    Streams raw dataset files in chunks, extracts ZIPs safely, runs full 7-stage pipeline
-    off the asyncio event loop (non-blocking), validates via Anti-Hallucination Guard,
-    and returns audited KPIs, plain-language brief, priority worklist preview, and links.
-    """
-    _require_role(request, "analyst")
-    upload_list: List[UploadFile] = []
-    if files:
-        upload_list.extend(files)
-    if file:
-        upload_list.append(file)
-    if not upload_list:
-        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="No files provided for analysis.")
-
-    auth_tenant = getattr(request.state, "auth_tenant_id", None)
-    is_admin = bool(getattr(request.state, "is_admin", False))
-    if auth_tenant and not is_admin:
-        safe_tenant = sanitize_tenant_id(auth_tenant)
-    else:
-        safe_tenant = re.sub(r'[^A-Za-z0-9_-]', '_', str(tenant_id).strip()) or "default_tenant"
-
-    allowed_q, q_reason, _ = billing_manager.check_run_quota(safe_tenant, is_admin=is_admin)
-    if not allowed_q:
-        raise HTTPException(status_code=status.HTTP_402_PAYMENT_REQUIRED, detail=q_reason)
-
-    job_manager.maybe_cleanup_expired_runs()
-    run_id = f"run_{int(time.time())}_{secrets.token_hex(8)}"
-    run_root = WORKSPACE_ROOT / "runs" / "tenants" / safe_tenant / "jobs" / run_id
-    staging_raw = run_root / "raw_data"
-    staging_out = run_root / "output"
-    staging_cache = run_root / "cache"
-
-    staging_raw.mkdir(parents=True, exist_ok=True)
-    staging_out.mkdir(parents=True, exist_ok=True)
-    staging_cache.mkdir(parents=True, exist_ok=True)
-
-    total_bytes = 0
-
-    try:
-        for uf in upload_list:
-            raw_name = uf.filename or "upload_file"
-            safe_name = re.sub(r'[^A-Za-z0-9._-]', '_', Path(raw_name).name)
-            ext = Path(safe_name).suffix.lower()
-
-            if ext not in ALLOWED_EXTENSIONS:
-                shutil.rmtree(run_root, ignore_errors=True)
-                raise HTTPException(
-                    status_code=status.HTTP_400_BAD_REQUEST,
-                    detail=f"Unsupported file extension '{ext}' for file '{safe_name}'."
-                )
-
-            dest_file = staging_raw / safe_name
-            with open(dest_file, "wb") as f_out:
-                while True:
-                    chunk = await uf.read(CHUNK_SIZE)
-                    if not chunk:
-                        break
-                    total_bytes += len(chunk)
-                    if total_bytes > MAX_UPLOAD_BYTES:
-                        f_out.close()
-                        shutil.rmtree(run_root, ignore_errors=True)
-                        raise HTTPException(
-                            status_code=getattr(status, "HTTP_413_CONTENT_TOO_LARGE", 413),
-                            detail=f"Uploaded files exceed maximum size ceiling of {MAX_UPLOAD_BYTES // (1024 * 1024)} MB."
-                        )
-                    f_out.write(chunk)
-
-            if ext == ".zip":
-                try:
-                    safe_extract_zip(dest_file, staging_raw, flatten_tabular=True)
-                except ValueError as ve:
-                    shutil.rmtree(run_root, ignore_errors=True)
-                    raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=f"Archive Security Violation: {ve}")
-
-        # Pre-flight Empty-File Guard: reject header-only (0-row) uploads cleanly with HTTP 400 instead of HTTP 500
-        staged_tabular = [
-            p for p in staging_raw.rglob("*")
-            if p.is_file() and p.suffix.lower() in (".csv", ".tsv", ".txt", ".xlsx", ".xls", ".parquet", ".pdf")
-        ]
-        if not staged_tabular:
-            shutil.rmtree(run_root, ignore_errors=True)
-            raise HTTPException(
-                status_code=status.HTTP_400_BAD_REQUEST,
-                detail="No valid tabular data files (.csv, .xlsx, .parquet, .pdf) found inside uploaded payload."
-            )
-        def _check_any_staged_rows(paths: List[Path]) -> bool:
-            for tp in paths:
-                try:
-                    ext_t = tp.suffix.lower()
-                    if ext_t == ".parquet":
-                        if len(pd.read_parquet(tp).head(1)) > 0:
-                            return True
-                    elif ext_t in (".xlsx", ".xls"):
-                        if len(pd.read_excel(tp, nrows=2)) > 0:
-                            return True
-                    elif ext_t == ".pdf":
-                        try:
-                            from .tally_pdf_ingestion import extract_table_from_pdf
-                        except ImportError:
-                            from tally_pdf_ingestion import extract_table_from_pdf
-                        if len(extract_table_from_pdf(tp)) > 0:
-                            return True
-                    else:
-                        if len(smart_read_csv(tp, nrows=2)) > 0:
-                            return True
-                except Exception:
-                    return True
-            return False
-
-        has_any_rows = await asyncio.to_thread(_check_any_staged_rows, staged_tabular)
-        if not has_any_rows:
-            shutil.rmtree(run_root, ignore_errors=True)
-            raise HTTPException(
-                status_code=status.HTTP_400_BAD_REQUEST,
-                detail="Uploaded dataset contains 0 data rows (headers only). Please upload a file with at least 1 transaction or record."
-            )
-
-        if not is_admin and billing_manager.get_tenant_billing_status(safe_tenant).get("quota_enforcement_active"):
-            est_rows = await asyncio.to_thread(_estimate_staged_max_rows, staging_raw)
-            ok_rows, rows_reason, _ = billing_manager.check_row_limit(safe_tenant, est_rows, is_admin=is_admin)
-            if not ok_rows:
-                shutil.rmtree(run_root, ignore_errors=True)
-                raise HTTPException(status_code=status.HTTP_402_PAYMENT_REQUIRED, detail=rows_reason)
-
-        try:
-            from .business_category_registry import validate_category_id, validate_sub_category_id
-        except ImportError:
-            from business_category_registry import validate_category_id, validate_sub_category_id
-        safe_biz_cat = validate_category_id(business_category)
-        safe_biz_sub = validate_sub_category_id(safe_biz_cat, business_sub_category)
-
-        # Offload blocking CPU/DuckDB pipeline to threadpool so event loop & /health NEVER freeze
-        t_start = time.time()
-        pipeline_mode = _resolve_safe_pipeline_mode(mode)
-        success = await asyncio.to_thread(
-            run_master_pipeline,
-            data_dir=str(staging_raw),
-            output_dir=str(staging_out),
-            cache_dir=str(staging_cache),
-            mode=pipeline_mode,
-            target_override=target_override,
-            cost_override=cost_override,
-            region_profile=region_profile,
-            business_category=safe_biz_cat, business_sub_category=safe_biz_sub, run_id=run_id,
-        )
-
-        if not success:
-            shutil.rmtree(run_root, ignore_errors=True)
-            raise HTTPException(
-                status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-                detail="Autonomous pipeline execution failed. Check server execution logs."
-            )
-
-        bp_path = staging_out / "execution_blueprint.json"
-        audit_res = await asyncio.to_thread(run_strict_production_audit, str(staging_out), str(bp_path), expected_run_id=run_id)
-
-        if audit_res.get("grounding_confidence") != "100.0% VERIFIED TRUTH":
-            violations = audit_res.get("physics_invariant_violations", [])
-            shutil.rmtree(run_root, ignore_errors=True)
-            raise HTTPException(
-                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
-                detail={
-                    "message": "Anti-Hallucination Audit Gate Failed",
-                    "violations": violations
-                }
-            )
-
-        result_payload = await asyncio.to_thread(
-            _build_run_result_payload,
-            run_id=run_id,
-            tenant_id=safe_tenant,
-            staging_out=staging_out,
-            elapsed_sec=round(time.time() - t_start, 2),
-            audit_conf=audit_res.get("grounding_confidence", "100.0% VERIFIED TRUTH"),
-            reconcile_ledger=True
-        )
-        rows_cnt = int(((result_payload.get("manifest") or {}).get("governance") or {}).get("audited_fact_records") or 0)
-        billing_manager.record_run_usage(safe_tenant, rows_audited=rows_cnt)
-        return result_payload
-    except HTTPException:
-        raise
-    except Exception as exc:
-        shutil.rmtree(run_root, ignore_errors=True)
-        raise HTTPException(
-            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail=f"Unhandled internal server exception during upload analysis: {exc}"
-        )
-
-
-@app.post("/api/v1/ask", tags=["Conversational Q&A"])
-def ask_question(req: AskRequest, request: Request) -> Dict[str, Any]:
-    """
-    Executes grounded natural language Q&A in English or Hinglish over
-    the specified run_id or audited output directory using read-only DuckDB SQL.
-    Enforces strict multi-tenant ownership before opening any Parquet fact.
-    """
-    q_str = req.question.strip()
-    if not q_str:
-        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Question cannot be blank.")
-
-    owner_tenant: Optional[str] = None
-    resolved_run_id: Optional[str] = None
-    if req.run_id and str(req.run_id).strip():
-        rid = str(req.run_id).strip()
-        if not re.match(r'^[A-Za-z0-9_-]{3,80}$', rid):
-            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Invalid run_id format.")
-        resolved_run_id = rid
-        cand_dir = WORKSPACE_ROOT / "runs" / "uploads" / rid / "output"
-        if not cand_dir.exists():
-            tenant_matches = list((WORKSPACE_ROOT / "runs" / "tenants").glob(f"*/jobs/{rid}/output"))
-            if tenant_matches:
-                cand_dir = tenant_matches[0]
-                owner_tenant = cand_dir.parent.parent.parent.name
-        if not cand_dir.exists():
-            cand_dir = WORKSPACE_ROOT / "kaggle_benchmarks" / rid / "output"
-            if cand_dir.exists():
-                owner_tenant = rid
-        if not cand_dir.exists():
-            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=f"Run '{rid}' not found.")
-        try:
-            safe_out_dir = resolve_safe_workspace_path(str(cand_dir), WORKSPACE_ROOT)
-        except ValueError as ve:
-            raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=f"Access Denied: {ve}")
-    elif req.output_dir and str(req.output_dir).strip():
-        try:
-            safe_out_dir = resolve_safe_workspace_path(req.output_dir, WORKSPACE_ROOT)
-        except ValueError as ve:
-            raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=f"Access Denied: {ve}")
-        owner_tenant = _extract_tenant_from_output_dir(safe_out_dir)
-    else:
-        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail="Provide either 'run_id' or 'output_dir'.")
-
-    if owner_tenant:
-        _enforce_tenant_access(request, owner_tenant, run_id=resolved_run_id or owner_tenant, allow_public_benchmark=True)
-    elif getattr(request.state, "auth_tenant_id", None) and not getattr(request.state, "is_admin", False):
-        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Forbidden: Output path is outside your tenant workspace.")
-
-    qa_tenant = sanitize_tenant_id(getattr(request.state, "auth_tenant_id", None) or owner_tenant or "default_tenant")
-    allowed_qa, qa_reason, _ = billing_manager.check_qa_quota(qa_tenant, is_admin=bool(getattr(request.state, "is_admin", False)))
-    if not allowed_qa:
-        raise HTTPException(status_code=status.HTTP_402_PAYMENT_REQUIRED, detail=qa_reason)
-
-    fact_p = safe_out_dir / "bi_ready_fact.parquet"
-    if not fact_p.exists():
-        pqs = list(safe_out_dir.glob("*.parquet"))
-        if not pqs:
-            raise HTTPException(
-                status_code=status.HTTP_404_NOT_FOUND,
-                detail=f"No physical fact table found for '{req.run_id or req.output_dir}'."
-            )
-
-    qa_engine = None
-    try:
-        qa_engine = ConversationalBusinessQAEngine(safe_out_dir)
-        response_payload = qa_engine.ask(
-            question=q_str,
-            language=req.language,
-            use_llm=req.use_llm,
-            history=req.history
-        )
-        billing_manager.record_qa_usage(qa_tenant)
-        return response_payload
-    except Exception as e:
-        raise HTTPException(
-            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail=f"Conversational QA Engine encountered an internal error: {e}"
-        )
-    finally:
-        if qa_engine:
-            qa_engine.close()
-
-
-@app.get("/api/v1/download/{run_id}/{artifact_name}", tags=["Artifact Downloads"])
-def download_artifact(run_id: str, artifact_name: str, request: Request) -> FileResponse:
-    """Safely retrieves a certified deliverable file, enforcing tenant ownership & blocking path traversal."""
-    if not re.match(r'^[A-Za-z0-9_-]{3,80}$', run_id):
-        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Invalid run_id format.")
-
-    if artifact_name not in ALLOWED_ARTIFACTS:
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail=f"Artifact '{artifact_name}' is not permitted for direct download."
-        )
-
-    owner_tenant: Optional[str] = None
-    cand_path = WORKSPACE_ROOT / "runs" / "uploads" / run_id / "output" / artifact_name
-    if not cand_path.exists():
-        tenant_matches = list((WORKSPACE_ROOT / "runs" / "tenants").glob(f"*/jobs/{run_id}/output/{artifact_name}"))
-        if tenant_matches:
-            cand_path = tenant_matches[0]
-            owner_tenant = cand_path.parent.parent.parent.parent.name
-    if not cand_path.exists():
-        cand_path = WORKSPACE_ROOT / "kaggle_benchmarks" / run_id / "output" / artifact_name
-        if cand_path.exists():
-            owner_tenant = run_id
-
-    try:
-        safe_file_path = resolve_safe_workspace_path(str(cand_path), WORKSPACE_ROOT)
-    except ValueError as ve:
-        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=f"Access Denied: {ve}")
-
-    if not safe_file_path.exists() or not safe_file_path.is_file():
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail=f"Artifact '{artifact_name}' not found for run_id '{run_id}'."
-        )
-
-    _enforce_tenant_access(request, owner_tenant or "", run_id=run_id, allow_public_benchmark=True)
-
-    return FileResponse(
-        path=str(safe_file_path),
-        filename=artifact_name,
-        media_type="application/octet-stream"
-    )
-
-
-@app.get("/api/v1/dashboard/{run_id}", tags=["Bespoke Dashboard"])
-def get_bespoke_dashboard_html(run_id: str, request: Request) -> HTMLResponse:
-    """Renders the self-contained bespoke executive dashboard HTML for the run (tenant-isolated)."""
-    if not re.match(r'^[A-Za-z0-9_-]{3,80}$', run_id):
-        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Invalid run_id format.")
-
-    owner_tenant: Optional[str] = None
-    cand_path = WORKSPACE_ROOT / "runs" / "uploads" / run_id / "output" / "bespoke_executive_dashboard.html"
-    if not cand_path.exists():
-        tenant_matches = list((WORKSPACE_ROOT / "runs" / "tenants").glob(f"*/jobs/{run_id}/output/bespoke_executive_dashboard.html"))
-        if tenant_matches:
-            cand_path = tenant_matches[0]
-            owner_tenant = cand_path.parent.parent.parent.parent.name
-    if not cand_path.exists():
-        cand_path = WORKSPACE_ROOT / "kaggle_benchmarks" / run_id / "output" / "bespoke_executive_dashboard.html"
-        if cand_path.exists():
-            owner_tenant = run_id
-
-    try:
-        safe_html_path = resolve_safe_workspace_path(str(cand_path), WORKSPACE_ROOT)
-    except ValueError as ve:
-        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=f"Access Denied: {ve}")
-
-    if not safe_html_path.exists() or not safe_html_path.is_file():
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail=f"Bespoke dashboard HTML not found for run_id '{run_id}'."
-        )
-
-    _enforce_tenant_access(request, owner_tenant or "", run_id=run_id, allow_public_benchmark=True)
-
-    content = safe_html_path.read_text(encoding="utf-8")
-    return HTMLResponse(content=content, media_type="text/html")
-
-
 # =============================================================================
-# PART 1: PRE-FLIGHT 1-SECOND INTENT HANDSHAKE
-# =============================================================================
-@app.post("/api/v1/preview-intent", tags=["Onboarding & Intent Handshake"])
-async def preview_intent(
-    file: UploadFile = File(...),
-    region_profile: str = Form("US"),
-    business_category: Optional[str] = Form(None),
-) -> Dict[str, Any]:
-    """
-    1-Second Intent Handshake Endpoint:
-    Quickly scans first chunk (up to 500 rows) of uploaded CSV/Excel/ZIP data
-    with strict zip-bomb uncompressed size caps and international delimiter sniffing.
-    """
-    raw_name = file.filename or "uploaded_data"
-    ext = Path(raw_name).suffix.lower()
-    if ext not in ALLOWED_EXTENSIONS:
-        hint = " (If you dropped a folder, use 'Upload Folder' or drop the folder cleanly so files inside are scanned!)" if ext == "" else ""
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail=f"Unsupported file format '{ext}'. Allowed: {', '.join(sorted(ALLOWED_EXTENSIONS))}{hint}"
-        )
-
-    try:
-        from .pulse_payload_builder import build_preview_intent_response, parse_preview_sample_from_path
-    except ImportError:
-        from pulse_payload_builder import build_preview_intent_response, parse_preview_sample_from_path
-
-    # Stream full file safely for binary containers (.parquet/.xlsx/.zip/.pdf) so footers are NEVER truncated!
-    # For plain text (.csv/.tsv/.txt), read only the first 10 MB for instant 1-second preview.
-    is_text = ext in (".csv", ".tsv", ".txt")
-    tmp_preview_path: Optional[Path] = None
-    try:
-        with tempfile.NamedTemporaryFile(suffix=ext, delete=False) as tf:
-            tmp_preview_path = Path(tf.name)
-            total_read = 0
-            cap_bytes = (10 * 1024 * 1024) if is_text else MAX_UPLOAD_BYTES
-            while True:
-                chunk = await file.read(CHUNK_SIZE)
-                if not chunk:
-                    break
-                total_read += len(chunk)
-                if total_read > cap_bytes:
-                    if is_text:
-                        tf.write(chunk[: max(0, cap_bytes - (total_read - len(chunk)))])
-                        break
-                    raise HTTPException(
-                        status_code=getattr(status, "HTTP_413_CONTENT_TOO_LARGE", 413),
-                        detail=f"File exceeds maximum size ceiling of {MAX_UPLOAD_BYTES // (1024 * 1024)} MB."
-                    )
-                tf.write(chunk)
-        if total_read == 0:
-            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Uploaded file is empty.")
-
-        df_sample = await asyncio.to_thread(
-            parse_preview_sample_from_path,
-            tmp_preview_path,
-            ext,
-            MAX_PREVIEW_UNCOMPRESSED_BYTES,
-        )
-    except HTTPException:
-        raise
-    except OverflowError as ov_err:
-        raise HTTPException(
-            status_code=getattr(status, "HTTP_413_CONTENT_TOO_LARGE", 413),
-            detail=str(ov_err),
-        )
-    except Exception as read_err:
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail=f"Could not parse sample rows from file '{raw_name}': {read_err}"
-        )
-    finally:
-        if tmp_preview_path is not None:
-            tmp_preview_path.unlink(missing_ok=True)
-
-    if df_sample is None or df_sample.empty:
-        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Dataset has 0 readable rows.")
-
-    return await asyncio.to_thread(
-        build_preview_intent_response,
-        df_sample,
-        raw_name,
-        region_profile,
-        business_category,
-    )
-
-
-@app.post("/api/v1/preview-multi-intent", tags=["Onboarding & Intent Handshake"])
-async def preview_multi_intent(
-    files: List[UploadFile] = File(...),
-    region_profile: str = Form("US")
-) -> Dict[str, Any]:
-    """
-    Multi-File Relational Star-Schema Intent Handshake:
-    Accepts multiple CSV/Excel/Parquet files or a ZIP archive, profiles table schemas,
-    detects candidate Fact table vs Dimension tables, discovers 1:1 and 1:N join foreign keys,
-    and returns a visual relational graph with recommended target and financial metrics.
-    """
-    if not files:
-        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="No files uploaded.")
-
-    temp_scan_dir = Path(tempfile.mkdtemp(prefix="multi_scan_"))
-    total_bytes = 0
-    try:
-        from .pulse_payload_builder import is_ignorable_folder_junk, safe_unique_staged_filename
-    except ImportError:
-        from pulse_payload_builder import is_ignorable_folder_junk, safe_unique_staged_filename
-    used_names: set = set()
-    try:
-        saved_files = []
-        for upload in files:
-            raw_name = upload.filename or f"table_{uuid.uuid4().hex[:6]}.csv"
-            ext = Path(raw_name).suffix.lower()
-            if ext not in ALLOWED_EXTENSIONS:
-                if is_ignorable_folder_junk(raw_name, ALLOWED_EXTENSIONS):
-                    continue
-                raise HTTPException(
-                    status_code=status.HTTP_400_BAD_REQUEST,
-                    detail=f"Unsupported file extension '{ext}' for file '{Path(raw_name).name}'."
-                )
-
-            safe_name = safe_unique_staged_filename(raw_name, used_names)
-            target_file_path = temp_scan_dir / safe_name
-            file_bytes = 0
-            with open(target_file_path, "wb") as f_out:
-                while True:
-                    chunk = await upload.read(CHUNK_SIZE)
-                    if not chunk:
-                        break
-                    total_bytes += len(chunk)
-                    file_bytes += len(chunk)
-                    if total_bytes > MAX_UPLOAD_BYTES:
-                        raise HTTPException(
-                            status_code=getattr(status, "HTTP_413_CONTENT_TOO_LARGE", 413),
-                            detail=f"Uploaded files exceed maximum size ceiling of {MAX_UPLOAD_BYTES // (1024 * 1024)} MB."
-                        )
-                    f_out.write(chunk)
-
-            if file_bytes == 0:
-                target_file_path.unlink(missing_ok=True)
-                continue
-
-            if ext == ".zip":
-                try:
-                    safe_extract_zip(target_file_path, temp_scan_dir, flatten_tabular=True)
-                except ValueError as ve:
-                    raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=f"Archive Security Violation: {ve}")
-                finally:
-                    target_file_path.unlink(missing_ok=True)
-            else:
-                saved_files.append(target_file_path)
-
-        # Profile directory using Stage 1 profiler (offloaded to threadpool to prevent event-loop stalls)
-        profile = await asyncio.to_thread(profile_raw_directory, temp_scan_dir)
-        tables = profile.get("tables", {})
-        if not tables:
-            raise HTTPException(
-                status_code=status.HTTP_400_BAD_REQUEST,
-                detail="Could not detect any valid tabular data files in uploaded selection."
-            )
-
-        # Sort tables by estimated row count descending to find candidate Fact table
-        sorted_tables = sorted(
-            tables.items(),
-            key=lambda x: x[1].get("estimated_rows", 0),
-            reverse=True
-        )
-        fact_table_name, fact_table_meta = sorted_tables[0]
-        dimension_tables = [
-            {
-                "table_name": name,
-                "estimated_rows": meta.get("estimated_rows", 0),
-                "columns_count": len(meta.get("columns", [])),
-                "columns": meta.get("columns", []),
-                "potential_keys": meta.get("potential_keys", []),
-                "recommended_primary_key": meta.get("recommended_primary_key")
-            }
-            for name, meta in sorted_tables[1:]
-        ]
-
-        # Read sample from candidate Fact table to extract target and cost candidates
-        fact_file = None
-        for cand in temp_scan_dir.rglob("*"):
-            if cand.is_file() and cand.stem == fact_table_name:
-                fact_file = cand
-                break
-        if not fact_file and sorted_tables:
-            for cand in temp_scan_dir.rglob("*"):
-                if cand.is_file() and cand.suffix.lower() in ALLOWED_EXTENSIONS:
-                    fact_file = cand
-                    break
-
-        df_fact_sample = pd.DataFrame()
-        if fact_file:
-            f_ext = fact_file.suffix.lower()
-            try:
-                if f_ext in (".csv", ".tsv", ".txt"):
-                    df_fact_sample = smart_read_csv(fact_file, nrows=500)
-                elif f_ext in (".xlsx", ".xls"):
-                    df_fact_sample = normalize_european_decimal_columns(pd.read_excel(fact_file, nrows=500))
-                elif f_ext == ".parquet":
-                    df_fact_sample = pd.read_parquet(fact_file).head(500)
-            except Exception:
-                pass
-
-        # Resolve canonical target and cost
-        detected_goal = {}
-        candidate_targets = []
-        candidate_costs = []
-        if not df_fact_sample.empty:
-            canonical = resolve_canonical_target_and_cost(
-                df_fact_sample,
-                blueprint={"region_profile": region_profile}
-            )
-            target_col = canonical.get("target_col")
-            cost_col = canonical.get("cost_col")
-            unit_symbol = canonical.get("unit_symbol", "$")
-            currency_code = canonical.get("currency_code", "USD")
-            numbering_system = canonical.get("numbering_system", "WESTERN")
-            target_desc = canonical.get("target_desc", target_col or "Business Outcome")
-
-            for c in df_fact_sample.columns:
-                s = df_fact_sample[c]
-                if pd.api.types.is_numeric_dtype(s):
-                    vals = s.dropna().unique()
-                    if len(vals) == 2 and set(vals).issubset({0, 1, 0.0, 1.0}):
-                        candidate_targets.append({
-                            "column": c,
-                            "type": "binary",
-                            "adverse_rate_sample_pct": round(float(s.mean() * 100), 2),
-                            "is_detected_default": (c == target_col)
-                        })
-                    elif len(vals) > 2 and (s > 0).mean() > 0.5:
-                        from autonomous_engine.column_semantic_profiler import is_valid_monetary_column
-                        if is_valid_monetary_column(str(c), s) or c == cost_col:
-                            candidate_costs.append({
-                                "column": c,
-                                "sample_mean": round(float(s.mean()), 2),
-                                "unit_symbol": unit_symbol,
-                                "is_detected_default": (c == cost_col),
-                            })
-
-            if cost_col:
-                q_en = f"What drives adverse '{target_desc}' and how can we recover capital in '{cost_col}' across relational dimensions?"
-                q_hi = f"Kyun '{target_desc}' ho raha hai aur '{cost_col}' ka capital loss multi-table data se kaise rokein?"
-            else:
-                q_en = f"What drives adverse '{target_desc}' and what operational bottlenecks exist across relational dimensions?"
-                q_hi = f"Kyun '{target_desc}' ho raha hai aur star-schema tables mein kya bottlenecks hain?"
-
-            detected_goal = {
-                "target_col": target_col,
-                "target_desc": target_desc,
-                "cost_col": cost_col,
-                "is_financial": canonical.get("is_financial", False),
-                "unit_symbol": unit_symbol,
-                "currency_code": currency_code,
-                "numbering_system": numbering_system,
-                "business_question_en": q_en,
-                "business_question_hi": q_hi
-            }
-
-        df_clean_head = df_fact_sample.head(5).replace([np.inf, -np.inf], np.nan)
-        preview_rows = [
-            {k: (None if pd.isna(v) else (v.item() if isinstance(v, np.generic) else v)) for k, v in row.items()}
-            for row in df_clean_head.to_dict(orient="records")
-        ]
-
-        try:
-            from .business_category_registry import detect_business_category
-        except ImportError:
-            from business_category_registry import detect_business_category
-        detected_multi_cat = detect_business_category(
-            columns=list(fact_table_meta.get("columns", [])),
-            sample_df=df_fact_sample,
-            filename=fact_table_name,
-        )
-
-        return {
-            "status": "success",
-            "schema_type": "STAR_SCHEMA" if len(tables) > 1 else "SINGLE_TABLE",
-            "total_tables": len(tables),
-            "detected_category": detected_multi_cat,
-            "fact_table": {
-                "table_name": fact_table_name,
-                "estimated_rows": fact_table_meta.get("estimated_rows", 0),
-                "columns_count": len(fact_table_meta.get("columns", [])),
-                "columns": fact_table_meta.get("columns", []),
-                "recommended_primary_key": fact_table_meta.get("recommended_primary_key"),
-                "sample_preview_rows": preview_rows
-            },
-            "dimension_tables": dimension_tables,
-            "relational_joins": profile.get("relational_hints", []),
-            "cardinality_hazards": profile.get("cardinality_hazards", []),
-            "composite_key_relations": profile.get("composite_key_relations", []),
-            "detected_goal": detected_goal,
-            "candidate_targets": candidate_targets,
-            "candidate_costs": candidate_costs
-        }
-    finally:
-        shutil.rmtree(temp_scan_dir, ignore_errors=True)
-
-
-# =============================================================================
-# PART 2: CLOSED-LOOP ROI ACTION LEDGER ENDPOINTS
-# =============================================================================
-@app.post("/api/v1/worklist/action", tags=["ROI Action Ledger"])
-def record_worklist_action(req: WorklistActionRequest, request: Request) -> Dict[str, Any]:
-    """
-    Logs frontline operator intervention (e.g. customer contacted, discount offered,
-    retained) on a flagged priority worklist row. Reconciles ROI saved capital.
-    """
-    _require_role(request, "analyst")
-    auth_tenant = getattr(request.state, "auth_tenant_id", None)
-    eff_tenant = sanitize_tenant_id(auth_tenant) if (auth_tenant and not getattr(request.state, "is_admin", False)) else req.tenant_id
-    action_record = action_ledger.record_action(
-        tenant_id=eff_tenant,
-        entity_id=req.entity_id,
-        run_id=req.run_id,
-        action_type=req.action_type,
-        notes=req.notes,
-        monetary_exposure=req.monetary_exposure,
-        status=req.status
-    )
-    roi_summary = action_ledger.get_roi_summary(eff_tenant, run_id=req.run_id)
-    return {
-        "status": "success",
-        "action": action_record,
-        "roi_summary": roi_summary
-    }
-
-
-@app.get("/api/v1/roi-summary/{tenant_id}", tags=["ROI Action Ledger"])
-def get_roi_summary(tenant_id: str, request: Request) -> Dict[str, Any]:
-    """Returns certified capital saved, retention success rate, and subscription ROI multiplier."""
-    _enforce_tenant_access(request, tenant_id, allow_public_benchmark=True)
-    return action_ledger.get_roi_summary(tenant_id)
-
-
-@app.get("/api/v1/worklist/actions/{tenant_id}", tags=["ROI Action Ledger"])
-def list_worklist_actions(tenant_id: str, request: Request, limit: int = Query(50, ge=1, le=500)) -> List[Dict[str, Any]]:
-    """Returns recent frontline interventions and reconciliation audit statuses for the tenant."""
-    _enforce_tenant_access(request, tenant_id, allow_public_benchmark=True)
-    return action_ledger.list_actions(tenant_id, limit=limit)
-
-
-# =============================================================================
-# PART 3: 1-CLICK CERTIFIED BENCHMARK PLAYGROUND ENDPOINTS
+# PART 3: CERTIFIED BENCHMARK CATALOG & RUN OUTPUT RESOLVER
+# (Domain endpoints live inside autonomous_engine/routers/*)
 # =============================================================================
 BENCHMARK_CATALOG: List[Dict[str, str]] = [
     {
@@ -2402,77 +1265,6 @@ BENCHMARK_CATALOG: List[Dict[str, str]] = [
 ]
 
 
-@app.get("/api/v1/benchmarks", tags=["Benchmark Playground"])
-def list_certified_benchmarks() -> Dict[str, Any]:
-    """Lists pre-audited benchmark datasets available for instant 1-click exploration."""
-    available = []
-    for item in BENCHMARK_CATALOG:
-        resolved_id = BENCHMARK_ID_ALIASES.get(item["id"], item["id"])
-        b_dir = WORKSPACE_ROOT / "kaggle_benchmarks" / resolved_id / "output"
-        if not (b_dir / "semantic_metrics_manifest.json").exists():
-            b_dir = WORKSPACE_ROOT / "enterprise_showcase_data" / resolved_id / "output"
-        if not (b_dir / "semantic_metrics_manifest.json").exists():
-            b_dir = WORKSPACE_ROOT / "user_test_datasets" / resolved_id / "output"
-        if (b_dir / "semantic_metrics_manifest.json").exists():
-            available.append({**item, "available": True})
-    return {"status": "success", "benchmarks": available}
-
-
-@app.get("/api/v1/benchmarks/{benchmark_id}", tags=["Benchmark Playground"])
-def load_certified_benchmark(benchmark_id: str) -> Dict[str, Any]:
-    """
-    Loads a certified benchmark output directory in <50ms with full Executive Pulse,
-    bilingual English/Hinglish briefs, priority worklist, and historical drift radar.
-    """
-    if not re.match(r'^[A-Za-z0-9_-]{3,80}$', benchmark_id):
-        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Invalid benchmark_id format.")
-
-    resolved_id = BENCHMARK_ID_ALIASES.get(benchmark_id, benchmark_id)
-    bench_out = WORKSPACE_ROOT / "kaggle_benchmarks" / resolved_id / "output"
-    if not (bench_out / "semantic_metrics_manifest.json").exists():
-        bench_out = WORKSPACE_ROOT / "enterprise_showcase_data" / resolved_id / "output"
-    if not (bench_out / "semantic_metrics_manifest.json").exists():
-        bench_out = WORKSPACE_ROOT / "user_test_datasets" / resolved_id / "output"
-    if not (bench_out / "semantic_metrics_manifest.json").exists():
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail=f"Certified benchmark '{benchmark_id}' not found or not yet generated."
-        )
-
-    payload = _build_run_result_payload(
-        run_id=resolved_id,
-        tenant_id=resolved_id,
-        staging_out=bench_out,
-        elapsed_sec=0.04,
-        audit_conf="100.0% VERIFIED TRUTH",
-        reconcile_ledger=False
-    )
-    meta = next((b for b in BENCHMARK_CATALOG if b["id"] == resolved_id), None)
-    if meta:
-        payload["benchmark_meta"] = meta
-    return payload
-
-
-@app.get("/api/v1/runs/{run_id}", tags=["Workspace Run History"])
-def get_run_details(run_id: str, request: Request) -> Dict[str, Any]:
-    """Retrieves full Executive Pulse, worklist, and manifests for any historical run or benchmark."""
-    resolved_id = BENCHMARK_ID_ALIASES.get(run_id, run_id)
-    staging_out, tenant_id = _resolve_staging_out_for_run(resolved_id)
-    _enforce_tenant_access(request, tenant_id, run_id=resolved_id, allow_public_benchmark=True)
-    payload = _build_run_result_payload(
-        run_id=resolved_id,
-        tenant_id=tenant_id,
-        staging_out=staging_out,
-        elapsed_sec=0.03,
-        audit_conf="100.0% VERIFIED TRUTH",
-        reconcile_ledger=False
-    )
-    meta = next((b for b in BENCHMARK_CATALOG if b["id"] == resolved_id), None)
-    if meta:
-        payload["benchmark_meta"] = meta
-    return payload
-
-
 def _resolve_staging_out_for_run(run_id: str) -> Tuple[Path, str]:
     """Resolves the output directory and tenant_id for a benchmark, job, or upload run_id."""
     if not re.match(r'^[A-Za-z0-9_-]{3,80}$', run_id):
@@ -2503,979 +1295,6 @@ def _resolve_staging_out_for_run(run_id: str) -> Tuple[Path, str]:
         return cand_user_ds, resolved_id
 
     raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=f"Audited output for '{run_id}' not found.")
-
-
-# =============================================================================
-# PART 4: LIVE DATA CONNECTORS, MORNING DIGEST & PRINTABLE AUDIT REPORT
-# =============================================================================
-@app.get("/api/v1/connectors", tags=["Live Data Connectors"])
-def list_live_connectors() -> Dict[str, Any]:
-    """Lists 1-Click Cloud/ERP Connectors (Shopify, Tally Prime, Razorpay, Stripe) & Google Sheets sync support."""
-    return {
-        "status": "success",
-        "connectors": CONNECTOR_CATALOG,
-        "supports_google_sheets_url": True,
-        "supports_direct_csv_json_url": True
-    }
-
-
-@app.post("/api/v1/connectors/ingest", tags=["Live Data Connectors"])
-async def ingest_from_live_connector(req: ConnectorIngestRequest, request: Request) -> Dict[str, Any]:
-    """
-    Zero-Upload Live Connector Ingestion (non-blocking threadpool execution):
-    Pulls data from a 1-click ERP preset or Google Sheets / HTTPS CSV URL (DNS + redirect SSRF hardened),
-    executes the deterministic 7-stage pipeline, and returns the audited Executive Pulse.
-    """
-    _require_role(request, "analyst")
-    t0 = time.time()
-    auth_tenant = getattr(request.state, "auth_tenant_id", None)
-    is_admin = bool(getattr(request.state, "is_admin", False))
-    if auth_tenant and not is_admin:
-        safe_tenant = sanitize_tenant_id(auth_tenant)
-    else:
-        safe_tenant = re.sub(r'[^A-Za-z0-9_-]', '_', str(req.tenant_id).strip()) or "founder_workspace"
-
-    ok_feat, feat_reason, _ = billing_manager.check_feature_access(safe_tenant, "live_connectors", is_admin=is_admin)
-    if not ok_feat:
-        raise HTTPException(status_code=status.HTTP_402_PAYMENT_REQUIRED, detail=feat_reason)
-    allowed_q, q_reason, _ = billing_manager.check_run_quota(safe_tenant, is_admin=is_admin)
-    if not allowed_q:
-        raise HTTPException(status_code=status.HTTP_402_PAYMENT_REQUIRED, detail=q_reason)
-
-    job_manager.maybe_cleanup_expired_runs()
-    label = req.connector_id or "url_sync"
-    run_id = f"conn_{re.sub(r'[^A-Za-z0-9_-]', '', label)[:20]}_{secrets.token_hex(8)}"
-    run_root = WORKSPACE_ROOT / "runs" / "tenants" / safe_tenant / "jobs" / run_id
-    staging_raw = run_root / "raw_data"
-    staging_out = run_root / "output"
-    staging_cache = run_root / "cache"
-
-    staging_raw.mkdir(parents=True, exist_ok=True)
-    staging_out.mkdir(parents=True, exist_ok=True)
-    staging_cache.mkdir(parents=True, exist_ok=True)
-
-    try:
-        eff_url = req.source_url or req.data_url
-        saved_file, default_reg = await asyncio.to_thread(
-            stage_connector_or_url_to_directory,
-            staging_raw_dir=staging_raw,
-            connector_id=req.connector_id,
-            source_url=eff_url
-        )
-        eff_region = req.region_profile or default_reg
-        success = await asyncio.to_thread(
-            run_master_pipeline,
-            data_dir=str(staging_raw),
-            output_dir=str(staging_out),
-            cache_dir=str(staging_cache),
-            mode="templated",
-            target_override=req.target_override,
-            cost_override=req.cost_override,
-            region_profile=eff_region, run_id=run_id,
-        )
-        if not success:
-            raise HTTPException(
-                status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-                detail="Connector pipeline execution failed."
-            )
-
-        bp_path = staging_out / "execution_blueprint.json"
-        audit_res = await asyncio.to_thread(run_strict_production_audit, str(staging_out), str(bp_path), expected_run_id=run_id)
-        if audit_res.get("grounding_confidence") != "100.0% VERIFIED TRUTH":
-            violations = audit_res.get("physics_invariant_violations", [])
-            raise HTTPException(
-                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
-                detail={
-                    "message": "Anti-Hallucination Audit Gate Failed",
-                    "violations": violations,
-                },
-            )
-        payload = await asyncio.to_thread(
-            _build_run_result_payload,
-            run_id=run_id,
-            tenant_id=safe_tenant,
-            staging_out=staging_out,
-            elapsed_sec=round(time.time() - t0, 2),
-            audit_conf=audit_res.get("grounding_confidence", "100.0% VERIFIED TRUTH"),
-            reconcile_ledger=True
-        )
-        conn_obj = next((c for c in CONNECTOR_CATALOG if c["id"] == req.connector_id), None)
-        payload["connector_source"] = req.connector_id or eff_url
-        payload["connector_meta"] = {
-            "connector_id": req.connector_id or "url_sync",
-            "connector_title": conn_obj["name"] if conn_obj else "Live URL Sync",
-            "source": req.connector_id or eff_url
-        }
-        rows_cnt = int(((payload.get("manifest") or {}).get("governance") or {}).get("audited_fact_records") or 0)
-        billing_manager.record_run_usage(safe_tenant, rows_audited=rows_cnt)
-        return payload
-    except ValueError as ve:
-        shutil.rmtree(run_root, ignore_errors=True)
-        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(ve))
-    except HTTPException:
-        raise
-    except Exception as exc:
-        shutil.rmtree(run_root, ignore_errors=True)
-        raise HTTPException(
-            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail=f"Live connector ingestion error: {exc}"
-        )
-
-
-@app.get("/api/v1/digest/{run_id}", tags=["Morning Munim-Ji Digest"])
-def get_morning_digest(run_id: str, request: Request) -> Dict[str, Any]:
-    """Generates a 60-second bilingual (Plain English + Simple Hinglish) Morning Executive Digest."""
-    staging_out, tenant_id = _resolve_staging_out_for_run(run_id)
-    _enforce_tenant_access(request, tenant_id, run_id=run_id, allow_public_benchmark=True)
-    payload = _build_run_result_payload(
-        run_id=run_id,
-        tenant_id=tenant_id,
-        staging_out=staging_out,
-        elapsed_sec=0.02,
-        reconcile_ledger=False
-    )
-    return build_morning_executive_digest(payload)
-
-
-@app.post("/api/v1/digest/dispatch", tags=["Morning Munim-Ji Digest"])
-def dispatch_morning_digest(req: DigestDispatchRequest, request: Request) -> Dict[str, Any]:
-    """Generates the Morning Executive Digest and optionally dispatches it to a Slack/Webhook URL (SSRF hardened)."""
-    staging_out, tenant_id = _resolve_staging_out_for_run(req.run_id)
-    _enforce_tenant_access(request, tenant_id, run_id=req.run_id, allow_public_benchmark=True)
-    payload = _build_run_result_payload(
-        run_id=req.run_id,
-        tenant_id=req.tenant_id or tenant_id,
-        staging_out=staging_out,
-        elapsed_sec=0.02,
-        reconcile_ledger=False
-    )
-    digest = build_morning_executive_digest(payload)
-    digest["webhook_dispatched"] = False
-
-    if req.webhook_url:
-        try:
-            safe_wh = validate_safe_external_url(req.webhook_url, resolve_dns=True)
-            import urllib.request
-            body_bytes = json.dumps({
-                "text": digest["whatsapp_message_hi"] if req.language == "hi" else digest["whatsapp_message_en"],
-                "blocks": digest["slack_blocks"]
-            }).encode("utf-8")
-            wh_req = urllib.request.Request(
-                safe_wh,
-                data=body_bytes,
-                headers={"Content-Type": "application/json"}
-            )
-            with safe_urlopen(wh_req, timeout=8) as resp:
-                digest["webhook_dispatched"] = (200 <= resp.status < 300)
-        except ValueError as ve:
-            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(ve))
-        except Exception as e:
-            digest["webhook_error"] = str(e)
-
-    return digest
-
-
-@app.get("/api/v1/report/{run_id}/printable", tags=["Printable Audit Certificate"])
-def get_printable_audit_report(run_id: str, request: Request) -> HTMLResponse:
-    """Renders a 1-click printable / save-as-PDF Boardroom Audit Certificate & Executive Dossier."""
-    staging_out, tenant_id = _resolve_staging_out_for_run(run_id)
-    _enforce_tenant_access(request, tenant_id, run_id=run_id, allow_public_benchmark=True)
-    payload = _build_run_result_payload(
-        run_id=run_id,
-        tenant_id=tenant_id,
-        staging_out=staging_out,
-        elapsed_sec=0.02,
-        reconcile_ledger=False
-    )
-    html_doc = render_printable_audit_certificate_html(payload)
-    return HTMLResponse(content=html_doc, media_type="text/html")
-
-
-@app.get("/api/v1/report/{run_id}/boardroom-brief", tags=["Printable Audit Certificate"])
-def get_boardroom_pdf_brief(run_id: str, request: Request, lang: str = "en") -> HTMLResponse:
-    """V7.0 2-Page A4 Boardroom Executive PDF Pack (Pulse + Category KPIs + Radar + Top 10 Actions)."""
-    staging_out, tenant_id = _resolve_staging_out_for_run(run_id)
-    _enforce_tenant_access(request, tenant_id, run_id=run_id, allow_public_benchmark=True)
-    payload = _build_run_result_payload(run_id=run_id, tenant_id=tenant_id, staging_out=staging_out, elapsed_sec=0.02, reconcile_ledger=False)
-    try:
-        from .voice_brief_synthesizer import render_boardroom_pdf_brief_html
-    except ImportError:
-        from voice_brief_synthesizer import render_boardroom_pdf_brief_html
-    return HTMLResponse(
-        content=render_boardroom_pdf_brief_html(
-            run_id=run_id,
-            executive_pulse=payload.get("executive_pulse") or {},
-            category_intelligence=payload.get("category_intelligence"),
-            proactive_anomaly=payload.get("proactive_anomaly"),
-            worklist_preview=payload.get("worklist_preview"),
-            lang=lang,
-        ),
-        media_type="text/html",
-    )
-
-
-@app.get("/api/v1/audit-proof/{run_id}", tags=["Mathematical Proof & 12-Gate Audit"])
-def get_audit_proof_dossier(run_id: str, request: Request) -> Dict[str, Any]:
-    """
-    Layer-3 Deterministic Proof & 12-Gate Audit Dossier:
-    Provides Wilson Score 95% Confidence Intervals, physical DuckDB SQL verification statements,
-    and 12-gate anti-hallucination compliance verification for CAs, CFOs, and Lead Data Scientists.
-    """
-    staging_out, tenant_id = _resolve_staging_out_for_run(run_id)
-    _enforce_tenant_access(request, tenant_id, run_id=run_id, allow_public_benchmark=True)
-    payload = _build_run_result_payload(
-        run_id=run_id,
-        tenant_id=tenant_id,
-        staging_out=staging_out,
-        elapsed_sec=0.01,
-        reconcile_ledger=False
-    )
-    return build_mathematical_proof_dossier(payload)
-
-
-@app.get("/api/v1/questions-200/{run_id}", tags=["Universal 200 Business Questions"])
-def get_universal_200_questions(run_id: str, request: Request) -> Dict[str, Any]:
-    """
-    Returns all 200 deterministic business question answers (Q001-Q200 across 15 Pillars)
-    in bilingual English + Hindi. Computes and persists from bi_ready_fact.parquet if not yet cached.
-    """
-    staging_out, tenant_id = _resolve_staging_out_for_run(run_id)
-    _enforce_tenant_access(request, tenant_id, run_id=run_id, allow_public_benchmark=True)
-
-    report_path = staging_out / "universal_200_questions_report.json"
-    if report_path.exists():
-        try:
-            with open(report_path, "r", encoding="utf-8") as f:
-                data = json.load(f)
-            if isinstance(data, dict) and len(data.get("questions", [])) == 200 and data.get("schema_version") == "2.0":
-                return data
-        except Exception:
-            pass
-
-    pq_path = staging_out / "bi_ready_fact.parquet"
-    if not pq_path.exists():
-        pq_path = staging_out / "fact_bi_ready.parquet"
-    if not pq_path.exists():
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail=f"Fact Parquet table missing for run '{run_id}'."
-        )
-
-    df_fact = pd.read_parquet(pq_path)
-    bp_data: Dict[str, Any] = {}
-    bp_path = staging_out / "execution_blueprint.json"
-    if bp_path.exists():
-        try:
-            with open(bp_path, "r", encoding="utf-8") as bf:
-                bp_data = json.load(bf)
-        except Exception:
-            bp_data = {}
-
-    omni_data: Dict[str, Any] = {}
-    omni_path = staging_out / "omni_leak_report.json"
-    if omni_path.exists():
-        try:
-            with open(omni_path, "r", encoding="utf-8") as of:
-                omni_data = json.load(of)
-        except Exception:
-            omni_data = {}
-    if not omni_data:
-        try:
-            from .omni_leak_scanner import OmniDimensionalLeakScanner
-            omni_data = OmniDimensionalLeakScanner(df_fact, blueprint=bp_data).run_full_scan(staging_out)
-        except Exception:
-            omni_data = {}
-
-    from .universal_200_questions_engine import Universal200QuestionsEngine
-    engine = Universal200QuestionsEngine(df_fact, blueprint=bp_data, omni_report=omni_data)
-    try:
-        return engine.generate_all_200_questions(staging_out)
-    except PermissionError:
-        return engine.generate_all_200_questions(None)
-
-
-@app.get("/api/v1/ranked-leaks/{run_id}", tags=["Signal-First Ranked Leaks"])
-def get_ranked_leaks_feed(run_id: str, request: Request) -> Dict[str, Any]:
-    """
-    Returns deduplicated, severity-and-cash-ranked Top Bleeding Leaks,
-    $0 Do-Not-Spend Shields, Hidden Profit Opportunities, and Missing-Data Unlock Packs.
-    """
-    staging_out, tenant_id = _resolve_staging_out_for_run(run_id)
-    _enforce_tenant_access(request, tenant_id, run_id=run_id, allow_public_benchmark=True)
-
-    ranked_path = staging_out / "ranked_leaks_report.json"
-    if ranked_path.exists():
-        try:
-            with open(ranked_path, "r", encoding="utf-8") as f:
-                cached_rk = json.load(f)
-            if isinstance(cached_rk, dict) and cached_rk.get("schema_version") == "2.0":
-                return cached_rk
-        except Exception:
-            pass
-
-    q200_data = get_universal_200_questions(run_id, request)
-    omni_data: Dict[str, Any] = {}
-    omni_path = staging_out / "omni_leak_report.json"
-    if omni_path.exists():
-        try:
-            with open(omni_path, "r", encoding="utf-8") as f:
-                omni_data = json.load(f)
-        except Exception:
-            omni_data = {}
-
-    from .ranked_leak_synthesizer import synthesize_ranked_leaks
-    fact_pq = staging_out / "bi_ready_fact.parquet"
-    df_fact = pd.read_parquet(fact_pq) if fact_pq.exists() else None
-    if not omni_data and df_fact is not None:
-        try:
-            from .omni_leak_scanner import run_omni_leak_scan
-            omni_data = run_omni_leak_scan(
-                df_fact,
-                is_financial=bool(q200_data.get("is_financial", False)),
-                unit_symbol=str(q200_data.get("unit_symbol") or "$"),
-            )
-        except Exception:
-            pass
-    try:
-        return synthesize_ranked_leaks(df_fact, omni_report=omni_data, q200_report=q200_data, out_dir=staging_out)
-    except PermissionError:
-        return synthesize_ranked_leaks(df_fact, omni_report=omni_data, q200_report=q200_data, out_dir=None)
-
-
-class AlertDispatchRequest(BaseModel):
-    channel: str = Field("email", description="email | whatsapp | webhook")
-    recipient: Optional[str] = Field(None, description="Email address or WhatsApp phone number (+91...)")
-    webhook_url: Optional[str] = Field(None, description="HTTPS webhook URL for Slack/Teams")
-    lang: str = Field("hi", description="hi | en")
-
-
-@app.post("/api/v1/alerts/dispatch/{run_id}", tags=["Automated Alert Delivery"])
-def dispatch_ranked_leak_alert(run_id: str, req: AlertDispatchRequest, request: Request) -> Dict[str, Any]:
-    """
-    Dispatches Top Ranked Leaks alert via real SMTP Email, WhatsApp Cloud/Twilio API,
-    or SSRF-guarded Webhook. Returns honest dry-run preview if env credentials are unset.
-    """
-    _require_role(request, "analyst")
-    staging_out, tenant_id = _resolve_staging_out_for_run(run_id)
-    _enforce_tenant_access(request, tenant_id, run_id=run_id, allow_public_benchmark=True)
-    ranked = get_ranked_leaks_feed(run_id, request)
-
-    from .alert_dispatcher import (
-        format_ranked_leaks_alert,
-        dispatch_email_smtp,
-        dispatch_whatsapp_alert,
-        dispatch_webhook_alert,
-    )
-    formatted = format_ranked_leaks_alert(ranked, run_id=run_id, lang=req.lang)
-    ch = str(req.channel or "email").strip().lower()
-    try:
-        if ch == "email":
-            return dispatch_email_smtp(str(req.recipient or ""), formatted["subject"], formatted["plain_text"], formatted["html_body"])
-        if ch == "whatsapp":
-            return dispatch_whatsapp_alert(str(req.recipient or ""), formatted["plain_text"])
-        if ch == "webhook":
-            return dispatch_webhook_alert(str(req.webhook_url or ""), formatted["plain_text"], run_id=run_id)
-        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=f"Unsupported channel '{ch}'. Use email, whatsapp, or webhook.")
-    except ValueError as ve:
-        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(ve))
-    except Exception as e:
-        raise HTTPException(status_code=status.HTTP_502_BAD_GATEWAY, detail=f"Alert dispatch failed: {e}")
-
-
-class RealLiveConnectorRequest(BaseModel):
-    provider: str = Field(..., description="shopify | stripe | razorpay | woocommerce | zoho_books | tally_xml")
-    credentials: Dict[str, Any] = Field(..., description="Runtime read-only API credentials or Tally XML (never persisted to disk)")
-    tenant_id: str = Field("founder_workspace")
-    region_profile: str = Field("IN")
-    limit: int = Field(1000, ge=10, le=50000)
-
-
-@app.get("/api/v1/connectors/live-providers", tags=["Real Live API Connectors"])
-def list_supported_live_providers() -> Dict[str, Any]:
-    """Lists all supported live read-only ERP, accounting, e-commerce, and payment gateway connectors."""
-    return {
-        "status": "success",
-        "providers": [
-            {"id": "shopify", "name": "Shopify Admin REST API", "required_fields": ["shop_domain", "access_token"]},
-            {"id": "quickbooks", "name": "QuickBooks Online REST API v3", "required_fields": ["realm_id", "access_token"]},
-            {"id": "woocommerce", "name": "WooCommerce REST API v3", "required_fields": ["store_url", "consumer_key", "consumer_secret"]},
-            {"id": "razorpay", "name": "Razorpay Payments REST API", "required_fields": ["key_id", "key_secret"]},
-            {"id": "stripe", "name": "Stripe Charges REST API", "required_fields": ["api_key"]},
-            {"id": "zoho_books", "name": "Zoho Books Invoices REST API", "required_fields": ["access_token", "organization_id"]},
-            {"id": "tally_xml", "name": "Tally Prime / ERP 9 DayBook XML", "required_fields": ["xml_content"]},
-        ],
-    }
-
-
-class AutoScheduleAlertRequest(BaseModel):
-    run_id: Optional[str] = Field(None, description="Active Run ID to monitor and alert on (omit to sweep all due saved schedules)")
-    channel: str = Field("whatsapp", description="whatsapp | email | webhook")
-    recipient: Optional[str] = Field(None, description="Email or WhatsApp number")
-    webhook_url: Optional[str] = Field(None, description="Webhook URL")
-    lang: str = Field("hi", description="hi | en")
-
-
-class DigestScheduleCreateRequest(BaseModel):
-    name: str = Field("Monday Morning Executive Digest", min_length=2, max_length=100)
-    source_type: str = Field("run_id", description="run_id | oauth_connection")
-    source_ref: str = Field(..., min_length=1, max_length=120, description="Run/Benchmark ID or connected OAuth provider ID")
-    frequency: str = Field("weekly_monday", description="daily | weekly_monday | weekly_friday")
-    hour_utc: int = Field(8, ge=0, le=23)
-    channel: str = Field("email", description="email | whatsapp | webhook")
-    recipient: Optional[str] = Field(None, max_length=180)
-    webhook_url: Optional[str] = Field(None, max_length=500)
-    lang: str = Field("en", description="en | hi")
-    region_profile: str = Field("US", description="US | IN | EU | GB")
-    run_immediately_due: bool = Field(False, description="Mark immediately due for next cron sweep (testing/instant run)")
-
-
-@app.get("/api/v1/schedules", tags=["Automated Scheduled Alerting"])
-def list_digest_schedules(request: Request, tenant_id: Optional[str] = None) -> Dict[str, Any]:
-    """Lists all saved recurring Morning Digest schedules for the authenticated tenant."""
-    auth_tenant = getattr(request.state, "auth_tenant_id", None)
-    is_admin = bool(getattr(request.state, "is_admin", False))
-    eff_tid = sanitize_tenant_id(auth_tenant) if (auth_tenant and not is_admin) else sanitize_tenant_id(tenant_id or auth_tenant or "default_tenant")
-    return {
-        "status": "success",
-        "tenant_id": eff_tid,
-        "schedules": oauth_scheduler.list_tenant_schedules(eff_tid),
-    }
-
-
-@app.post("/api/v1/schedules", status_code=status.HTTP_201_CREATED, tags=["Automated Scheduled Alerting"])
-def create_digest_schedule(req: DigestScheduleCreateRequest, request: Request) -> Dict[str, Any]:
-    """Creates a recurring Daily or Weekly Morning Digest schedule for the authenticated workspace."""
-    _require_role(request, "analyst")
-    auth_tenant = getattr(request.state, "auth_tenant_id", None)
-    auth_user = getattr(request.state, "auth_user", None) or {}
-    is_admin = bool(getattr(request.state, "is_admin", False))
-    eff_tid = sanitize_tenant_id(auth_tenant or "default_tenant")
-    ok_feat, feat_reason, _ = billing_manager.check_feature_access(eff_tid, "scheduled_digests", is_admin=is_admin)
-    if not ok_feat:
-        raise HTTPException(status_code=status.HTTP_402_PAYMENT_REQUIRED, detail=feat_reason)
-    try:
-        sched = oauth_scheduler.create_digest_schedule(
-            tenant_id=eff_tid,
-            name=req.name,
-            source_type=req.source_type,
-            source_ref=req.source_ref,
-            frequency=req.frequency,
-            hour_utc=req.hour_utc,
-            channel=req.channel,
-            recipient=req.recipient,
-            webhook_url=req.webhook_url,
-            lang=req.lang,
-            region_profile=req.region_profile,
-            created_by=str(auth_user.get("email") or "owner"),
-            run_immediately_due=req.run_immediately_due,
-        )
-        return {"status": "created", "schedule": sched}
-    except ValueError as ve:
-        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(ve))
-
-
-@app.delete("/api/v1/schedules/{schedule_id}", tags=["Automated Scheduled Alerting"])
-def delete_digest_schedule(schedule_id: str, request: Request) -> Dict[str, Any]:
-    """Deletes a recurring Morning Digest schedule owned by the authenticated tenant."""
-    _require_role(request, "analyst")
-    auth_tenant = getattr(request.state, "auth_tenant_id", None)
-    eff_tid = sanitize_tenant_id(auth_tenant or "default_tenant")
-    deleted = oauth_scheduler.delete_schedule(eff_tid, schedule_id)
-    if not deleted:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=f"Schedule '{schedule_id}' not found.")
-    return {"status": "deleted", "schedule_id": schedule_id}
-
-
-@app.post("/api/v1/schedules/run-due", tags=["Automated Scheduled Alerting"])
-def trigger_scheduled_anomaly_alert(
-    request: Request,
-    req: Optional[AutoScheduleAlertRequest] = None,
-) -> Dict[str, Any]:
-    """
-    Automated Scheduled Anomaly Scanner & Dispatcher:
-    - If `run_id` is supplied: evaluates that specific run's Autonomous Exception Brain
-      and dispatches bilingual alert when `abnormal_count > 0`.
-    - If omitted (cron sweep mode): sweeps all due saved schedules in `digest_schedules`,
-      runs live OAuth sync when `source_type == 'oauth_connection'`, and dispatches alerts.
-    """
-    _require_role(request, "analyst")
-    if req is not None and req.run_id:
-        ranked = get_ranked_leaks_feed(req.run_id, request)
-        abn_cnt = int((ranked.get("summary") or {}).get("abnormal_count", 0))
-        if abn_cnt == 0:
-            return {
-                "status": "healthy_no_alert_needed",
-                "run_id": req.run_id,
-                "abnormal_count": 0,
-                "message": "0 abnormal deviations detected — alert suppressed automatically.",
-            }
-        alert_req = AlertDispatchRequest(
-            channel=req.channel,
-            recipient=req.recipient,
-            webhook_url=req.webhook_url,
-            lang=req.lang,
-        )
-        dispatch_res = dispatch_ranked_leak_alert(req.run_id, alert_req, request)
-        return {
-            "status": "alert_triggered",
-            "run_id": req.run_id,
-            "abnormal_count": abn_cnt,
-            "dispatch_result": dispatch_res,
-        }
-
-    # Cron Sweep Mode: execute all due saved schedules (scoped to tenant unless Admin API Key)
-    is_admin = bool(getattr(request.state, "is_admin", False))
-    auth_tenant = getattr(request.state, "auth_tenant_id", None)
-    scope_tenant = None if is_admin else (sanitize_tenant_id(auth_tenant) if auth_tenant else None)
-    due_list = oauth_scheduler.list_due_schedules(tenant_id=scope_tenant)
-    results = []
-    for sched in due_list:
-        sid = sched["schedule_id"]
-        try:
-            target_run_id = sched["source_ref"]
-            if sched["source_type"] == "oauth_connection":
-                sync_res = _execute_oauth_vault_sync(
-                    tenant_id=sched["tenant_id"],
-                    provider=sched["source_ref"],
-                    region_profile=sched.get("region_profile") or "US",
-                    limit=1000,
-                    is_admin=True,
-                )
-                target_run_id = sync_res["run_id"]
-            ranked = get_ranked_leaks_feed(target_run_id, request)
-            abn_cnt = int((ranked.get("summary") or {}).get("abnormal_count", 0))
-            if abn_cnt == 0:
-                oauth_scheduler.mark_schedule_executed(sid, "healthy_0_abnormal")
-                results.append({"schedule_id": sid, "status": "healthy_no_alert_needed", "run_id": target_run_id, "abnormal_count": 0})
-            else:
-                a_req = AlertDispatchRequest(
-                    channel=sched["channel"],
-                    recipient=sched.get("recipient"),
-                    webhook_url=sched.get("webhook_url"),
-                    lang=sched.get("lang") or "en",
-                )
-                d_res = dispatch_ranked_leak_alert(target_run_id, a_req, request)
-                oauth_scheduler.mark_schedule_executed(sid, f"dispatched:{d_res.get('status', 'ok')}")
-                results.append({
-                    "schedule_id": sid,
-                    "status": "alert_triggered",
-                    "run_id": target_run_id,
-                    "abnormal_count": abn_cnt,
-                    "dispatch_result": d_res,
-                })
-        except Exception as exc:
-            oauth_scheduler.mark_schedule_executed(sid, f"error:{str(exc)[:120]}")
-            results.append({"schedule_id": sid, "status": "error", "error": str(exc)})
-    return {
-        "status": "cron_sweep_completed",
-        "due_count": len(due_list),
-        "processed_count": len(results),
-        "results": results,
-    }
-
-
-@app.post("/api/v1/connectors/live-sync", tags=["Real Live API Connectors"])
-def sync_real_live_provider(req: RealLiveConnectorRequest, request: Request) -> Dict[str, Any]:
-    """
-    Real read-only API ingestion from Shopify Admin REST API, QuickBooks Online,
-    Stripe Charges API, WooCommerce, Zoho Books, or Razorpay Payments API.
-    """
-    _require_role(request, "analyst")
-    _enforce_tenant_access(request, req.tenant_id, allow_public_benchmark=False)
-    auth_tenant = getattr(request.state, "auth_tenant_id", None)
-    is_admin = bool(getattr(request.state, "is_admin", False))
-    safe_tenant = sanitize_tenant_id(auth_tenant) if (auth_tenant and not is_admin) else sanitize_tenant_id(req.tenant_id)
-
-    ok_feat, feat_reason, _ = billing_manager.check_feature_access(safe_tenant, "live_connectors", is_admin=is_admin)
-    if not ok_feat:
-        raise HTTPException(status_code=status.HTTP_402_PAYMENT_REQUIRED, detail=feat_reason)
-    allowed_q, q_reason, _ = billing_manager.check_run_quota(safe_tenant, is_admin=is_admin)
-    if not allowed_q:
-        raise HTTPException(status_code=status.HTTP_402_PAYMENT_REQUIRED, detail=q_reason)
-
-    run_id = f"live_{req.provider.lower()}_{int(time.time())}_{uuid.uuid4().hex[:6]}"
-    staging_root = WORKSPACE_ROOT / "runs" / "tenants" / safe_tenant / "runs" / run_id
-    raw_dir = staging_root / "raw_data"
-    out_dir = staging_root / "output"
-    cache_dir = staging_root / "cache"
-
-    from .live_connectors import stage_real_live_provider_to_directory
-    t0 = time.time()
-    try:
-        meta = stage_real_live_provider_to_directory(raw_dir, req.provider, req.credentials, limit=req.limit)
-    except ValueError as ve:
-        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(ve))
-    except Exception as e:
-        raise HTTPException(status_code=status.HTTP_502_BAD_GATEWAY, detail=f"Live API fetch failed: {e}")
-
-    ok = run_master_pipeline(
-        data_dir=str(raw_dir),
-        output_dir=str(out_dir),
-        cache_dir=str(cache_dir),
-        mode="templated",
-        region_profile=req.region_profile, run_id=run_id,
-    )
-    if not ok:
-        shutil.rmtree(staging_root, ignore_errors=True)
-        raise HTTPException(status_code=status.HTTP_500_INTERNAL_SERVER_ERROR, detail="Pipeline execution failed on live fetched data.")
-
-    bp_path = out_dir / "execution_blueprint.json"
-    audit_res = run_strict_production_audit(str(out_dir), str(bp_path), expected_run_id=run_id)
-    if audit_res.get("grounding_confidence") != "100.0% VERIFIED TRUTH":
-        violations = audit_res.get("physics_invariant_violations", [])
-        shutil.rmtree(staging_root, ignore_errors=True)
-        raise HTTPException(
-            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
-            detail={
-                "message": "Anti-Hallucination Audit Gate Failed",
-                "violations": violations,
-            },
-        )
-
-    payload = _build_run_result_payload(
-        run_id=run_id,
-        tenant_id=safe_tenant,
-        staging_out=out_dir,
-        elapsed_sec=round(time.time() - t0, 2),
-        audit_conf=audit_res.get("grounding_confidence", "100.0% VERIFIED TRUTH"),
-        reconcile_ledger=True,
-    )
-    rows_cnt = int(((payload.get("manifest") or {}).get("governance") or {}).get("audited_fact_records") or 0)
-    billing_manager.record_run_usage(safe_tenant, rows_audited=rows_cnt)
-    payload["live_connector_meta"] = meta
-    return payload
-
-
-@app.get("/api/v1/workspaces/{tenant_id}/runs", tags=["Workspace Run History"])
-def get_workspace_runs(tenant_id: str, request: Request) -> Dict[str, Any]:
-    """
-    Lists all available snapshot runs and certified benchmarks for the workspace.
-    Enables instant switching across historical runs and baseline comparisons.
-    """
-    _enforce_tenant_access(request, tenant_id, allow_public_benchmark=False)
-    auth_tenant = getattr(request.state, "auth_tenant_id", None)
-    eff_tenant = sanitize_tenant_id(auth_tenant) if (auth_tenant and not getattr(request.state, "is_admin", False)) else sanitize_tenant_id(tenant_id)
-    runs = list_workspace_runs(WORKSPACE_ROOT, tenant_id=eff_tenant)
-    return {
-        "status": "success",
-        "tenant_id": eff_tenant,
-        "total_runs": len(runs),
-        "runs": runs
-    }
-
-
-@app.get("/api/v1/workspaces/{tenant_id}/compare", tags=["Workspace Run History"])
-def compare_runs(
-    tenant_id: str,
-    request: Request,
-    run_a: str = Query(..., description="Baseline Run ID (Period 1)"),
-    run_b: str = Query(..., description="Current Run ID (Period 2)")
-) -> Dict[str, Any]:
-    """
-    Period-over-Period comparative engine.
-    Analyzes Run A vs Run B, generating exact deltas in volume, adverse rate, capital drag,
-    and operational risk trajectory.
-    """
-    _enforce_tenant_access(request, tenant_id, allow_public_benchmark=False)
-    try:
-        auth_tenant = getattr(request.state, "auth_tenant_id", None)
-        eff_tenant = sanitize_tenant_id(auth_tenant) if (auth_tenant and not getattr(request.state, "is_admin", False)) else sanitize_tenant_id(tenant_id)
-        comparison = compare_workspace_runs(WORKSPACE_ROOT, run_a, run_b, tenant_id=eff_tenant)
-        comparison["tenant_id"] = eff_tenant
-        return comparison
-    except ValueError as ve:
-        msg = str(ve)
-        code = status.HTTP_400_BAD_REQUEST if "Invalid Run" in msg else status.HTTP_404_NOT_FOUND
-        raise HTTPException(status_code=code, detail=msg)
-
-
-# =============================================================================
-# PART 4B: PHASE B — 1-CLICK OAUTH CONNECTORS & TEAM RBAC ENDPOINTS
-# =============================================================================
-class OAuthStartRequest(BaseModel):
-    redirect_uri: Optional[str] = Field(None, max_length=500, description="OAuth callback URL (auto-derived if omitted)")
-    shop_domain: Optional[str] = Field(None, max_length=160, description="Shopify store domain (e.g. my-store.myshopify.com)")
-    organization_id: Optional[str] = Field(None, max_length=120, description="Zoho Books organization ID")
-    zoho_region: str = Field("in", description="Zoho DC region: in | com | eu | au")
-
-
-class OAuthManualConnectRequest(BaseModel):
-    credentials: Dict[str, Any] = Field(..., description="Read-only API token credentials (encrypted at rest via AES-256-GCM)")
-    account_label: Optional[str] = Field(None, max_length=120)
-
-
-class OAuthVaultSyncRequest(BaseModel):
-    region_profile: str = Field("US", description="US | IN | EU | GB")
-    limit: int = Field(1000, ge=10, le=50000)
-
-
-class TeamInviteRequest(BaseModel):
-    email: str = Field(..., min_length=5, max_length=160)
-    role: str = Field("analyst", description="owner | analyst | viewer")
-
-
-class TeamAcceptInviteRequest(BaseModel):
-    invite_token: str = Field(..., min_length=8, max_length=256)
-    password: str = Field(..., min_length=8, max_length=128)
-
-
-class TeamRoleUpdateRequest(BaseModel):
-    role: str = Field(..., description="owner | analyst | viewer")
-
-
-def _execute_oauth_vault_sync(
-    tenant_id: str,
-    provider: str,
-    region_profile: str = "US",
-    limit: int = 1000,
-    is_admin: bool = False,
-) -> Dict[str, Any]:
-    """Decrypts tenant's encrypted OAuth token strictly in-memory, pulls fresh data, runs 7-stage pipeline."""
-    safe_tenant = sanitize_tenant_id(tenant_id)
-    ok_feat, feat_reason, _ = billing_manager.check_feature_access(safe_tenant, "live_connectors", is_admin=is_admin)
-    if not ok_feat:
-        raise HTTPException(status_code=status.HTTP_402_PAYMENT_REQUIRED, detail=feat_reason)
-    allowed_q, q_reason, _ = billing_manager.check_run_quota(safe_tenant, is_admin=is_admin)
-    if not allowed_q:
-        raise HTTPException(status_code=status.HTTP_402_PAYMENT_REQUIRED, detail=q_reason)
-
-    creds = oauth_scheduler.get_decrypted_credentials(safe_tenant, provider)
-    if not creds:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail=f"No active encrypted connection found for provider '{provider}' in workspace '{safe_tenant}'.",
-        )
-
-    run_id = f"oauth_{re.sub(r'[^a-z0-9_]', '_', provider.lower())}_{int(time.time())}_{uuid.uuid4().hex[:6]}"
-    staging_root = WORKSPACE_ROOT / "runs" / "tenants" / safe_tenant / "runs" / run_id
-    raw_dir = staging_root / "raw_data"
-    out_dir = staging_root / "output"
-    cache_dir = staging_root / "cache"
-
-    from .live_connectors import stage_real_live_provider_to_directory
-    t0 = time.time()
-    try:
-        meta = stage_real_live_provider_to_directory(raw_dir, provider, creds, limit=limit)
-    except ValueError as ve:
-        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(ve))
-    except Exception as exc:
-        raise HTTPException(status_code=status.HTTP_502_BAD_GATEWAY, detail=f"OAuth provider live sync failed: {exc}")
-
-    ok = run_master_pipeline(
-        data_dir=str(raw_dir),
-        output_dir=str(out_dir),
-        cache_dir=str(cache_dir),
-        mode="templated",
-        region_profile=region_profile, run_id=run_id,
-    )
-    if not ok:
-        raise HTTPException(status_code=status.HTTP_500_INTERNAL_SERVER_ERROR, detail="Pipeline failed on OAuth synced records.")
-
-    bp_path = out_dir / "execution_blueprint.json"
-    audit_res = run_strict_production_audit(str(out_dir), str(bp_path), expected_run_id=run_id)
-    if audit_res.get("grounding_confidence") != "100.0% VERIFIED TRUTH":
-        violations = audit_res.get("physics_invariant_violations", [])
-        raise HTTPException(
-            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
-            detail={"message": "Anti-Hallucination Audit Gate Failed", "violations": violations},
-        )
-
-    oauth_scheduler.mark_connection_synced(safe_tenant, provider)
-    payload = _build_run_result_payload(
-        run_id=run_id,
-        tenant_id=safe_tenant,
-        staging_out=out_dir,
-        elapsed_sec=round(time.time() - t0, 2),
-        audit_conf=audit_res.get("grounding_confidence", "100.0% VERIFIED TRUTH"),
-        reconcile_ledger=True,
-    )
-    rows_cnt = int(((payload.get("manifest") or {}).get("governance") or {}).get("audited_fact_records") or 0)
-    billing_manager.record_run_usage(safe_tenant, rows_audited=rows_cnt)
-    payload["live_connector_meta"] = meta
-    return payload
-
-
-@app.get("/api/v1/oauth/providers", tags=["1-Click OAuth Connectors"])
-def list_oauth_connector_providers() -> Dict[str, Any]:
-    """Lists supported 1-Click OAuth 2.0 providers (Shopify, QuickBooks, Stripe Connect, Zoho Books) and config state."""
-    return {
-        "status": "success",
-        "providers": oauth_scheduler.list_oauth_providers(),
-    }
-
-
-@app.get("/api/v1/oauth/connections", tags=["1-Click OAuth Connectors"])
-def list_tenant_oauth_connections(request: Request, tenant_id: Optional[str] = None) -> Dict[str, Any]:
-    """Returns connected OAuth accounts for the authenticated workspace (secrets stay encrypted; never returned)."""
-    auth_tenant = getattr(request.state, "auth_tenant_id", None)
-    is_admin = bool(getattr(request.state, "is_admin", False))
-    eff_tid = sanitize_tenant_id(auth_tenant) if (auth_tenant and not is_admin) else sanitize_tenant_id(tenant_id or auth_tenant or "default_tenant")
-    return {
-        "status": "success",
-        "tenant_id": eff_tid,
-        "connections": oauth_scheduler.list_tenant_connections(eff_tid),
-    }
-
-
-@app.post("/api/v1/oauth/{provider}/start", tags=["1-Click OAuth Connectors"])
-def start_oauth_connection(provider: str, req: OAuthStartRequest, request: Request) -> Dict[str, Any]:
-    """Owner-only: creates a single-use CSRF state token and returns the provider OAuth 2.0 authorization URL."""
-    _require_role(request, "owner")
-    auth_tenant = getattr(request.state, "auth_tenant_id", None)
-    eff_tid = sanitize_tenant_id(auth_tenant or "default_tenant")
-    default_cb = f"{str(request.base_url).rstrip('/')}/api/v1/oauth/{provider.lower()}/callback"
-    extras: Dict[str, Any] = {
-        "shop_domain": req.shop_domain,
-        "organization_id": req.organization_id,
-        "zoho_region": req.zoho_region,
-    }
-    try:
-        return oauth_scheduler.start_oauth_flow(
-            tenant_id=eff_tid,
-            provider=provider,
-            redirect_uri=req.redirect_uri or default_cb,
-            extra_params=extras,
-        )
-    except ValueError as ve:
-        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(ve))
-
-
-@app.get("/api/v1/oauth/{provider}/callback", tags=["1-Click OAuth Connectors"])
-def complete_oauth_callback_route(
-    provider: str,
-    state: str = Query(..., description="Single-use CSRF state token"),
-    code: str = Query(..., description="OAuth authorization code"),
-    realmId: Optional[str] = Query(None, description="QuickBooks Online Company Realm ID"),
-    shop: Optional[str] = Query(None, description="Shopify shop domain"),
-) -> Dict[str, Any]:
-    """Public OAuth 2.0 callback authenticated via single-use CSRF state; encrypts exchanged tokens in tenant vault."""
-    try:
-        return oauth_scheduler.complete_oauth_callback(
-            provider=provider,
-            state=state,
-            code=code,
-            callback_params={"realmId": realmId, "shop_domain": shop},
-        )
-    except PermissionError as pe:
-        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail=str(pe))
-    except ValueError as ve:
-        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(ve))
-    except Exception as exc:
-        raise HTTPException(status_code=status.HTTP_502_BAD_GATEWAY, detail=f"OAuth token exchange failed: {exc}")
-
-
-@app.post("/api/v1/oauth/{provider}/connect-manual", tags=["1-Click OAuth Connectors"])
-def save_manual_encrypted_connection(provider: str, req: OAuthManualConnectRequest, request: Request) -> Dict[str, Any]:
-    """Owner-only: stores read-only API credentials encrypted at rest in the tenant's AES-256-GCM vault."""
-    _require_role(request, "owner")
-    auth_tenant = getattr(request.state, "auth_tenant_id", None)
-    auth_user = getattr(request.state, "auth_user", None) or {}
-    eff_tid = sanitize_tenant_id(auth_tenant or "default_tenant")
-    try:
-        return oauth_scheduler.save_encrypted_connection(
-            tenant_id=eff_tid,
-            provider=provider,
-            credentials=req.credentials,
-            account_label=req.account_label,
-            connected_by=str(auth_user.get("email") or "owner"),
-        )
-    except ValueError as ve:
-        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(ve))
-
-
-@app.post("/api/v1/oauth/{provider}/sync", tags=["1-Click OAuth Connectors"])
-def sync_connected_oauth_provider(provider: str, req: OAuthVaultSyncRequest, request: Request) -> Dict[str, Any]:
-    """Analyst+: runs a zero-upload live sync using the tenant's encrypted OAuth vault credentials."""
-    _require_role(request, "analyst")
-    auth_tenant = getattr(request.state, "auth_tenant_id", None)
-    is_admin = bool(getattr(request.state, "is_admin", False))
-    eff_tid = sanitize_tenant_id(auth_tenant or "default_tenant")
-    return _execute_oauth_vault_sync(
-        tenant_id=eff_tid,
-        provider=provider,
-        region_profile=req.region_profile,
-        limit=req.limit,
-        is_admin=is_admin,
-    )
-
-
-@app.delete("/api/v1/oauth/{provider}/disconnect", tags=["1-Click OAuth Connectors"])
-def disconnect_oauth_provider(provider: str, request: Request) -> Dict[str, Any]:
-    """Owner-only: revokes and permanently deletes the encrypted OAuth token from the tenant vault."""
-    _require_role(request, "owner")
-    auth_tenant = getattr(request.state, "auth_tenant_id", None)
-    eff_tid = sanitize_tenant_id(auth_tenant or "default_tenant")
-    removed = oauth_scheduler.disconnect_provider(eff_tid, provider)
-    if not removed:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=f"Provider '{provider}' is not connected.")
-    return {"status": "disconnected", "tenant_id": eff_tid, "provider": provider}
-
-
-@app.get("/api/v1/team/members", tags=["Team RBAC"])
-def list_team_members(request: Request, tenant_id: Optional[str] = None) -> Dict[str, Any]:
-    """Lists all workspace members, roles (owner/analyst/viewer), and active pending invites."""
-    auth_tenant = getattr(request.state, "auth_tenant_id", None)
-    is_admin = bool(getattr(request.state, "is_admin", False))
-    eff_tid = sanitize_tenant_id(auth_tenant) if (auth_tenant and not is_admin) else sanitize_tenant_id(tenant_id or auth_tenant or "default_tenant")
-    return {"status": "success", **auth_manager.list_workspace_members(eff_tid)}
-
-
-@app.post("/api/v1/team/invite", status_code=status.HTTP_201_CREATED, tags=["Team RBAC"])
-def invite_team_member(req: TeamInviteRequest, request: Request) -> Dict[str, Any]:
-    """Owner-only: creates a cryptographically hashed single-use invite token for a new Analyst, Viewer, or Co-Owner."""
-    _require_role(request, "owner")
-    auth_tenant = getattr(request.state, "auth_tenant_id", None)
-    auth_user = getattr(request.state, "auth_user", None) or {}
-    eff_tid = sanitize_tenant_id(auth_tenant or "default_tenant")
-    ws_name = str(auth_user.get("workspace_name") or eff_tid)
-    inviter = str(auth_user.get("email") or "owner")
-    try:
-        return auth_manager.create_team_invite(
-            tenant_id=eff_tid,
-            workspace_name=ws_name,
-            inviter_email=inviter,
-            target_email=req.email,
-            role=req.role,
-        )
-    except ValueError as ve:
-        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(ve))
-
-
-@app.post("/api/v1/team/accept-invite", status_code=status.HTTP_201_CREATED, tags=["Team RBAC"])
-def accept_team_invite(req: TeamAcceptInviteRequest) -> Dict[str, Any]:
-    """Redeems a single-use workspace invite token, creates the member with their assigned role, and returns a Bearer token."""
-    try:
-        return auth_manager.accept_team_invite(req.invite_token, req.password)
-    except ValueError as ve:
-        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(ve))
-
-
-@app.patch("/api/v1/team/members/{user_id}/role", tags=["Team RBAC"])
-def update_team_member_role(user_id: str, req: TeamRoleUpdateRequest, request: Request) -> Dict[str, Any]:
-    """Owner-only: updates a teammate's RBAC role (owner | analyst | viewer) with instant enforcement."""
-    _require_role(request, "owner")
-    auth_tenant = getattr(request.state, "auth_tenant_id", None)
-    eff_tid = sanitize_tenant_id(auth_tenant or "default_tenant")
-    try:
-        return auth_manager.update_member_role(eff_tid, user_id, req.role)
-    except KeyError as ke:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(ke))
-    except ValueError as ve:
-        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(ve))
-
-
-@app.delete("/api/v1/team/members/{user_id}", tags=["Team RBAC"])
-def remove_team_member(user_id: str, request: Request) -> Dict[str, Any]:
-    """Owner-only: removes a teammate from the workspace and immediately revokes their active Bearer tokens."""
-    _require_role(request, "owner")
-    auth_tenant = getattr(request.state, "auth_tenant_id", None)
-    eff_tid = sanitize_tenant_id(auth_tenant or "default_tenant")
-    try:
-        return auth_manager.remove_member(eff_tid, user_id)
-    except KeyError as ke:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(ke))
-    except ValueError as ve:
-        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(ve))
 
 
 # =============================================================================
@@ -3516,7 +1335,7 @@ def _get_cached_decision_engine(staging_out: Path) -> Any:
 
 
 # =============================================================================
-# PART 4C–4.95: MODULAR FASTAPI ROUTERS (STAGE 8 PREDICT, 43-LANG i18n, STAGE 9 BOARDROOM, DB FORTRESS)
+# PART 4C–4.95: MODULAR FASTAPI ROUTERS (ALL DOMAIN ROUTERS MOUNTED CLEANLY)
 # =============================================================================
 try:
     from .routers import (
@@ -3524,6 +1343,35 @@ try:
         build_i18n_router,
         build_boardroom_router,
         build_system_router,
+        build_auth_router,
+        build_billing_router,
+        build_jobs_router,
+        build_connectors_router,
+        build_reports_router,
+        build_usage_admin_router,
+    )
+    from .routers.auth_router import (
+        AuthRegisterRequest,
+        AuthLoginRequest,
+        TeamInviteRequest,
+        TeamAcceptInviteRequest,
+        TeamRoleUpdateRequest,
+    )
+    from .routers.billing_router import BillingCheckoutRequest
+    from .routers.reports_router import (
+        AskRequest,
+        WorklistActionRequest,
+        DigestDispatchRequest,
+        AlertDispatchRequest,
+    )
+    from .routers.connectors_router import (
+        ConnectorIngestRequest,
+        RealLiveConnectorRequest,
+        AutoScheduleAlertRequest,
+        DigestScheduleCreateRequest,
+        OAuthStartRequest,
+        OAuthManualConnectRequest,
+        OAuthVaultSyncRequest,
     )
 except ImportError:
     from routers import (
@@ -3531,8 +1379,97 @@ except ImportError:
         build_i18n_router,
         build_boardroom_router,
         build_system_router,
+        build_auth_router,
+        build_billing_router,
+        build_jobs_router,
+        build_connectors_router,
+        build_reports_router,
+        build_usage_admin_router,
+    )
+    from routers.auth_router import (
+        AuthRegisterRequest,
+        AuthLoginRequest,
+        TeamInviteRequest,
+        TeamAcceptInviteRequest,
+        TeamRoleUpdateRequest,
+    )
+    from routers.billing_router import BillingCheckoutRequest
+    from routers.reports_router import (
+        AskRequest,
+        WorklistActionRequest,
+        DigestDispatchRequest,
+        AlertDispatchRequest,
+    )
+    from routers.connectors_router import (
+        ConnectorIngestRequest,
+        RealLiveConnectorRequest,
+        AutoScheduleAlertRequest,
+        DigestScheduleCreateRequest,
+        OAuthStartRequest,
+        OAuthManualConnectRequest,
+        OAuthVaultSyncRequest,
     )
 
+app.include_router(
+    build_auth_router(
+        get_auth_manager=lambda: auth_manager,
+        require_role=_require_role,
+    )
+)
+app.include_router(
+    build_billing_router(
+        get_billing_manager=lambda: billing_manager,
+        require_role=_require_role,
+    )
+)
+app.include_router(
+    build_jobs_router(
+        workspace_root=WORKSPACE_ROOT,
+        allowed_extensions=ALLOWED_EXTENSIONS,
+        max_upload_bytes=MAX_UPLOAD_BYTES,
+        max_preview_uncompressed_bytes=MAX_PREVIEW_UNCOMPRESSED_BYTES,
+        chunk_size=CHUNK_SIZE,
+        job_record_cls=JobRecord,
+        get_job_manager=lambda: job_manager,
+        get_billing_manager=lambda: billing_manager,
+        get_storage_backend=lambda: storage_backend,
+        get_action_ledger=lambda: action_ledger,
+        get_run_master_pipeline=lambda: run_master_pipeline,
+        resolve_safe_pipeline_mode=_resolve_safe_pipeline_mode,
+        enforce_tenant_access=_enforce_tenant_access,
+        require_role=_require_role,
+        estimate_staged_max_rows=_estimate_staged_max_rows,
+        build_run_result_payload=_build_run_result_payload,
+    )
+)
+app.include_router(
+    build_connectors_router(
+        workspace_root=WORKSPACE_ROOT,
+        get_oauth_scheduler=lambda: oauth_scheduler,
+        get_billing_manager=lambda: billing_manager,
+        get_job_manager=lambda: job_manager,
+        get_run_master_pipeline=lambda: run_master_pipeline,
+        enforce_tenant_access=_enforce_tenant_access,
+        require_role=_require_role,
+        resolve_staging_out=_resolve_staging_out_for_run,
+        build_run_result_payload=_build_run_result_payload,
+    )
+)
+app.include_router(
+    build_reports_router(
+        workspace_root=WORKSPACE_ROOT,
+        allowed_artifacts=ALLOWED_ARTIFACTS,
+        benchmark_catalog=BENCHMARK_CATALOG,
+        benchmark_id_aliases=BENCHMARK_ID_ALIASES,
+        get_billing_manager=lambda: billing_manager,
+        get_action_ledger=lambda: action_ledger,
+        enforce_tenant_access=_enforce_tenant_access,
+        require_role=_require_role,
+        extract_tenant_from_output_dir=_extract_tenant_from_output_dir,
+        resolve_staging_out=_resolve_staging_out_for_run,
+        build_run_result_payload=_build_run_result_payload,
+    )
+)
 app.include_router(
     build_predict_router(
         resolve_staging_out=_resolve_staging_out_for_run,
@@ -3562,6 +1499,11 @@ app.include_router(
     build_system_router(
         workspace_root=WORKSPACE_ROOT,
         require_role=_require_role,
+    )
+)
+app.include_router(
+    build_usage_admin_router(
+        get_usage_ledger=lambda: usage_ledger,
     )
 )
 try:

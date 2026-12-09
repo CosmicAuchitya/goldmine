@@ -13,8 +13,8 @@ Provides zero-config offline parity with seamless horizontal cloud scaling:
   4. Normalizes unique-constraint violations into `DBIntegrityError` (a subclass
      of `sqlite3.IntegrityError`) so existing callers work identically on both.
   5. Returns dict-accessible rows (`row["col"]`) identically on both drivers.
-- Also provides `generate_postgres_unified_schema_sql()` emitting all 12
-  multi-tenant tables, composite indexes, and Row-Level Security (RLS) policies.
+- Also provides `generate_postgres_unified_schema_sql()` emitting all 14
+  multi-tenant & telemetry tables, composite indexes, and Row-Level Security (RLS) policies.
 =============================================================================
 """
 
@@ -453,7 +453,7 @@ def backup_all_workspace_databases(workspace_root: Path, keep_last: int = 10) ->
 
 
 # =============================================================================
-# UNIFIED POSTGRESQL 16 PRODUCTION SCHEMA + ROW-LEVEL SECURITY (12 TABLES)
+# UNIFIED POSTGRESQL 16 PRODUCTION SCHEMA + ROW-LEVEL SECURITY (14 TABLES)
 # =============================================================================
 TENANT_SCOPED_TABLES = (
     "users",
@@ -472,11 +472,11 @@ TENANT_SCOPED_TABLES = (
 
 def generate_postgres_unified_schema_sql(enable_rls: bool = True) -> str:
     """
-    Emits complete idempotent PostgreSQL 16 DDL for all 12 DataX-Ray control-plane tables,
-    composite multi-tenant indexes, and optional PostgreSQL Row-Level Security (RLS) policies.
+    Emits complete idempotent PostgreSQL 16 DDL for all 14 DataX-Ray control-plane
+    & telemetry tables, composite indexes, and optional PostgreSQL Row-Level Security (RLS) policies.
     """
     ddl = """-- =============================================================================
--- DATAX-RAY PHASE C — UNIFIED POSTGRESQL 16 MULTI-TENANT SCHEMA (12 TABLES)
+-- DATAX-RAY PHASE C / STEP 7 — UNIFIED POSTGRESQL 16 MULTI-TENANT SCHEMA (14 TABLES)
 -- =============================================================================
 
 CREATE TABLE IF NOT EXISTS users (
@@ -635,13 +635,59 @@ CREATE TABLE IF NOT EXISTS pipeline_runs (
     run_id TEXT PRIMARY KEY,
     tenant_id TEXT NOT NULL DEFAULT 'default_tenant',
     dataset_name TEXT,
-    status TEXT NOT NULL,
-    started_at DOUBLE PRECISION NOT NULL,
+    start_timestamp TEXT,
+    end_timestamp TEXT,
+    total_duration_sec DOUBLE PRECISION DEFAULT 0.0,
+    status TEXT NOT NULL DEFAULT 'RUNNING',
+    initial_rows INTEGER DEFAULT 0,
+    final_fact_rows INTEGER DEFAULT 0,
+    cartesian_drift INTEGER DEFAULT 0,
+    duplicate_ids INTEGER DEFAULT 0,
+    assertion_status TEXT,
+    domain_invariants_status TEXT,
+    run_directory TEXT,
+    started_at DOUBLE PRECISION,
     completed_at DOUBLE PRECISION,
     total_rows INTEGER DEFAULT 0,
     drift_rows INTEGER DEFAULT 0,
     summary_json TEXT
 );
+
+CREATE TABLE IF NOT EXISTS stage_telemetry (
+    event_id TEXT PRIMARY KEY,
+    run_id TEXT NOT NULL REFERENCES pipeline_runs(run_id) ON DELETE CASCADE,
+    stage_number INTEGER,
+    stage_name TEXT,
+    duration_sec DOUBLE PRECISION,
+    status TEXT,
+    details TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_stage_telemetry_run ON stage_telemetry(run_id, stage_number);
+
+CREATE TABLE IF NOT EXISTS api_calls (
+    key_id TEXT NOT NULL,
+    call_time DOUBLE PRECISION NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_api_calls_key_time ON api_calls(key_id, call_time);
+
+CREATE TABLE IF NOT EXISTS api_token_usage (
+    event_id TEXT PRIMARY KEY,
+    usage_date TEXT NOT NULL,
+    usage_month TEXT NOT NULL,
+    created_at DOUBLE PRECISION NOT NULL,
+    provider TEXT NOT NULL DEFAULT 'gemini',
+    model TEXT NOT NULL,
+    key_slot TEXT NOT NULL DEFAULT 'key_0',
+    prompt_tokens INTEGER NOT NULL DEFAULT 0,
+    output_tokens INTEGER NOT NULL DEFAULT 0,
+    thoughts_tokens INTEGER NOT NULL DEFAULT 0,
+    total_tokens INTEGER NOT NULL DEFAULT 0,
+    cost_usd DOUBLE PRECISION NOT NULL DEFAULT 0.0,
+    cost_inr DOUBLE PRECISION NOT NULL DEFAULT 0.0,
+    latency_sec DOUBLE PRECISION NOT NULL DEFAULT 0.0
+);
+CREATE INDEX IF NOT EXISTS idx_api_token_usage_date ON api_token_usage(usage_date);
+CREATE INDEX IF NOT EXISTS idx_api_token_usage_month ON api_token_usage(usage_month);
 
 CREATE TABLE IF NOT EXISTS decision_commitments (
     commitment_id TEXT PRIMARY KEY,

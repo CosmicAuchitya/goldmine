@@ -277,7 +277,8 @@ class TestStage6FiltersXSSAndAntiHallucinationTeeth:
         (tmp_path / "execution_blueprint.json").write_text(json.dumps(bp), encoding="utf-8")
 
         synthesize_deliverables(str(tmp_path))
-        synthesize_semantic_and_viz(str(tmp_path))
+        # Explicitly opt in to legacy Stage 6 HTML emission to continue auditing XSS escaping & Check 9.4
+        synthesize_semantic_and_viz(str(tmp_path), emit_legacy_html=True)
 
         # 1. Clean output MUST pass strict anti-hallucination audit 100%
         audit_ok = run_anti_hallucination_audit(str(tmp_path), str(tmp_path / "execution_blueprint.json"))

@@ -1,0 +1,503 @@
+{
+  "dataset_name": "external_human_vs_dataxray_medical_noshow",
+  "engine_version": "V4.5",
+  "specs": {
+    "primary_dimension_risk": {
+      "$schema": "https://vega.github.io/schema/vega-lite/v5.json",
+      "title": "Risk Exposure & Capital Drag across SMS_received",
+      "width": 600,
+      "height": 280,
+      "data": {
+        "values": [
+          {
+            "segment": "1",
+            "volume": 35482,
+            "target_events": 9784,
+            "adverse_rate_pct": 27.57,
+            "capital_drag": 0.0
+          },
+          {
+            "segment": "0",
+            "volume": 75045,
+            "target_events": 12535,
+            "adverse_rate_pct": 16.7,
+            "capital_drag": 0.0
+          }
+        ]
+      },
+      "mark": {
+        "type": "bar",
+        "cornerRadiusEnd": 4
+      },
+      "encoding": {
+        "y": {
+          "field": "segment",
+          "type": "nominal",
+          "sort": "-x",
+          "title": "SMS_received"
+        },
+        "x": {
+          "field": "adverse_rate_pct",
+          "type": "quantitative",
+          "title": "Adverse Failure Rate (%)"
+        },
+        "color": {
+          "field": "adverse_rate_pct",
+          "type": "quantitative",
+          "scale": {
+            "scheme": "redyellowblue",
+            "reverse": true
+          },
+          "legend": {
+            "title": "Risk %"
+          }
+        },
+        "tooltip": [
+          {
+            "field": "segment",
+            "type": "nominal",
+            "title": "Segment"
+          },
+          {
+            "field": "volume",
+            "type": "quantitative",
+            "title": "Volume",
+            "format": ","
+          },
+          {
+            "field": "target_events",
+            "type": "quantitative",
+            "title": "Adverse Events",
+            "format": ","
+          },
+          {
+            "field": "adverse_rate_pct",
+            "type": "quantitative",
+            "title": "Adverse Failure Rate (%)",
+            "format": ".2f"
+          },
+          {
+            "field": "capital_drag",
+            "type": "quantitative",
+            "title": "Capital Drag (events)",
+            "format": ",.2f"
+          }
+        ]
+      }
+    },
+    "threshold_cliff": {
+      "$schema": "https://vega.github.io/schema/vega-lite/v5.json",
+      "title": "Non-Linear Threshold Cliff Inflection: Age",
+      "width": 600,
+      "height": 260,
+      "data": {
+        "values": [
+          {
+            "quantile_tier": "Q1: (-1.001, 18.0]",
+            "tier_index": 1,
+            "volume": 28867,
+            "adverse_events": 6347,
+            "failure_rate_pct": 21.99
+          },
+          {
+            "quantile_tier": "Q2: (18.0, 37.0]",
+            "tier_index": 2,
+            "volume": 27250,
+            "adverse_events": 6414,
+            "failure_rate_pct": 23.54
+          },
+          {
+            "quantile_tier": "Q3: (37.0, 55.0]",
+            "tier_index": 3,
+            "volume": 26906,
+            "adverse_events": 5255,
+            "failure_rate_pct": 19.53
+          },
+          {
+            "quantile_tier": "Q4: (55.0, 115.0]",
+            "tier_index": 4,
+            "volume": 27504,
+            "adverse_events": 4303,
+            "failure_rate_pct": 15.64
+          }
+        ]
+      },
+      "layer": [
+        {
+          "mark": {
+            "type": "area",
+            "opacity": 0.25,
+            "color": "#e63946"
+          },
+          "encoding": {
+            "x": {
+              "field": "quantile_tier",
+              "type": "nominal",
+              "sort": "tier_index",
+              "title": "Quantile Tier (Age)"
+            },
+            "y": {
+              "field": "failure_rate_pct",
+              "type": "quantitative",
+              "title": "Adverse Failure Rate (%)"
+            }
+          }
+        },
+        {
+          "mark": {
+            "type": "line",
+            "point": {
+              "size": 80,
+              "filled": true
+            },
+            "color": "#e63946",
+            "strokeWidth": 3
+          },
+          "encoding": {
+            "x": {
+              "field": "quantile_tier",
+              "type": "nominal",
+              "sort": "tier_index"
+            },
+            "y": {
+              "field": "failure_rate_pct",
+              "type": "quantitative"
+            },
+            "tooltip": [
+              {
+                "field": "quantile_tier",
+                "type": "nominal",
+                "title": "Stratum"
+              },
+              {
+                "field": "volume",
+                "type": "quantitative",
+                "title": "Monitored Volume",
+                "format": ","
+              },
+              {
+                "field": "adverse_events",
+                "type": "quantitative",
+                "title": "Adverse Events",
+                "format": ","
+              },
+              {
+                "field": "failure_rate_pct",
+                "type": "quantitative",
+                "title": "Failure Rate %",
+                "format": ".2f"
+              }
+            ]
+          }
+        }
+      ]
+    },
+    "orthogonal_interaction_matrix": {
+      "$schema": "https://vega.github.io/schema/vega-lite/v5.json",
+      "title": "2x2 Orthogonal Interaction: Age vs SMS_received",
+      "width": 380,
+      "height": 260,
+      "data": {
+        "values": [
+          {
+            "quadrant": "Q1",
+            "label": "Optimal Zone",
+            "risk_driver_level": "Low Risk Driver",
+            "protective_factor_level": "High Protective Factor",
+            "volume": 36695,
+            "events": 5481,
+            "failure_rate_pct": 14.94
+          },
+          {
+            "quadrant": "Q2",
+            "label": "Unbuffered Baseline",
+            "risk_driver_level": "Low Risk Driver",
+            "protective_factor_level": "Low Protective Factor",
+            "volume": 38350,
+            "events": 7054,
+            "failure_rate_pct": 18.39
+          },
+          {
+            "quadrant": "Q3",
+            "label": "Masked Risk",
+            "risk_driver_level": "High Risk Driver",
+            "protective_factor_level": "High Protective Factor",
+            "volume": 17715,
+            "events": 4077,
+            "failure_rate_pct": 23.01
+          },
+          {
+            "quadrant": "Q4",
+            "label": "Compound Catastrophe",
+            "risk_driver_level": "High Risk Driver",
+            "protective_factor_level": "Low Protective Factor",
+            "volume": 17767,
+            "events": 5707,
+            "failure_rate_pct": 32.12
+          }
+        ]
+      },
+      "mark": {
+        "type": "rect",
+        "stroke": "#ffffff",
+        "strokeWidth": 2
+      },
+      "encoding": {
+        "x": {
+          "field": "risk_driver_level",
+          "type": "nominal",
+          "title": "Age"
+        },
+        "y": {
+          "field": "protective_factor_level",
+          "type": "nominal",
+          "title": "SMS_received"
+        },
+        "color": {
+          "field": "failure_rate_pct",
+          "type": "quantitative",
+          "scale": {
+            "scheme": "spectral",
+            "reverse": true
+          },
+          "legend": {
+            "title": "Failure %"
+          }
+        },
+        "tooltip": [
+          {
+            "field": "label",
+            "type": "nominal",
+            "title": "Quadrant"
+          },
+          {
+            "field": "volume",
+            "type": "quantitative",
+            "title": "Volume",
+            "format": ","
+          },
+          {
+            "field": "events",
+            "type": "quantitative",
+            "title": "Adverse Events",
+            "format": ","
+          },
+          {
+            "field": "failure_rate_pct",
+            "type": "quantitative",
+            "title": "Failure Rate %",
+            "format": ".2f"
+          }
+        ]
+      }
+    },
+    "operational_triage_yield": {
+      "$schema": "https://vega.github.io/schema/vega-lite/v5.json",
+      "title": "Operational Triage Filter: Scrap % vs Defect Recall %",
+      "width": 460,
+      "height": 240,
+      "data": {
+        "values": [
+          {
+            "policy": "Policy 1: Conservative",
+            "scrap_pct": 15.63,
+            "recall_pct": 24.96,
+            "retained_defect_rate": 17.96,
+            "false_discards": 11703
+          },
+          {
+            "policy": "Policy 2: Surgical",
+            "scrap_pct": 32.1,
+            "recall_pct": 43.84,
+            "retained_defect_rate": 16.7,
+            "false_discards": 25698
+          },
+          {
+            "policy": "Policy 3: Compound",
+            "scrap_pct": 65.86,
+            "recall_pct": 74.63,
+            "retained_defect_rate": 15.0,
+            "false_discards": 56135
+          }
+        ]
+      },
+      "mark": {
+        "type": "line",
+        "point": {
+          "size": 100,
+          "filled": true
+        },
+        "strokeWidth": 2.5,
+        "color": "#1d3557"
+      },
+      "encoding": {
+        "x": {
+          "field": "scrap_pct",
+          "type": "quantitative",
+          "title": "Targeted / Flagged Volume (%)"
+        },
+        "y": {
+          "field": "recall_pct",
+          "type": "quantitative",
+          "title": "Defect Recall (%)"
+        },
+        "tooltip": [
+          {
+            "field": "policy",
+            "type": "nominal",
+            "title": "Triage Policy"
+          },
+          {
+            "field": "scrap_pct",
+            "type": "quantitative",
+            "title": "Targeted / Flagged %",
+            "format": ".1f"
+          },
+          {
+            "field": "recall_pct",
+            "type": "quantitative",
+            "title": "Defect Recall %",
+            "format": ".1f"
+          },
+          {
+            "field": "retained_defect_rate",
+            "type": "quantitative",
+            "title": "Residual Rate %",
+            "format": ".2f"
+          }
+        ]
+      }
+    },
+    "temporal_risk_trend": {
+      "$schema": "https://vega.github.io/schema/vega-lite/v5.json",
+      "id": "v5_temporal_risk_trend",
+      "title": "Temporal Failure Rate Trend over Time (ScheduledDay)",
+      "width": 600,
+      "height": 260,
+      "data": {
+        "values": [
+          {
+            "period": "2015-11",
+            "total_records": 1,
+            "adverse_events": 0,
+            "adverse_rate_pct": 0.0,
+            "adverse_capital_drag": 0.0,
+            "has_monetary_column": false
+          },
+          {
+            "period": "2015-12",
+            "total_records": 61,
+            "adverse_events": 19,
+            "adverse_rate_pct": 31.15,
+            "adverse_capital_drag": 0.0,
+            "has_monetary_column": false
+          },
+          {
+            "period": "2016-01",
+            "total_records": 60,
+            "adverse_events": 18,
+            "adverse_rate_pct": 30.0,
+            "adverse_capital_drag": 0.0,
+            "has_monetary_column": false
+          },
+          {
+            "period": "2016-02",
+            "total_records": 281,
+            "adverse_events": 82,
+            "adverse_rate_pct": 29.18,
+            "adverse_capital_drag": 0.0,
+            "has_monetary_column": false
+          },
+          {
+            "period": "2016-03",
+            "total_records": 3614,
+            "adverse_events": 1196,
+            "adverse_rate_pct": 33.09,
+            "adverse_capital_drag": 0.0,
+            "has_monetary_column": false
+          },
+          {
+            "period": "2016-04",
+            "total_records": 25339,
+            "adverse_events": 7849,
+            "adverse_rate_pct": 30.98,
+            "adverse_capital_drag": 0.0,
+            "has_monetary_column": false
+          },
+          {
+            "period": "2016-05",
+            "total_records": 67421,
+            "adverse_events": 11769,
+            "adverse_rate_pct": 17.46,
+            "adverse_capital_drag": 0.0,
+            "has_monetary_column": false
+          },
+          {
+            "period": "2016-06",
+            "total_records": 13750,
+            "adverse_events": 1386,
+            "adverse_rate_pct": 10.08,
+            "adverse_capital_drag": 0.0,
+            "has_monetary_column": false
+          }
+        ]
+      },
+      "layer": [
+        {
+          "mark": {
+            "type": "line",
+            "point": {
+              "size": 70,
+              "filled": true
+            },
+            "color": "#0077b6",
+            "strokeWidth": 2.5
+          },
+          "encoding": {
+            "x": {
+              "field": "period",
+              "type": "nominal",
+              "title": "Period (monthly)"
+            },
+            "y": {
+              "field": "adverse_rate_pct",
+              "type": "quantitative",
+              "title": "Adverse Failure Rate (%)"
+            },
+            "tooltip": [
+              {
+                "field": "period",
+                "type": "nominal",
+                "title": "Period"
+              },
+              {
+                "field": "total_records",
+                "type": "quantitative",
+                "title": "Volume",
+                "format": ","
+              },
+              {
+                "field": "adverse_events",
+                "type": "quantitative",
+                "title": "Adverse Events",
+                "format": ","
+              },
+              {
+                "field": "adverse_rate_pct",
+                "type": "quantitative",
+                "title": "Failure Rate %",
+                "format": ".2f"
+              },
+              {
+                "field": "adverse_capital_drag",
+                "type": "quantitative",
+                "title": "Capital Drag (events)",
+                "format": ",.2f"
+              }
+            ]
+          }
+        }
+      ]
+    }
+  }
+}

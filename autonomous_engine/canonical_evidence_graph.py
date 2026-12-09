@@ -30,6 +30,7 @@ try:
         synthesize_domain_features,
     )
     from .target_resolver import resolve_target_polarity
+    from .semantic_contract import load_semantic_contract, resolve_financial_ledger_with_contract
 except ImportError:
     from campaign_unit_economics import detect_campaign_unit_economics, scan_data_hygiene_anomalies
     from column_semantic_profiler import profile_dataframe_semantics
@@ -38,6 +39,7 @@ except ImportError:
         synthesize_domain_features,
     )
     from target_resolver import resolve_target_polarity
+    from semantic_contract import load_semantic_contract, resolve_financial_ledger_with_contract
 
 
 def build_and_persist_canonical_evidence_graph(
@@ -112,8 +114,10 @@ def build_and_persist_canonical_evidence_graph(
         and pd.api.types.is_numeric_dtype(df_aug[c])
     ]
 
+    _sc_ceg = load_semantic_contract(out_path, df_fact=df_fact, blueprint=blueprint)
+    _sc_pol = (_sc_ceg.get("canonical") or {}).get("target_polarity") if _sc_ceg else None
     explicit_pol = blueprint.get("target_polarity") if isinstance(blueprint, dict) else None
-    resolved_polarity = target_polarity or resolve_target_polarity(
+    resolved_polarity = target_polarity or _sc_pol or resolve_target_polarity(
         target_col=target_col,
         binary_target=binary_target,
         explicit_polarity=explicit_pol,
@@ -123,16 +127,13 @@ def build_and_persist_canonical_evidence_graph(
 
     _is_fin_col = bool(cost_col and cost_col in df_fact.columns)
     try:
-        try:
-            from .financial_semantic_ledger import get_canonical_currency_display, resolve_financial_semantic_ledger
-        except ImportError:
-            from financial_semantic_ledger import get_canonical_currency_display, resolve_financial_semantic_ledger
-        fin_ledger = resolve_financial_semantic_ledger(
+        fin_ledger = resolve_financial_ledger_with_contract(
             df_fact=df_fact,
             binary_target=binary_target,
             target_col=target_col,
             cost_col=cost_col,
             canonical={"unit_symbol": unit_symbol, "target_polarity": resolved_polarity},
+            output_dir=out_path,
             target_polarity=resolved_polarity,
         )
     except Exception:
@@ -296,6 +297,15 @@ def build_and_persist_canonical_evidence_graph(
             md_en_lines.append(f"- **Channel & Entity Reality (`{domain_world_model.get('entity_grain')}`)**: {domain_world_model['channel_guardrail_en']}")
         if domain_world_model.get("channel_guardrail_hi"):
             md_hi_lines.append(f"- **चैनल व डेटा वास्तविकता (`{domain_world_model.get('entity_grain')}`)**: {domain_world_model['channel_guardrail_hi']}")
+        _vc_aud = domain_world_model.get("value_chain_audit") or {}
+        if _vc_aud.get("value_chain_summary_en"):
+            md_en_lines.append(f"- **End-to-End Business Value Chain**: {_vc_aud['value_chain_summary_en']}")
+        if _vc_aud.get("value_chain_summary_hi"):
+            md_hi_lines.append(f"- **संपूर्ण बिज़नेस वैल्यू चेन**: {_vc_aud['value_chain_summary_hi']}")
+        if domain_world_model.get("sourcing_and_supply_origin_en"):
+            md_en_lines.append(f"- **Supply Origin & Cash Cycle**: {domain_world_model['sourcing_and_supply_origin_en']}")
+        if domain_world_model.get("sourcing_and_supply_origin_hi"):
+            md_hi_lines.append(f"- **आपूर्ति स्रोत व कैश चक्र**: {domain_world_model['sourcing_and_supply_origin_hi']}")
         for _px in (domain_world_model.get("domain_paradoxes") or [])[:2]:
             md_en_lines.append(f"- **Domain Veteran Guard (`{_px.get('paradox_id')}`)**: {_px.get('sahi_veteran_diagnosis_en')}")
             md_hi_lines.append(f"- **डोमेन एक्सपर्ट नियम (`{_px.get('paradox_id')}`)**: {_px.get('sahi_veteran_diagnosis_hi') or _px.get('sahi_veteran_diagnosis_en')}")

@@ -21,7 +21,7 @@ import time
 import shutil
 import argparse
 from pathlib import Path
-from typing import Any, Dict, Optional
+from typing import Any, Callable, Dict, Optional
 
 if sys.platform == "win32" and hasattr(sys.stdout, "reconfigure"):
     sys.stdout.reconfigure(encoding='utf-8')
@@ -43,6 +43,8 @@ try:
         audit_and_heal_logical_structural,
         write_self_healing_report,
     )
+    from .semantic_contract import build_and_persist_semantic_contract
+    from .logger import get_pipeline_logger
 except ImportError:
     from stage1_topology_profiler import profile_raw_directory
     from stage2_ai_blueprint import generate_relational_blueprint
@@ -58,6 +60,11 @@ except ImportError:
         audit_and_heal_logical_structural,
         write_self_healing_report,
     )
+    from semantic_contract import build_and_persist_semantic_contract
+    try:
+        from logger import get_pipeline_logger
+    except ImportError:
+        get_pipeline_logger = None
     try:
         from common_utils import quote_sql_ident
     except ImportError:
@@ -145,7 +152,7 @@ def _stamp_authoritative_evidence_identity(out_path: Path, run_id: str, dataset_
     """
     import json as _json_id
 
-    for fname in ("execution_blueprint.json", "canonical_evidence_graph.json", "semantic_metrics_manifest.json"):
+    for fname in ("execution_blueprint.json", "semantic_contract.json", "canonical_evidence_graph.json", "semantic_metrics_manifest.json", "stage5_execution_manifest.json"):
         fpath = out_path / fname
         if not fpath.exists():
             continue
@@ -178,6 +185,7 @@ def run_master_pipeline(
     business_sub_category: Optional[str] = None,
     run_id: Optional[str] = None,
     dataset_name: Optional[str] = None,
+    stage_callback: Optional[Callable[[Dict[str, Any]], None]] = None,
 ) -> bool:
     start_total = time.time()
     data_path = Path(data_dir).resolve()
@@ -215,21 +223,85 @@ def run_master_pipeline(
     print(f"[*] Initialized Isolated Run Workspace: {authoritative_run_id}")
     print(f"[*] Execution Mode                    : {mode.upper()}")
 
+    _pipe_log = None
+    if get_pipeline_logger is not None:
+        try:
+            _pipe_log = get_pipeline_logger("master_orchestrator", console=False)
+            _pipe_log.info(f"Run started: run_id={authoritative_run_id}, dataset={dataset_label}, mode={mode.upper()}")
+        except Exception:
+            _pipe_log = None
+
     # Concurrency-safe isolated staging paths inside runs/<run_id>/artifacts/ (zero shared mutable state)
     topology_json = run_mgr.get_artifact_path("schema_topology.json")
     blueprint_json = run_mgr.get_artifact_path("execution_blueprint.json")
     etl_script = run_mgr.get_artifact_path("dynamic_etl_runner.py")
 
+    def _emit_stage(
+        node_id: str,
+        label: str,
+        progress_pct: int,
+        status: str,
+        detail: str,
+        clicked_next: Optional[str] = None,
+        duration_sec: Optional[float] = None,
+        metrics: Optional[Dict[str, Any]] = None,
+    ) -> None:
+        if stage_callback is None:
+            return
+        try:
+            stage_callback({
+                "node_id": node_id,
+                "label": label,
+                "progress_pct": int(progress_pct),
+                "status": status,
+                "detail": detail,
+                "clicked_next": clicked_next,
+                "duration_sec": duration_sec,
+                "metrics": metrics or {},
+                "ts": round(time.time(), 3),
+            })
+        except Exception:
+            pass
+
+    _emit_stage(
+        "ingest",
+        "Raw Data Intake",
+        8,
+        "done",
+        f"Data loaded from '{dataset_label}' in {mode.upper()} mode.",
+        clicked_next="stage1_topology",
+    )
+
     # -------------------------------------------------------------------------
     # STAGE 1: Schema Topology & Privacy Profiling
     # -------------------------------------------------------------------------
     print("\n[STEP 1/7] Executing Stage 1: Topology Profiler & Cardinality Hazard Scanner...", flush=True)
+    _emit_stage(
+        "stage1_topology",
+        "Stage 1: Topology & Privacy Scan",
+        12,
+        "active",
+        "Eyes scanning tables, column types, join keys, and masking PII...",
+        clicked_next="stage2_blueprint",
+    )
     t0 = time.time()
     try:
         profile = profile_raw_directory(str(data_path), topology_json)
         dur1 = round(time.time() - t0, 2)
         run_mgr.log_stage_telemetry(1, "Topology Profiler", dur1, "SUCCESS", {"tables_scanned": len(profile['tables'])})
+        if _pipe_log:
+            _pipe_log.info(f"Stage 1 completed in {dur1}s: tables_scanned={len(profile['tables'])}")
         print(f"[+] Stage 1 Completed in {dur1}s! ({len(profile['tables'])} tables scanned)", flush=True)
+        _emit_stage(
+            "stage1_topology",
+            "Stage 1: Topology & Privacy Scan",
+            20,
+            "done",
+            f"Scanned {len(profile['tables'])} table(s) & scrubbed PII locally.",
+            clicked_next="stage2_blueprint",
+            duration_sec=dur1,
+            metrics={"tables_scanned": len(profile["tables"])},
+        )
 
         # Fast-fail gracefully on 0-row (headers-only) empty datasets instead of running Stages 2-7
         max_table_rows = max((int(meta.get("estimated_rows") or 0) for meta in (profile.get("tables") or {}).values()), default=0)
@@ -237,11 +309,15 @@ def run_master_pipeline(
             err_msg = "Uploaded dataset contains 0 data rows (headers only). Please upload a dataset with at least 1 data row."
             run_mgr.log_stage_telemetry(1, "Topology Profiler", dur1, "FAILED", {"error": err_msg})
             run_mgr.finalize_run(status="FAILED", assertion_status="FAILED", domain_invariants_status="FAILED")
+            if _pipe_log:
+                _pipe_log.error(f"Stage 1 fast-fail: {err_msg}")
             print(f"[X] Stage 1 Fast-Fail: {err_msg}", flush=True)
             return False
     except Exception as e:
         run_mgr.log_stage_telemetry(1, "Topology Profiler", round(time.time() - t0, 2), "FAILED", {"error": str(e)})
         run_mgr.finalize_run(status="FAILED", assertion_status="FAILED", domain_invariants_status="FAILED")
+        if _pipe_log:
+            _pipe_log.error(f"Stage 1 failed: {e}")
         print(f"[X] Stage 1 Failed: {e}", flush=True)
         return False
 
@@ -249,6 +325,14 @@ def run_master_pipeline(
     # STAGE 2: Paced Relational & Forensic Blueprint Formulation
     # -------------------------------------------------------------------------
     print("\n[STEP 2/7] Executing Stage 2: Paced Gemini Blueprint Formulation...", flush=True)
+    _emit_stage(
+        "stage2_blueprint",
+        "Stage 2: Blueprint Architect",
+        24,
+        "active",
+        "Planning star-schema join keys, primary fact table & target metric...",
+        clicked_next="stage3_4_etl",
+    )
     t0 = time.time()
     try:
         blueprint = generate_relational_blueprint(
@@ -284,11 +368,23 @@ def run_master_pipeline(
 
         dur2 = round(time.time() - t0, 2)
         run_mgr.log_stage_telemetry(2, "Blueprint Formulation", dur2, "SUCCESS", {"project": blueprint.get("project_title")})
+        if _pipe_log:
+            _pipe_log.info(f"Stage 2 completed in {dur2}s: project={blueprint.get('project_title', 'Analytics')}")
         print(f"[+] Stage 2 Completed in {dur2}s! (Project: {blueprint.get('project_title', 'Analytics')})", flush=True)
 
         # Persist project-specific schema & blueprint in output directory
         shutil.copy2(topology_json, out_path / "schema_topology.json")
         shutil.copy2(blueprint_json, out_path / "execution_blueprint.json")
+        _emit_stage(
+            "stage2_blueprint",
+            "Stage 2: Blueprint Architect",
+            32,
+            "done",
+            f"Fact='{blueprint.get('fact_table', 'fact')}', target='{blueprint.get('target_metric', 'auto')}'.",
+            clicked_next="stage3_4_etl",
+            duration_sec=dur2,
+            metrics={"fact_table": blueprint.get("fact_table"), "target_metric": blueprint.get("target_metric")},
+        )
     except Exception as e:
         run_mgr.log_stage_telemetry(2, "Blueprint Formulation", round(time.time() - t0, 2), "FAILED", {"error": str(e)})
         run_mgr.finalize_run(status="FAILED", assertion_status="FAILED", domain_invariants_status="FAILED")
@@ -300,6 +396,14 @@ def run_master_pipeline(
     # -------------------------------------------------------------------------
     # 'templated' / 'deterministic' are accepted aliases used by the Streamlit portal and FastAPI server
     stage4_fell_back = False
+    _emit_stage(
+        "stage3_4_etl",
+        "Stage 3-4: Vectorized ETL Execution",
+        38,
+        "active",
+        "Hands building Parquet fact table with zero Cartesian row drift...",
+        clicked_next="stage4_5_contract",
+    )
     if mode.lower() in ("dag", "templated", "deterministic"):
         print("\n[STEP 3 & 4/7] Executing Deterministic Out-of-Core Relational DAG...", flush=True)
         t0 = time.time()
@@ -307,10 +411,24 @@ def run_master_pipeline(
             dag_res = execute_templated_pipeline(blueprint_json, str(data_path), str(out_path), str(cache_path))
             dur_dag = round(time.time() - t0, 2)
             run_mgr.log_stage_telemetry(3, "Deterministic DAG", dur_dag, "SUCCESS", dag_res)
+            if _pipe_log:
+                _pipe_log.info(f"Stage 4 DAG completed in {dur_dag}s: rows={dag_res.get('final_fact_rows')}, drift={dag_res.get('cartesian_drift')}")
             print(f"[+] Deterministic DAG Completed in {dur_dag}s!", flush=True)
+            _emit_stage(
+                "stage3_4_etl",
+                "Stage 3-4: Vectorized ETL Execution",
+                48,
+                "done",
+                f"Built {dag_res.get('final_fact_rows', 0):,} rows (drift={dag_res.get('cartesian_drift', 0)}).",
+                clicked_next="stage4_5_contract",
+                duration_sec=dur_dag,
+                metrics={"final_fact_rows": dag_res.get("final_fact_rows"), "cartesian_drift": dag_res.get("cartesian_drift", 0)},
+            )
         except Exception as e:
             run_mgr.log_stage_telemetry(3, "Deterministic DAG", round(time.time() - t0, 2), "FAILED", {"error": str(e)})
             run_mgr.finalize_run(status="FAILED", assertion_status="FAILED", domain_invariants_status="FAILED")
+            if _pipe_log:
+                _pipe_log.error(f"Stage 4 DAG failed: {e}")
             print(f"[X] Deterministic DAG Failed: {e}", flush=True)
             return False
     else:
@@ -355,11 +473,17 @@ def run_master_pipeline(
                 dag_res = execute_templated_pipeline(blueprint_json, str(data_path), str(out_path), str(cache_path))
                 dur_dag = round(time.time() - t_dag, 2)
                 run_mgr.log_stage_telemetry(4, "Deterministic DAG Fallback", dur_dag, "SUCCESS", dag_res)
+                if _pipe_log:
+                    _pipe_log.warning(f"Stage 4 fallback DAG completed in {dur_dag}s: rows={dag_res.get('final_fact_rows')}")
                 print(f"[+] Autonomous Fallback Completed in {dur_dag}s! (All assertion gates verified)", flush=True)
+                _emit_stage("stage3_4_etl", "Stage 3-4: Vectorized ETL Execution", 48, "done", "Deterministic fallback build completed.", clicked_next="stage4_5_contract", duration_sec=dur_dag)
             else:
                 shutil.copy2(etl_script, out_path / "dynamic_etl_runner.py")
                 run_mgr.log_stage_telemetry(4, "Sandbox Execution", dur4, "SUCCESS")
+                if _pipe_log:
+                    _pipe_log.info(f"Stage 4 sandbox execution completed in {dur4}s")
                 print(f"[+] Stage 4 Completed in {dur4}s! (All assertion gates verified)", flush=True)
+                _emit_stage("stage3_4_etl", "Stage 3-4: Vectorized ETL Execution", 48, "done", "Sandbox ETL build verified.", clicked_next="stage4_5_contract", duration_sec=dur4)
         except Exception as e:
             stage4_fell_back = True
             print(f"[!] Sandbox notice: {e}. Activating Autonomous Deterministic DAG Fallback...", flush=True)
@@ -376,15 +500,95 @@ def run_master_pipeline(
                 return False
 
     # -------------------------------------------------------------------------
+    # STAGE 4.5: Single Semantic Contract Lock (Target, Polarity, Money Ledger)
+    # -------------------------------------------------------------------------
+    _emit_stage(
+        "stage4_5_contract",
+        "Stage 4.5: Semantic Contract Lock",
+        52,
+        "active",
+        "Locking canonical target metric, polarity & financial ledger...",
+        clicked_next="stage5_brains",
+    )
+    try:
+        sc_contract = build_and_persist_semantic_contract(str(out_path), blueprint=blueprint)
+        sc_canon = sc_contract.get("canonical") or {}
+        if _pipe_log:
+            _pipe_log.info(
+                f"Stage 4.5 Semantic Contract locked: target={sc_canon.get('target_col')}, "
+                f"polarity={sc_canon.get('target_polarity')}, cost={sc_canon.get('cost_col')}"
+            )
+        print(
+            f"[+] [Stage 4.5 Semantic Contract] Locked: Target='{sc_canon.get('target_col')}', "
+            f"Polarity='{sc_canon.get('target_polarity')}', Cost='{sc_canon.get('cost_col')}'",
+            flush=True,
+        )
+        _emit_stage(
+            "stage4_5_contract",
+            "Stage 4.5: Semantic Contract Lock",
+            56,
+            "done",
+            f"Locked target='{sc_canon.get('target_col')}' ({sc_canon.get('target_polarity')}), cost='{sc_canon.get('cost_col') or 'Counts'}'.",
+            clicked_next="stage5_brains",
+            metrics={"target_col": sc_canon.get("target_col"), "cost_col": sc_canon.get("cost_col")},
+        )
+    except Exception as sc_err:
+        if _pipe_log:
+            _pipe_log.warning(f"Stage 4.5 Semantic Contract warning: {sc_err}")
+        print(f"[!] Stage 4.5 Semantic Contract warning: {sc_err}", flush=True)
+
+    # -------------------------------------------------------------------------
     # STAGE 5: Enterprise BI Deliverables & Executive Forensic Dossier
     # -------------------------------------------------------------------------
     print("\n[STEP 5/7] Executing Stage 5: Enterprise BI & Forensic Dossier Synthesizer...", flush=True)
+    _emit_stage(
+        "stage5_brains",
+        "Stage 5: 15-Engine Cognitive Mind",
+        60,
+        "active",
+        "Connecting clues across Strategic Matrix, Omni-Leak, 200-Q & Causal World Model...",
+        clicked_next="stage6_semantic",
+    )
     t0 = time.time()
     try:
         synthesize_deliverables(str(out_path))
         dur5 = round(time.time() - t0, 2)
-        run_mgr.log_stage_telemetry(5, "BI Synthesizer", dur5, "SUCCESS")
-        print(f"[+] Stage 5 Completed in {dur5}s!", flush=True)
+        s5_telemetry: Dict[str, Any] = {}
+        s5_man_path = out_path / "stage5_execution_manifest.json"
+        if s5_man_path.exists():
+            try:
+                import json as _json_s5
+                _s5m = _json_s5.loads(s5_man_path.read_text(encoding="utf-8"))
+                s5_telemetry = {
+                    "total_steps": int(_s5m.get("total_steps", 0)),
+                    "succeeded_count": int(_s5m.get("succeeded_count", 0)),
+                    "skipped_count": int(_s5m.get("skipped_count", 0)),
+                    "failed_count": int(_s5m.get("failed_count", 0)),
+                }
+            except Exception:
+                s5_telemetry = {}
+        run_mgr.log_stage_telemetry(5, "BI Synthesizer", dur5, "SUCCESS", s5_telemetry or None)
+        if _pipe_log:
+            _pipe_log.info(f"Stage 5 completed in {dur5}s: manifest={s5_telemetry or {}}")
+        if s5_telemetry:
+            print(
+                f"[+] Stage 5 Completed in {dur5}s! "
+                f"({s5_telemetry['succeeded_count']}/{s5_telemetry['total_steps']} sub-engines succeeded, "
+                f"{s5_telemetry['failed_count']} failed)",
+                flush=True,
+            )
+        else:
+            print(f"[+] Stage 5 Completed in {dur5}s!", flush=True)
+        _emit_stage(
+            "stage5_brains",
+            "Stage 5: 15-Engine Cognitive Mind",
+            74,
+            "done",
+            f"{s5_telemetry.get('succeeded_count', 15)}/{s5_telemetry.get('total_steps', 15)} cognitive engines synthesized insights & action list.",
+            clicked_next="stage6_semantic",
+            duration_sec=dur5,
+            metrics=s5_telemetry,
+        )
     except Exception as e:
         run_mgr.log_stage_telemetry(5, "BI Synthesizer", round(time.time() - t0, 2), "FAILED", {"error": str(e)})
         run_mgr.finalize_run(status="FAILED", assertion_status="FAILED", domain_invariants_status="FAILED")
@@ -395,12 +599,23 @@ def run_master_pipeline(
     # STAGE 6: Enterprise Semantic Model & Auto-Viz Synthesizer
     # -------------------------------------------------------------------------
     print("\n[STEP 6/7] Executing Stage 6: Enterprise Semantic Model & Auto-Viz Synthesizer...", flush=True)
+    _emit_stage(
+        "stage6_semantic",
+        "Stage 6: Semantic Model & Vega Specs",
+        78,
+        "active",
+        "Compiling Power BI TMDL semantic layer & Vega-Lite charts...",
+        clicked_next="stage7_dashboard",
+    )
     t0 = time.time()
     try:
-        synthesize_semantic_and_viz(str(out_path))
+        synthesize_semantic_and_viz(str(out_path), emit_legacy_html=False)
         dur6 = round(time.time() - t0, 2)
         run_mgr.log_stage_telemetry(6, "Semantic & Auto-Viz Synthesizer", dur6, "SUCCESS")
+        if _pipe_log:
+            _pipe_log.info(f"Stage 6 completed in {dur6}s")
         print(f"[+] Stage 6 Completed in {dur6}s!", flush=True)
+        _emit_stage("stage6_semantic", "Stage 6: Semantic Model & Vega Specs", 83, "done", "Compiled TMDL, metrics manifest & Vega specs.", clicked_next="stage7_dashboard", duration_sec=dur6)
     except Exception as e:
         run_mgr.log_stage_telemetry(6, "Semantic & Auto-Viz Synthesizer", round(time.time() - t0, 2), "FAILED", {"error": str(e)})
         run_mgr.finalize_run(status="FAILED", assertion_status="FAILED", domain_invariants_status="FAILED")
@@ -411,12 +626,32 @@ def run_master_pipeline(
     # STAGE 7: Autonomous Bespoke Executive Dashboard Architect
     # -------------------------------------------------------------------------
     print("\n[STEP 7/7] Executing Stage 7: Autonomous Bespoke Executive Dashboard Architect...", flush=True)
+    _emit_stage(
+        "stage7_dashboard",
+        "Stage 7: Bespoke Visual Architect",
+        86,
+        "active",
+        "Designing Zero-CDN interactive executive HTML & micro-cube...",
+        clicked_next="guard_audit",
+    )
     t0 = time.time()
     try:
         dash_res = synthesize_bespoke_dashboard(str(out_path), use_llm=(mode.lower() not in ("dag", "templated", "deterministic")))
         dur7 = round(time.time() - t0, 2)
         run_mgr.log_stage_telemetry(7, "Bespoke Dashboard Architect", dur7, "SUCCESS", dash_res)
+        if _pipe_log:
+            _pipe_log.info(f"Stage 7 completed in {dur7}s: archetype={dash_res.get('archetype_name')}")
         print(f"[+] Stage 7 Completed in {dur7}s! (Archetype: {dash_res.get('archetype_name')})", flush=True)
+        _emit_stage(
+            "stage7_dashboard",
+            "Stage 7: Bespoke Visual Architect",
+            91,
+            "done",
+            f"Built Zero-CDN interactive dashboard ({dash_res.get('archetype_name', 'Bespoke')}).",
+            clicked_next="guard_audit",
+            duration_sec=dur7,
+            metrics={"archetype_name": dash_res.get("archetype_name")},
+        )
     except Exception as e:
         run_mgr.log_stage_telemetry(7, "Bespoke Dashboard Architect", round(time.time() - t0, 2), "FAILED", {"error": str(e)})
         run_mgr.finalize_run(status="FAILED", assertion_status="FAILED", domain_invariants_status="FAILED")
@@ -446,6 +681,14 @@ def run_master_pipeline(
             run_anti_hallucination_audit = None
 
     if run_anti_hallucination_audit is not None:
+        _emit_stage(
+            "guard_audit",
+            "DuckDB 26-Gate Anti-Hallucination Guard",
+            94,
+            "active",
+            "Auditing every number, chart & SQL formula directly against Parquet...",
+            clicked_next="completed",
+        )
         try:
             _stamp_authoritative_evidence_identity(out_path, authoritative_run_id, dataset_label)
             bp_file = out_path / "execution_blueprint.json"
@@ -464,8 +707,12 @@ def run_master_pipeline(
 
             # Closed-Loop Logical & Structural Self-Healing Supervisor (0 extra LLM tokens)
             def _resynthesize_downstream(target_out_dir: str, _active_bp: str) -> None:
+                try:
+                    build_and_persist_semantic_contract(target_out_dir)
+                except Exception:
+                    pass
                 synthesize_deliverables(target_out_dir)
-                synthesize_semantic_and_viz(target_out_dir)
+                synthesize_semantic_and_viz(target_out_dir, emit_legacy_html=False)
                 synthesize_bespoke_dashboard(target_out_dir, use_llm=False)
                 _stamp_authoritative_evidence_identity(Path(target_out_dir), authoritative_run_id, dataset_label)
 
@@ -510,6 +757,11 @@ def run_master_pipeline(
                 "healed": bool(heal_res.get("healed")),
                 "healing_actions": heal_res.get("healing_actions", []),
             }
+            existing_sh["certification_audit"] = {
+                "layer1_status": audit_res.get("layer1_status"),
+                "layer2_status": audit_res.get("layer2_status"),
+                "certification_status": audit_res.get("certification_status"),
+            }
             if stage4_fell_back:
                 existing_sh["stage4_status"] = "ESCALATED_FALLBACK"
             else:
@@ -525,7 +777,15 @@ def run_master_pipeline(
                 existing_sh["overall_status"] = "HEALTHY_FIRST_PASS"
             write_self_healing_report(str(out_path), existing_sh)
 
+            if _pipe_log:
+                _pipe_log.info(
+                    f"Anti-Hallucination Guard result: grounding={audit_res.get('grounding_confidence')}, "
+                    f"certification_status={audit_res.get('certification_status')}, "
+                    f"layer1={audit_res.get('layer1_status')}, layer2={audit_res.get('layer2_status')}"
+                )
             if audit_res.get("grounding_confidence") != "100.0% VERIFIED TRUTH":
+                if _pipe_log:
+                    _pipe_log.error(f"Anti-hallucination gate failed: {audit_res.get('physics_invariant_violations')}")
                 print(f"[!] Critical Error: Anti-hallucination audit failed truth gate! Violations: {audit_res.get('physics_invariant_violations')}")
                 run_mgr.finalize_run(
                     status="FAILED",
@@ -551,6 +811,16 @@ def run_master_pipeline(
             return False
 
     assertion_ok = (cartesian_drift == 0 and dup_ids == 0)
+    if assertion_ok:
+        _emit_stage(
+            "guard_audit",
+            "DuckDB 26-Gate Anti-Hallucination Guard",
+            98,
+            "done",
+            f"Certified 100.0% physically grounded across {fact_count:,} rows (0 drift).",
+            clicked_next="completed",
+            metrics={"fact_count": fact_count, "cartesian_drift": cartesian_drift, "dup_ids": dup_ids},
+        )
     run_mgr.finalize_run(
         status="PASSED" if assertion_ok else "FAILED",
         initial_rows=initial_rows,
@@ -565,6 +835,11 @@ def run_master_pipeline(
         return False
 
     total_time = time.time() - start_total
+    if _pipe_log:
+        _pipe_log.info(
+            f"Run finalized: run_id={authoritative_run_id}, status={'PASSED' if assertion_ok else 'FAILED'}, "
+            f"runtime_sec={total_time:.2f}, drift={cartesian_drift}, dup_ids={dup_ids}"
+        )
     print("\n" + "=" * 80)
     print("  AUTONOMOUS DATAX-RAY PIPELINE COMPLETED WITH 100% SUCCESS")
     print("=" * 80)

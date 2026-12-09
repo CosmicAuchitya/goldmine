@@ -1,0 +1,158 @@
+{
+  "schema_version": "11.0",
+  "synthesis_mode": "NEURO_SYMBOLIC_GEMINI_GROUNDED",
+  "audited_fact_records": 110521,
+  "is_financial": false,
+  "inferred_industry_and_model": "Healthcare Operations & Outpatient Clinic Logistics — Appointment Capacity & Attendance Management",
+  "business_context_supplied": null,
+  "operational_physics_archetype": "PROCESS_AND_QUALITY_TOLERANCE_CLIFF",
+  "operational_physics_label_en": "Process & Physical Tolerance Cliff",
+  "operational_physics_label_hi": "प्रोसेस और क्वालिटी टॉलरेंस क्लिफ़",
+  "secondary_physics_archetype": "QUEUING_AND_CASCADE_BOTTLENECK",
+  "executive_diagnosis_en": "Out of 110,521 clinical appointments, the baseline no-show failure rate is 20.19% (22,314 adverse events). The primary independent root cause of missed care is scheduling lag in WaitBand = Medium (6-22d) with an adverse rate of 30.07% (Adjusted OR 1.37x, ~4,244 excess events) and WaitBand = Long (23+d) at 32.71% (Adjusted OR 1.41x). Continuous numeric cliff analysis reveals younger patients (Age <= 37) face an elevated 22.74% failure rate (Adjusted OR 1.23x per SD, ~2,902 excess events). Attrition severely compounds when WaitBand = Medium (6-22d) overlaps with welfare program participation (Scholarship = 1), driving the no-show rate to a peak of 36.31% across 3,338 appointments. Conversely, WaitBand = Same-Day (0d) provides the protective benchmark, achieving a near-zero failure rate of 4.71% (Adjusted OR 0.14x).",
+  "executive_diagnosis_hi": "कुल 110,521 क्लिनिकल अपॉइंटमेंट्स में से, 20.19% (22,314 पेशेंट्स) नो-शो रहे। मुख्य स्वतंत्र कारण अपॉइंटमेंट का लंबा वेटिंग समय है: WaitBand = Medium (6-22d) में नो-शो दर 30.07% (Adjusted OR 1.37x, ~4,244 अतिरिक्त मामले) और WaitBand = Long (23+d) में 32.71% है। आयु क्लिफ (Age <= 37) से पता चलता है कि युवा मरीजों में नो-शो दर 22.74% है। जब WaitBand = Medium (6-22d) और Scholarship = 1 एक साथ मिलते हैं, तो 3,338 मरीजों में यह विफलता दर बढ़कर 36.31% हो जाती है। इसके विपरीत, WaitBand = Same-Day (0d) बेंचमार्क में नो-शो दर केवल 4.71% (Adjusted OR 0.14x) है।",
+  "confounder_action_rule_en": "DO NOT waste clinical CapEx or administrative time blasting automated SMS reminders based on unadjusted raw rates: SMS_received = 1 shows a deceptive raw no-show rate of 27.69% (1.65x lift), but its controlled multivariate Adjusted OR collapses to 0.79x (100% attenuation). SMS messages are disproportionately sent to long-wait appointments rather than causing absenteeism.",
+  "confounder_action_rule_hi": "कच्चे डेटा के आधार पर केवल SMS भेजने पर प्रशासनिक क्षमता बर्बाद न करें: SMS_received = 1 का अनएडजस्टेड दर 27.69% दिखता है, लेकिन बहुपरिवर्तनीय नियंत्रण (multivariate control) के बाद इसका वास्तविक प्रभाव घटकर Adjusted OR 0.79x रह जाता है। SMS नो-शो का कारण नहीं है, बल्कि यह लंबे इंतजार वाले मरीजों को भेजा जा रहा था।",
+  "execution_roadmap": [
+    {
+      "phase": "Phase 1: Quick Win (Week 1-2)",
+      "title_en": "Triage-Based Dynamic Overbooking & Outlier Hygiene",
+      "title_hi": "ट्रियाज-आधारित डायनेमिक ओवरबुकिंग और आउटलायर सुधार",
+      "owner_role": "Head of Clinical Operations & Patient Scheduling Lead",
+      "target_cohort": "Top-10% priority queue (~11,052 appointments) targeting WaitBand = Medium (6-22d) + Scholarship = 1 (36.31% rate) and Age <= 37.",
+      "concrete_action_en": "Deploy a capacity triage protocol on the Top-10% queue (~11,052 records), capturing 4,399 projected no-shows with 39.8% precision (1.97x lift). For the 3,338 compound hotspot patients (WaitBand = Medium 6-22d and Scholarship = 1), initiate direct phone outreach 24 hours prior and enable dynamic double-booking slots. Winsorize the 217 extreme WaitingDays outliers spiking to 179 days (vs median 4 days) in the scheduling engine.",
+      "concrete_action_hi": "Top-10% प्रायोरिटी कतार (~11,052 रिकॉर्ड्स) पर ट्रियाज नियम लागू करें जो 39.8% सटीकता के साथ 4,399 संभावित नो-शो मामलों को पकड़ेगा। WaitBand = Medium (6-22d) और Scholarship = 1 वाले 3,338 मरीजों के लिए 24 घंटे पहले फोन आउटरीच और डबल-बुकिंग चालू करें। साथ ही WaitingDays के 217 अत्यधिक आउटलायर्स (जो 179 दिनों तक जाते हैं) को शेड्यूलिंग इंजन में नियंत्रित करें।",
+      "why_it_works_en": "Directly neutralizes the highest failure compound hotspot (36.31% rate) while capturing nearly 20% of all adverse no-shows using only 10% operational capacity.",
+      "why_it_works_hi": "यह 36.31% विफलता वाले संयुक्त हॉटस्पॉट को लक्षित करता है और केवल 10% क्षमता में लगभग 20% नो-शो मामलों को री-कैप्चर करता है।",
+      "second_order_tradeoff_en": "Dynamic double-booking risks waiting room overcrowding if show-up rates unexpectedly surge; requires dedicated triage triage nurses.",
+      "second_order_tradeoff_hi": "यदि मरीज अचानक आ जाते हैं तो प्रतीक्षा कक्ष में भीड़ हो सकती है; इसके लिए त्वरित नर्स सहायता रखनी होगी।",
+      "guardrail_kpi": "Top-10% Queue Attendance Rate & Clinic Waiting Room Dwell Time",
+      "expected_impact_en": "Recover 4,399 missed clinic slots within the top 11,052 targeted capacity allocation.",
+      "expected_impact_hi": "टॉप 11,052 लक्षित क्षमता में 4,399 छूटे हुए क्लिनिक स्लॉट्स को पुनः प्राप्त करें।"
+    },
+    {
+      "phase": "Phase 2: Operational Lever (Day 30-45)",
+      "title_en": "Same-Day Open-Access Scheduling Replication",
+      "title_hi": "सेम-डे ओपन-एक्सेस शेड्यूलिंग मॉडल विस्तार",
+      "owner_role": "Director of Outpatient Logistics",
+      "target_cohort": "High-risk neighborhoods (ITARARÉ at 26.24% rate, JESUS DE NAZARETH at 24.14% rate) and Age <= 37.",
+      "concrete_action_en": "Reallocate 25% of advance scheduling capacity into Same-Day (0d) open-access walk-in slots. Evidence proves WaitBand = Same-Day (0d) achieves a protective baseline of only 4.71% no-shows (Adjusted OR 0.14x vs 28.57% rest). Establish localized intake kiosks in ITARARÉ (Adjusted OR 1.36x) and JESUS DE NAZARETH (Adjusted OR 1.23x) for direct same-day booking.",
+      "concrete_action_hi": "अग्रिम शेड्यूलिंग क्षमता के 25% हिस्से को Same-Day (0d) ओपन-एक्सेस स्लॉट्स में बदलें, क्योंकि डेटा साबित करता है कि Same-Day (0d) में नो-शो दर केवल 4.71% (Adjusted OR 0.14x) है। ITARARÉ और JESUS DE NAZARETH में लोकल बुकिंग कियोस्क शुरू करें।",
+      "why_it_works_en": "Replicates the proven protective benchmark (WaitBand = Same-Day 0d), eliminating the 6-22 day wait window where patient intent degrades.",
+      "why_it_works_hi": "यह प्रमाणित सफल मॉडल (WaitBand = Same-Day 0d) की नकल करता है, जिससे 6-22 दिनों का लंबा इंतजार खत्म होता है जहां नो-शो सबसे अधिक होते हैं।",
+      "second_order_tradeoff_en": "Restricting long-range advance slots may complicate long-term follow-ups for chronic patients requiring specialist continuity.",
+      "second_order_tradeoff_hi": "अग्रिम स्लॉट कम करने से नियमित पुराने मरीजों को लंबी अवधि की बुकिंग में कठिनाई हो सकती है।",
+      "guardrail_kpi": "Same-Day Capacity Utilization Rate & Lead Time to Appointment",
+      "expected_impact_en": "Shift high-risk cohorts into the 4.71% failure benchmark, preventing thousands of scheduling drops.",
+      "expected_impact_hi": "उच्च जोखिम वाले वर्गों को 4.71% विफलता दर वाले बेंचमार्क में स्थानांतरित करें।"
+    },
+    {
+      "phase": "Phase 3: Structural Transformation (Day 90-180)",
+      "title_en": "Integrated Multi-Specialty Intake & Transit Pathways",
+      "title_hi": "एकीकृत मल्टी-स्पेशलिटी और परिवहन नेटवर्क",
+      "owner_role": "Chief Medical Officer & Public Health Coordinator",
+      "target_cohort": "Scholarship recipients (Scholarship = 1, 23.64% rate) and long-wait cohorts (WaitBand = Long 23+d, 32.71% rate).",
+      "concrete_action_en": "Establish subsidized community transit vouchers for Bolsa Família beneficiaries (Scholarship = 1) to eliminate transport friction. Consolidate multi-specialty and lab diagnostic appointments into single-day clinical visits to eliminate multi-week staging delays (WaitBand = Long 23+d). Address unobserved value chain blind spots in post-appointment follow-up care.",
+      "concrete_action_hi": "Scholarship = 1 वाले मरीजों के लिए ट्रांसपोर्ट वाउचर व्यवस्था शुरू करें। लंबे इंतजार (WaitBand = Long 23+d, 32.71% नो-शो) को खत्म करने के लिए अलग-अलग स्पेशलिटी और लैब जांच को एक ही दिन में शेड्यूल करें।",
+      "why_it_works_en": "Removes structural socio-economic barriers (Scholarship = 1 Adjusted OR 1.29x) and collapses long lead-time friction.",
+      "why_it_works_hi": "यह सामाजिक-आर्थिक बाधाओं (Scholarship = 1 Adjusted OR 1.29x) को दूर करता है और लंबे समय के इंतजार की समस्या को खत्म करता है।",
+      "second_order_tradeoff_en": "Consolidating appointments into single-day blocks increases daily clinical resource loading and diagnostic lab throughput bottlenecks.",
+      "second_order_tradeoff_hi": "एक ही दिन में सभी अपॉइंटमेंट्स देने से क्लिनिक और डायग्नोस्टिक लैब पर एक दिन का भार बढ़ सकता है।",
+      "guardrail_kpi": "Scholarship Cohort Attendance Rate & Multi-Specialty Same-Day Completion Rate",
+      "expected_impact_en": "Permanently drive down scholarship segment no-show rates from 23.64% toward the overall baseline.",
+      "expected_impact_hi": "Scholarship वर्ग की नो-शो दर को 23.64% से घटाकर सामान्य औसत के करीब लाएं।"
+    }
+  ],
+  "missing_data_unlocks": [
+    {
+      "column_needed": "Medical_Specialty_Type",
+      "why_it_unlocks_10x_value": "Identifies high-urgency clinical consultations (e.g., Cardiology vs General Checkup) to prevent severe health complications resulting from missed care."
+    },
+    {
+      "column_needed": "Timestamped Pre-Failure Sensor / Stage Logs",
+      "why_it_unlocks_10x_value": "Shows exact lead-time minutes/hours before tolerance breach occurs"
+    },
+    {
+      "column_needed": "Machine / Shift / Supplier Lot Identifier",
+      "why_it_unlocks_10x_value": "Isolates whether defects stem from raw input lot, equipment wear, or shift execution"
+    }
+  ],
+  "unit_cost_roi_simulation": null,
+  "grounding_verified": true,
+  "grounding_notes": [
+    "V11.0 Mastermind Gemini Strategist output passed 100% of Zero-Hallucination Claim, Domain, Currency & Feature Governance Locks"
+  ],
+  "mastermind_confidence_index": 62,
+  "mastermind_hypotheses": [
+    {
+      "id": "H1",
+      "mind": "Data Scientist",
+      "question": "Is `WaitBand = Medium (6-22d)` a true independent root cause after controlling for all other features?",
+      "verdict": "PROVEN_INDEPENDENT",
+      "evidence": "30.1% vs 16.4% rest (Adjusted OR 1.37×; ~4,244 excess patients).",
+      "metric_value": 1.37
+    },
+    {
+      "id": "H2",
+      "mind": "Data Scientist + Data Analyst",
+      "question": "Does a continuous numeric threshold cliff in `Age` trigger non-linear failure?",
+      "verdict": "PROVEN_NUMERIC_CLIFF",
+      "evidence": "`Age <= 37` jumps to 22.7% vs 17.6% below cliff (1.29× lift; Adjusted OR 1.23× per SD; ~2,902 excess patients).",
+      "metric_value": 1.23
+    },
+    {
+      "id": "H3",
+      "mind": "Mastermind Linker",
+      "question": "When `WaitBand = Medium (6-22d)` and `Scholarship = 1` combine, does risk compound beyond baseline?",
+      "verdict": "PROVEN_COMPOUND_HOTSPOT",
+      "evidence": "Joint slice (3,338 patients) spikes to 36.3% (1.80× vs 20.2% baseline).",
+      "metric_value": 36.31
+    },
+    {
+      "id": "H4",
+      "mind": "Data Scientist (Confounder Shield)",
+      "question": "Is `SMS_received = 1` (27.7% raw) a real cause or a confounded proxy?",
+      "verdict": "DEBUNKED_CONFOUNDER",
+      "evidence": "Apparent 1.65× lift collapses to Adjusted OR 0.79× (100.0% attenuation) once controlled — DO NOT waste CapEx blocking it in isolation.",
+      "metric_value": 0.79
+    },
+    {
+      "id": "H5",
+      "mind": "Problem Solver (Positive Deviance)",
+      "question": "Which cohort already proves high performance inside this business?",
+      "verdict": "PROVEN_PROTECTIVE_BLUEPRINT",
+      "evidence": "`WaitBand = Same-Day (0d)` holds adverse rate down to 4.7% (vs 28.6% rest; protective Adjusted OR 0.14×) — clone its operating model.",
+      "metric_value": 0.14
+    }
+  ],
+  "mastermind_reasoning_trace": [
+    {
+      "step": "1. OBSERVE (Business Analyst)",
+      "link": "Baseline pain is 20.19% (22,314 adverse patients out of 110,521); intent = OPERATIONAL_OPTIMIZATION (healthcare)."
+    },
+    {
+      "step": "2. ISOLATE ROOT CAUSE (Data Scientist)",
+      "link": "Primary independent driver is `WaitBand = Medium (6-22d)` (Adjusted OR 1.37×, 30.1% vs 16.4% rest)."
+    },
+    {
+      "step": "3. LINK AMPLIFIER / CLIFF / PARADOX (Data Analyst)",
+      "link": "Compounds with `Scholarship = 1` -> joint hotspot reaches 36.3% across 3,338 patients."
+    },
+    {
+      "step": "4. SHIELD FALSE ALARMS (Confounder Defense)",
+      "link": "Ignore `SMS_received = 1` in isolation (raw 27.7% collapses to Adjusted OR 0.79×)."
+    },
+    {
+      "step": "5. CLONE WHAT WORKS (Positive Deviance)",
+      "link": "Replicate `WaitBand = Same-Day (0d)` (4.7% adverse rate; Adjusted OR 0.14×)."
+    },
+    {
+      "step": "6. DEPLOY CAPACITY-CONSTRAINED LEVER (Problem Solver)",
+      "link": "Deploy surgical intervention strictly on the Top-10% priority queue (~11,052 patients) for 39.8% precision (1.97× lift, 19.7% total recall)."
+    }
+  ],
+  "mastermind_markdown_en": "\n### 7B. Principal Mastermind Cognitive Reasoning Graph (V11.0 — 4-Mind Linked Investigation)\n- **Mastermind Causal Confidence Index**: **62/100** | *Target Intent*: `OPERATIONAL_OPTIMIZATION (healthcare)` | *Model ROC-AUC*: `0.7221`\n- **1. OBSERVE (Business Analyst)**: Baseline pain is 20.19% (22,314 adverse patients out of 110,521); intent = OPERATIONAL_OPTIMIZATION (healthcare).\n- **2. ISOLATE ROOT CAUSE (Data Scientist)**: Primary independent driver is `WaitBand = Medium (6-22d)` (Adjusted OR 1.37×, 30.1% vs 16.4% rest).\n- **3. LINK AMPLIFIER / CLIFF / PARADOX (Data Analyst)**: Compounds with `Scholarship = 1` -> joint hotspot reaches 36.3% across 3,338 patients.\n- **4. SHIELD FALSE ALARMS (Confounder Defense)**: Ignore `SMS_received = 1` in isolation (raw 27.7% collapses to Adjusted OR 0.79×).\n- **5. CLONE WHAT WORKS (Positive Deviance)**: Replicate `WaitBand = Same-Day (0d)` (4.7% adverse rate; Adjusted OR 0.14×).\n- **6. DEPLOY CAPACITY-CONSTRAINED LEVER (Problem Solver)**: Deploy surgical intervention strictly on the Top-10% priority queue (~11,052 patients) for 39.8% precision (1.97× lift, 19.7% total recall).\n- **Empirical Hypothesis Tests (H1–H5)**:\n  - **H1 [PROVEN_INDEPENDENT]** *(Data Scientist)*: Is `WaitBand = Medium (6-22d)` a true independent root cause after controlling for all other features? -> 30.1% vs 16.4% rest (Adjusted OR 1.37×; ~4,244 excess patients).\n  - **H2 [PROVEN_NUMERIC_CLIFF]** *(Data Scientist + Data Analyst)*: Does a continuous numeric threshold cliff in `Age` trigger non-linear failure? -> `Age <= 37` jumps to 22.7% vs 17.6% below cliff (1.29× lift; Adjusted OR 1.23× per SD; ~2,902 excess patients).\n  - **H3 [PROVEN_COMPOUND_HOTSPOT]** *(Mastermind Linker)*: When `WaitBand = Medium (6-22d)` and `Scholarship = 1` combine, does risk compound beyond baseline? -> Joint slice (3,338 patients) spikes to 36.3% (1.80× vs 20.2% baseline).\n  - **H4 [DEBUNKED_CONFOUNDER]** *(Data Scientist (Confounder Shield))*: Is `SMS_received = 1` (27.7% raw) a real cause or a confounded proxy? -> Apparent 1.65× lift collapses to Adjusted OR 0.79× (100.0% attenuation) once controlled — DO NOT waste CapEx blocking it in isolation.\n  - **H5 [PROVEN_PROTECTIVE_BLUEPRINT]** *(Problem Solver (Positive Deviance))*: Which cohort already proves high performance inside this business? -> `WaitBand = Same-Day (0d)` holds adverse rate down to 4.7% (vs 28.6% rest; protective Adjusted OR 0.14×) — clone its operating model.",
+  "mastermind_markdown_hi": "\n### 7B. मास्टरमाइंड कॉग्निटिव ब्रेन — 4-माइंड जांच चेन (V11.0)\n- **मास्टरमाइंड कॉज़ल कॉन्फ़िडेंस स्कोर**: **62/100** | *लक्ष्य*: `OPERATIONAL_OPTIMIZATION (healthcare)` | *ROC-AUC*: `0.7221`\n- **H1 [PROVEN_INDEPENDENT]**: 30.1% vs 16.4% rest (Adjusted OR 1.37×; ~4,244 excess patients).\n- **H2 [PROVEN_NUMERIC_CLIFF]**: `Age <= 37` jumps to 22.7% vs 17.6% below cliff (1.29× lift; Adjusted OR 1.23× per SD; ~2,902 excess patients).\n- **H3 [PROVEN_COMPOUND_HOTSPOT]**: Joint slice (3,338 patients) spikes to 36.3% (1.80× vs 20.2% baseline).\n- **H4 [DEBUNKED_CONFOUNDER]**: Apparent 1.65× lift collapses to Adjusted OR 0.79× (100.0% attenuation) once controlled — DO NOT waste CapEx blocking it in isolation.\n- **H5 [PROVEN_PROTECTIVE_BLUEPRINT]**: `WaitBand = Same-Day (0d)` holds adverse rate down to 4.7% (vs 28.6% rest; protective Adjusted OR 0.14×) — clone its operating model.",
+  "strategy_markdown_en": "\n### 8. Universal Principal Business Strategist Playbook (V10.0 — Execution-Ready)\n- **Operational Physics Archetype**: **Process & Physical Tolerance Cliff** | *Business Model*: Healthcare Operations & Outpatient Clinic Logistics — Appointment Capacity & Attendance Management\n- **Real-World Operational Mechanism**: Out of 110,521 clinical appointments, the baseline no-show failure rate is 20.19% (22,314 adverse events). The primary independent root cause of missed care is scheduling lag in WaitBand = Medium (6-22d) with an adverse rate of 30.07% (Adjusted OR 1.37x, ~4,244 excess events) and WaitBand = Long (23+d) at 32.71% (Adjusted OR 1.41x). Continuous numeric cliff analysis reveals younger patients (Age <= 37) face an elevated 22.74% failure rate (Adjusted OR 1.23x per SD, ~2,902 excess events). Attrition severely compounds when WaitBand = Medium (6-22d) overlaps with welfare program participation (Scholarship = 1), driving the no-show rate to a peak of 36.31% across 3,338 appointments. Conversely, WaitBand = Same-Day (0d) provides the protective benchmark, achieving a near-zero failure rate of 4.71% (Adjusted OR 0.14x).\n- **What NOT To Do (Confounder Guardrail)**: DO NOT waste clinical CapEx or administrative time blasting automated SMS reminders based on unadjusted raw rates: SMS_received = 1 shows a deceptive raw no-show rate of 27.69% (1.65x lift), but its controlled multivariate Adjusted OR collapses to 0.79x (100% attenuation). SMS messages are disproportionately sent to long-wait appointments rather than causing absenteeism.\n- **Phase 1: Quick Win (Week 1-2) — Triage-Based Dynamic Overbooking & Outlier Hygiene** *(Owner: Head of Clinical Operations & Patient Scheduling Lead)*: Deploy a capacity triage protocol on the Top-10% queue (~11,052 records), capturing 4,399 projected no-shows with 39.8% precision (1.97x lift). For the 3,338 compound hotspot patients (WaitBand = Medium 6-22d and Scholarship = 1), initiate direct phone outreach 24 hours prior and enable dynamic double-booking slots. Winsorize the 217 extreme WaitingDays outliers spiking to 179 days (vs median 4 days) in the scheduling engine. **Impact**: Recover 4,399 missed clinic slots within the top 11,052 targeted capacity allocation. *Trade-Off*: Dynamic double-booking risks waiting room overcrowding if show-up rates unexpectedly surge; requires dedicated triage triage nurses. *Guardrail KPI*: `Top-10% Queue Attendance Rate & Clinic Waiting Room Dwell Time`.\n- **Phase 2: Operational Lever (Day 30-45) — Same-Day Open-Access Scheduling Replication** *(Owner: Director of Outpatient Logistics)*: Reallocate 25% of advance scheduling capacity into Same-Day (0d) open-access walk-in slots. Evidence proves WaitBand = Same-Day (0d) achieves a protective baseline of only 4.71% no-shows (Adjusted OR 0.14x vs 28.57% rest). Establish localized intake kiosks in ITARARÉ (Adjusted OR 1.36x) and JESUS DE NAZARETH (Adjusted OR 1.23x) for direct same-day booking. **Impact**: Shift high-risk cohorts into the 4.71% failure benchmark, preventing thousands of scheduling drops. *Trade-Off*: Restricting long-range advance slots may complicate long-term follow-ups for chronic patients requiring specialist continuity. *Guardrail KPI*: `Same-Day Capacity Utilization Rate & Lead Time to Appointment`.\n- **Phase 3: Structural Transformation (Day 90-180) — Integrated Multi-Specialty Intake & Transit Pathways** *(Owner: Chief Medical Officer & Public Health Coordinator)*: Establish subsidized community transit vouchers for Bolsa Família beneficiaries (Scholarship = 1) to eliminate transport friction. Consolidate multi-specialty and lab diagnostic appointments into single-day clinical visits to eliminate multi-week staging delays (WaitBand = Long 23+d). Address unobserved value chain blind spots in post-appointment follow-up care. **Impact**: Permanently drive down scholarship segment no-show rates from 23.64% toward the overall baseline. *Trade-Off*: Consolidating appointments into single-day blocks increases daily clinical resource loading and diagnostic lab throughput bottlenecks. *Guardrail KPI*: `Scholarship Cohort Attendance Rate & Multi-Specialty Same-Day Completion Rate`.\n- **Next-Level Data Unlocks (Add These Columns Next Time for 10× Deeper Causality)**:\n  - `Medical_Specialty_Type`: Identifies high-urgency clinical consultations (e.g., Cardiology vs General Checkup) to prevent severe health complications resulting from missed care.\n  - `Timestamped Pre-Failure Sensor / Stage Logs`: Shows exact lead-time minutes/hours before tolerance breach occurs\n  - `Machine / Shift / Supplier Lot Identifier`: Isolates whether defects stem from raw input lot, equipment wear, or shift execution",
+  "strategy_markdown_hi": "\n### 8. असली बिज़नेस सॉल्यूशन और एक्शन प्लेबुक (V10.0 Principal Strategist)\n- **ऑपरेशनल पैटर्न**: **प्रोसेस और क्वालिटी टॉलरेंस क्लिफ़** | *बिज़नेस मॉडल*: Healthcare Operations & Outpatient Clinic Logistics — Appointment Capacity & Attendance Management\n- **ज़मीनी कारण (Operational Mechanism)**: कुल 110,521 क्लिनिकल अपॉइंटमेंट्स में से, 20.19% (22,314 पेशेंट्स) नो-शो रहे। मुख्य स्वतंत्र कारण अपॉइंटमेंट का लंबा वेटिंग समय है: WaitBand = Medium (6-22d) में नो-शो दर 30.07% (Adjusted OR 1.37x, ~4,244 अतिरिक्त मामले) और WaitBand = Long (23+d) में 32.71% है। आयु क्लिफ (Age <= 37) से पता चलता है कि युवा मरीजों में नो-शो दर 22.74% है। जब WaitBand = Medium (6-22d) और Scholarship = 1 एक साथ मिलते हैं, तो 3,338 मरीजों में यह विफलता दर बढ़कर 36.31% हो जाती है। इसके विपरीत, WaitBand = Same-Day (0d) बेंचमार्क में नो-शो दर केवल 4.71% (Adjusted OR 0.14x) है।\n- **क्या नहीं करना है (Confounder Guardrail)**: कच्चे डेटा के आधार पर केवल SMS भेजने पर प्रशासनिक क्षमता बर्बाद न करें: SMS_received = 1 का अनएडजस्टेड दर 27.69% दिखता है, लेकिन बहुपरिवर्तनीय नियंत्रण (multivariate control) के बाद इसका वास्तविक प्रभाव घटकर Adjusted OR 0.79x रह जाता है। SMS नो-शो का कारण नहीं है, बल्कि यह लंबे इंतजार वाले मरीजों को भेजा जा रहा था।\n- **Phase 1: Quick Win (Week 1-2) — ट्रियाज-आधारित डायनेमिक ओवरबुकिंग और आउटलायर सुधार** *(ज़िम्मेदारी: Head of Clinical Operations & Patient Scheduling Lead)*: Top-10% प्रायोरिटी कतार (~11,052 रिकॉर्ड्स) पर ट्रियाज नियम लागू करें जो 39.8% सटीकता के साथ 4,399 संभावित नो-शो मामलों को पकड़ेगा। WaitBand = Medium (6-22d) और Scholarship = 1 वाले 3,338 मरीजों के लिए 24 घंटे पहले फोन आउटरीच और डबल-बुकिंग चालू करें। साथ ही WaitingDays के 217 अत्यधिक आउटलायर्स (जो 179 दिनों तक जाते हैं) को शेड्यूलिंग इंजन में नियंत्रित करें। **असर**: टॉप 11,052 लक्षित क्षमता में 4,399 छूटे हुए क्लिनिक स्लॉट्स को पुनः प्राप्त करें। *ट्रेड-ऑफ़*: यदि मरीज अचानक आ जाते हैं तो प्रतीक्षा कक्ष में भीड़ हो सकती है; इसके लिए त्वरित नर्स सहायता रखनी होगी। *गार्डरेल KPI*: `Top-10% Queue Attendance Rate & Clinic Waiting Room Dwell Time`.\n- **Phase 2: Operational Lever (Day 30-45) — सेम-डे ओपन-एक्सेस शेड्यूलिंग मॉडल विस्तार** *(ज़िम्मेदारी: Director of Outpatient Logistics)*: अग्रिम शेड्यूलिंग क्षमता के 25% हिस्से को Same-Day (0d) ओपन-एक्सेस स्लॉट्स में बदलें, क्योंकि डेटा साबित करता है कि Same-Day (0d) में नो-शो दर केवल 4.71% (Adjusted OR 0.14x) है। ITARARÉ और JESUS DE NAZARETH में लोकल बुकिंग कियोस्क शुरू करें। **असर**: उच्च जोखिम वाले वर्गों को 4.71% विफलता दर वाले बेंचमार्क में स्थानांतरित करें। *ट्रेड-ऑफ़*: अग्रिम स्लॉट कम करने से नियमित पुराने मरीजों को लंबी अवधि की बुकिंग में कठिनाई हो सकती है। *गार्डरेल KPI*: `Same-Day Capacity Utilization Rate & Lead Time to Appointment`.\n- **Phase 3: Structural Transformation (Day 90-180) — एकीकृत मल्टी-स्पेशलिटी और परिवहन नेटवर्क** *(ज़िम्मेदारी: Chief Medical Officer & Public Health Coordinator)*: Scholarship = 1 वाले मरीजों के लिए ट्रांसपोर्ट वाउचर व्यवस्था शुरू करें। लंबे इंतजार (WaitBand = Long 23+d, 32.71% नो-शो) को खत्म करने के लिए अलग-अलग स्पेशलिटी और लैब जांच को एक ही दिन में शेड्यूल करें। **असर**: Scholarship वर्ग की नो-शो दर को 23.64% से घटाकर सामान्य औसत के करीब लाएं। *ट्रेड-ऑफ़*: एक ही दिन में सभी अपॉइंटमेंट्स देने से क्लिनिक और डायग्नोस्टिक लैब पर एक दिन का भार बढ़ सकता है। *गार्डरेल KPI*: `Scholarship Cohort Attendance Rate & Multi-Specialty Same-Day Completion Rate`.\n- **अगली बार ये कॉलम जोड़ें (10× ज़्यादा सटीक रणनीति के लिए)**:\n  - `Medical_Specialty_Type`: Identifies high-urgency clinical consultations (e.g., Cardiology vs General Checkup) to prevent severe health complications resulting from missed care.\n  - `Timestamped Pre-Failure Sensor / Stage Logs`: Shows exact lead-time minutes/hours before tolerance breach occurs\n  - `Machine / Shift / Supplier Lot Identifier`: Isolates whether defects stem from raw input lot, equipment wear, or shift execution"
+}

@@ -1,0 +1,23 @@
+{
+  "version": "7.0",
+  "status": "INSUFFICIENT_TIME_HISTORY",
+  "is_applicable": false,
+  "overall_alert_level": "NO_TIME_AXIS",
+  "audited_fact_records": 110521,
+  "is_financial": false,
+  "currency_symbol": "",
+  "date_column": null,
+  "bucket_granularity": null,
+  "periods_analyzed": 0,
+  "reason_en": "Snapshot dataset without a valid date column — Early-Warning Time Radar automatically suppressed (zero fake trend).",
+  "reason_hi": "इस फ़ाइल में तारीख़ (Date) कॉलम नहीं है — नकली ट्रेंड से बचने के लिए अर्ली-वॉर्निंग रडार अपने-आप बंद है।",
+  "headline_en": "Snapshot dataset without a valid date column — Early-Warning Time Radar automatically suppressed (zero fake trend).",
+  "headline_hi": "इस फ़ाइल में तारीख़ (Date) कॉलम नहीं है — नकली ट्रेंड से बचने के लिए अर्ली-वॉर्निंग रडार अपने-आप बंद है।",
+  "period_series": [],
+  "period_anomalies": [],
+  "accelerating_cohorts": [],
+  "improving_cohorts": [],
+  "forward_risk_projection": null,
+  "should_dispatch_alert": false,
+  "runtime_ms": 47.87
+}

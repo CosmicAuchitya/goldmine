@@ -1,0 +1,77 @@
+{
+  "is_temporal_dataset": true,
+  "date_column": "ScheduledDay",
+  "granularity": "monthly",
+  "period_count": 8,
+  "period_over_period_rate_delta_pp": -7.38,
+  "first_to_last_rate_delta_pp": 10.08,
+  "peak_risk_period": "2016-03",
+  "trend_direction": "IMPROVING",
+  "summary_note": "Temporal series audited across 8 monthly periods via 'ScheduledDay'.",
+  "periods": [
+    {
+      "period": "2015-11",
+      "total_records": 1,
+      "adverse_events": 0,
+      "adverse_rate_pct": 0.0,
+      "adverse_capital_drag": 0.0,
+      "has_monetary_column": false
+    },
+    {
+      "period": "2015-12",
+      "total_records": 61,
+      "adverse_events": 19,
+      "adverse_rate_pct": 31.15,
+      "adverse_capital_drag": 0.0,
+      "has_monetary_column": false
+    },
+    {
+      "period": "2016-01",
+      "total_records": 60,
+      "adverse_events": 18,
+      "adverse_rate_pct": 30.0,
+      "adverse_capital_drag": 0.0,
+      "has_monetary_column": false
+    },
+    {
+      "period": "2016-02",
+      "total_records": 281,
+      "adverse_events": 82,
+      "adverse_rate_pct": 29.18,
+      "adverse_capital_drag": 0.0,
+      "has_monetary_column": false
+    },
+    {
+      "period": "2016-03",
+      "total_records": 3614,
+      "adverse_events": 1196,
+      "adverse_rate_pct": 33.09,
+      "adverse_capital_drag": 0.0,
+      "has_monetary_column": false
+    },
+    {
+      "period": "2016-04",
+      "total_records": 25339,
+      "adverse_events": 7849,
+      "adverse_rate_pct": 30.98,
+      "adverse_capital_drag": 0.0,
+      "has_monetary_column": false
+    },
+    {
+      "period": "2016-05",
+      "total_records": 67421,
+      "adverse_events": 11769,
+      "adverse_rate_pct": 17.46,
+      "adverse_capital_drag": 0.0,
+      "has_monetary_column": false
+    },
+    {
+      "period": "2016-06",
+      "total_records": 13750,
+      "adverse_events": 1386,
+      "adverse_rate_pct": 10.08,
+      "adverse_capital_drag": 0.0,
+      "has_monetary_column": false
+    }
+  ]
+}

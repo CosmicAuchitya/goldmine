@@ -1,0 +1,25 @@
+{
+  "schema_version": "13.0",
+  "synthesis_mode": "HALTED_UNRESOLVED_POLARITY",
+  "polarity_status": "UNRESOLVED",
+  "requires_human_confirmation": true,
+  "grounding_verified": true,
+  "audited_fact_records": 110527,
+  "is_financial": false,
+  "money_semantics": {
+    "money_class": "UNRESOLVED_HALT",
+    "cfo_label": "Prescriptive P&L paused pending polarity confirmation."
+  },
+  "loss_cutting_levers": [],
+  "profit_creation_levers": [],
+  "traps_to_avoid": [],
+  "adversarial_critic_audit": {
+    "adversarial_rigor_score": 100,
+    "killed_levers_count": 0,
+    "status": "HALTED_UNRESOLVED_POLARITY"
+  },
+  "human_mind_verdict_en": "UNRESOLVED TARGET POLARITY: Confirm whether `Scholarship == 1` is a positive win (POSITIVE_CONVERSION) or an adverse loss (ADVERSE_FAILURE) before generating loss-cutting or profit-scaling actions.",
+  "human_mind_verdict_hi": "अपुष्ट टारगेट पोलैरिटी (UNRESOLVED): `Scholarship` अच्छा परिणाम है या समस्या, इसकी पुष्टि होने तक कोई व्यावसायिक सलाह जारी नहीं की गई है।",
+  "markdown_en": "### Human Confirmation Required\nTarget `Scholarship` polarity is **UNRESOLVED** — prescriptive P&L levers paused.",
+  "markdown_hi": "### मानवीय पुष्टि ज़रूरी\nटारगेट `Scholarship` की पोलैरिटी **UNRESOLVED** है — सलाह रोकी गई है।"
+}

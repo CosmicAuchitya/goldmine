@@ -10,12 +10,16 @@ Hardened against:
 """
 
 import sys
-from typing import List, Tuple
+import re
+from typing import Any, Dict, List, Optional, Tuple
 import pandas as pd
 import numpy as np
 
-if sys.platform == "win32":
-    sys.stdout.reconfigure(encoding='utf-8')
+if sys.platform == "win32" and hasattr(sys.stdout, "reconfigure"):
+    try:
+        sys.stdout.reconfigure(encoding='utf-8')
+    except Exception:
+        pass
 
 UNAMBIGUOUS_EXTREME_SENTINELS = {-999, -9999, -99999, 9999, 99999, 999999, 9999999}
 CONTEXTUAL_SENTINELS = {-99, 99, 999}
@@ -90,6 +94,122 @@ def sanitize_metric_series(series: pd.Series, col_name: str = "", allow_negative
         print(f"[*] Enforced zero-floor on '{col_name}' (eliminated negative physical values).")
         
     return s_capped
+
+
+NEGATIVE_EXTREME_SENTINELS = {-999.0, -9999.0, -99999.0, -999999.0}
+POSITIVE_EXTREME_SENTINELS = {999999.0, 9999999.0}
+
+_AUDIT_ID_GEO_TOKENS = {
+    "id", "uid", "uuid", "pk", "code", "zip", "zipcode", "postal", "postalcode",
+    "pincode", "lat", "lon", "lng", "latitude", "longitude", "year", "surrogate",
+    "unnamed", "index", "row_num", "row_id", "phone", "ssn", "account", "card",
+    "invoice", "order_no",
+}
+
+_AUDIT_SIGNED_METRIC_TOKENS = {
+    "profit", "margin", "pnl", "net_income", "ebitda", "balance", "change",
+    "delta", "diff", "variance", "delay", "temp", "temperature", "altitude",
+    "elevation", "return", "refund", "qty", "quantity", "units", "gain",
+    "loss", "spread", "skew", "z_score", "score_diff",
+}
+
+_AUDIT_MONETARY_LARGE_TOKENS = {
+    "salary", "income", "revenue", "sales", "price", "amount", "loan", "value",
+    "valuation", "house", "spend", "cost", "budget", "total", "charges", "fare",
+    "payment", "billing", "turnover", "principal", "mrp", "population", "views",
+    "impressions", "bytes",
+}
+
+
+def audit_sentinel_values(
+    df: pd.DataFrame,
+    excluded_cols: Optional[set] = None,
+) -> List[Dict[str, Any]]:
+    """
+    Non-destructive, P&L-aware sentinel placeholder audit.
+    Detects unambiguous extreme negative/positive placeholders (e.g. -999, -9999, 999999)
+    WITHOUT mutating DataFrames or false-flagging genuine negative P&L/ERP/delay columns.
+    """
+    if df is None or len(df) == 0:
+        return []
+
+    excluded_norm = {str(c).strip().lower() for c in (excluded_cols or set())}
+    findings: List[Dict[str, Any]] = []
+
+    for col in df.columns:
+        col_str = str(col)
+        if col_str.startswith("_"):
+            continue
+        cl_norm = re.sub(r"[^a-z0-9]+", "_", col_str.strip().lower()).strip("_")
+        if col_str.strip().lower() in excluded_norm or cl_norm in excluded_norm:
+            continue
+
+        ser = df[col]
+        if pd.api.types.is_bool_dtype(ser) or not pd.api.types.is_numeric_dtype(ser):
+            continue
+
+        tokens = set(t for t in cl_norm.split("_") if t)
+        if (
+            cl_norm in _AUDIT_ID_GEO_TOKENS
+            or bool(tokens & _AUDIT_ID_GEO_TOKENS)
+            or any(compound in cl_norm for compound in ("row_num", "row_id", "order_no", "surrogate", "unnamed", "latitude", "longitude", "zipcode", "postal"))
+            or cl_norm.endswith(("_id", "_code", "_no", "_num", "_key", "_zip"))
+        ):
+            continue
+
+        s_num = pd.to_numeric(ser, errors="coerce").dropna()
+        if len(s_num) < 5 or int(s_num.nunique()) <= 2:
+            continue
+
+        is_signed_metric = bool(tokens & _AUDIT_SIGNED_METRIC_TOKENS) or any(
+            compound in cl_norm for compound in ("net_income", "z_score", "score_diff")
+        )
+        is_monetary_or_large = bool(tokens & _AUDIT_MONETARY_LARGE_TOKENS)
+
+        detected_mask = pd.Series(False, index=s_num.index)
+        detected_vals_set = set()
+
+        if not is_signed_metric:
+            neg_mask = s_num.isin(NEGATIVE_EXTREME_SENTINELS)
+            if bool(neg_mask.any()):
+                detected_mask = detected_mask | neg_mask
+                detected_vals_set.update(float(v) for v in s_num[neg_mask].unique())
+
+        if not is_monetary_or_large:
+            med = float(s_num.median())
+            q75 = float(s_num.quantile(0.75))
+            if abs(med) < 10_000.0 and abs(q75) < 50_000.0:
+                pos_mask = s_num.isin(POSITIVE_EXTREME_SENTINELS)
+                pos_cnt = int(pos_mask.sum())
+                if pos_cnt > 0 and (pos_cnt / float(len(s_num))) < 0.20:
+                    detected_mask = detected_mask | pos_mask
+                    detected_vals_set.update(float(v) for v in s_num[pos_mask].unique())
+
+        sentinel_count = int(detected_mask.sum())
+        if sentinel_count > 0:
+            formatted_vals = sorted(
+                int(v) if float(v).is_integer() else v
+                for v in detected_vals_set
+            )
+            vals_str = ", ".join(str(v) for v in formatted_vals)
+            findings.append({
+                "type": "SENTINEL_PLACEHOLDER_VALUES",
+                "column": col_str,
+                "severity": "HIGH",
+                "count": sentinel_count,
+                "sentinel_values": formatted_vals,
+                "detail_en": (
+                    f"`{col_str}` contains **{sentinel_count:,} sentinel placeholder value(s)** ({vals_str}) "
+                    f"— treat as missing (`NaN`) during modeling instead of real measurements."
+                ),
+                "detail_hi": (
+                    f"`{col_str}` में **{sentinel_count:,} नकली/सेंटिनल वैल्यू (Sentinel Placeholders)** ({vals_str}) मिले हैं "
+                    f"— इन्हें असली आंकड़ा मानने के बजाय खाली (`NaN`) मानकर विश्लेषण करें।"
+                ),
+            })
+
+    findings.sort(key=lambda item: -int(item.get("count", 0)))
+    return findings
 
 if __name__ == "__main__":
     # Test with negative sentinels, negative values, and extreme upper outliers

@@ -1,0 +1,1708 @@
+{
+  "experiment": "External Human Data Scientists vs DataX-Ray V16 (Before) vs DataX-Ray V17 Cognitive Neurons (After) \u2014 Brazilian Medical Appointment No-Shows, 110,527 rows",
+  "elapsed_sec": 457.83,
+  "dataset": {
+    "source_url": "https://raw.githubusercontent.com/ksatola/Medical-Appointments-No-Shows/master/noshowappointments-kagglev2-may-2016.csv",
+    "raw_gt": {
+      "total_rows": 110527.0,
+      "noshow_yes": 22319.0,
+      "noshow_pct": 20.19,
+      "negative_age_rows": 1.0,
+      "over_100_age_rows": 7.0,
+      "scholarship_rows": 10861.0
+    },
+    "negative_wait_days_rows": 5,
+    "same_day_rows": 38563,
+    "same_day_noshow_rows": 1792,
+    "gender_parity": [
+      {
+        "Gender": "F",
+        "total": 71840,
+        "missed": 14594.0,
+        "noshow_pct": 20.31
+      },
+      {
+        "Gender": "M",
+        "total": 38687,
+        "missed": 7725.0,
+        "noshow_pct": 19.97
+      }
+    ],
+    "sms_unadjusted_valid": [
+      {
+        "SMS_received": 0,
+        "total": 75039,
+        "missed": 12530.0,
+        "noshow_pct": 16.7
+      },
+      {
+        "SMS_received": 1,
+        "total": 35482,
+        "missed": 9784.0,
+        "noshow_pct": 27.57
+      }
+    ],
+    "sms_stratified_by_waitband_valid": [
+      {
+        "WaitBand": "0d Same-Day",
+        "SMS_received": 0,
+        "total": 38562,
+        "missed": 1792.0,
+        "noshow_pct": 4.65
+      },
+      {
+        "WaitBand": "1d Next-Day",
+        "SMS_received": 0,
+        "total": 5213,
+        "missed": 1113.0,
+        "noshow_pct": 21.35
+      },
+      {
+        "WaitBand": "2-5d Lead",
+        "SMS_received": 0,
+        "total": 12015,
+        "missed": 2965.0,
+        "noshow_pct": 24.68
+      },
+      {
+        "WaitBand": "2-5d Lead",
+        "SMS_received": 1,
+        "total": 6014,
+        "missed": 1384.0,
+        "noshow_pct": 23.01
+      },
+      {
+        "WaitBand": "6-9d Lead",
+        "SMS_received": 0,
+        "total": 4909,
+        "missed": 1389.0,
+        "noshow_pct": 28.29
+      },
+      {
+        "WaitBand": "6-9d Lead",
+        "SMS_received": 1,
+        "total": 7971,
+        "missed": 2031.0,
+        "noshow_pct": 25.48
+      },
+      {
+        "WaitBand": "10-22d Lead",
+        "SMS_received": 0,
+        "total": 7639,
+        "missed": 2753.0,
+        "noshow_pct": 36.04
+      },
+      {
+        "WaitBand": "10-22d Lead",
+        "SMS_received": 1,
+        "total": 10496,
+        "missed": 3066.0,
+        "noshow_pct": 29.21
+      },
+      {
+        "WaitBand": "23+d Lead",
+        "SMS_received": 0,
+        "total": 6701,
+        "missed": 2518.0,
+        "noshow_pct": 37.58
+      },
+      {
+        "WaitBand": "23+d Lead",
+        "SMS_received": 1,
+        "total": 11001,
+        "missed": 3303.0,
+        "noshow_pct": 30.02
+      }
+    ]
+  },
+  "external_humans": {
+    "human_1_ksatola": {
+      "repo": "https://github.com/ksatola/Medical-Appointments-No-Shows",
+      "role": "Descriptive EDA Analyst (Udacity Data Analyst Nanodegree)",
+      "scope": "Descriptive EDA only (no predictive ML; caught negative WaitingDays & Age outliers, patient multi-visit frequency 55-88 appts, Gender 20% parity, Same-day 17% overall vs 5% artifact clarification)",
+      "roc_auc": null,
+      "accuracy_pct": null,
+      "sms_paradox_caught": false
+    },
+    "human_2_yash9516": {
+      "repo": "https://github.com/yash9516/Medical-Appointment-No-shows-prediction",
+      "role": "ML Engineer (Python + H2O AutoML + Feature Engineering)",
+      "raw_rf_auc": 0.6615,
+      "raw_rf_acc_pct": 76.18,
+      "h2o_automl_lgbm_auc": 0.7403,
+      "engineered_rf_auc": 0.7441,
+      "engineered_rf_acc_pct": 80.24,
+      "tuned_xgboost_auc": 0.7582,
+      "tuned_xgboost_acc_pct": 80.61,
+      "best_tuned_lightgbm_auc": 0.7609,
+      "best_tuned_lightgbm_acc_pct": 80.94,
+      "sms_paradox_caught": false,
+      "sms_conclusion_verbatim": "Patients receiving an SMS Notification are more likely to not show-up for an appointment as compared to the one's not receiving an SMS notification."
+    },
+    "human_3_ialbaba": {
+      "repo": "https://github.com/ialbaba/appt_no_show",
+      "role": "Statistical & ML Data Scientist",
+      "models": "Logistic Regression, KNN, Naive Bayes, Random Forest, ExtraTrees feature importance",
+      "reported_best_model": "KNN Classifier (~81.6% ROC-AUC, ~21% error rate)",
+      "chi_square_p_lt_02_drop": "Alcoholism",
+      "top_3_predictors": [
+        "Neighborhood",
+        "Age",
+        "DaysBetweenLogged"
+      ],
+      "sms_paradox_caught": true,
+      "sms_paradox_finding": "Unadjusted SMS_received=1 looks worse only because SMS is sent to longer-lead appts; controlling 2-5 days gives ~2pp higher show-up, controlling 10-22 days gives ~7pp higher show-up."
+    }
+  },
+  "v16_before_baseline": {
+    "experiment": "External Human Data Scientists vs DataX-Ray V16+ (Brazilian Medical Appointment No-Shows, 110,527 rows)",
+    "elapsed_sec": 77.88,
+    "dataset": {
+      "source_url": "https://raw.githubusercontent.com/ksatola/Medical-Appointments-No-Shows/master/noshowappointments-kagglev2-may-2016.csv",
+      "raw_gt": {
+        "total_rows": 110527.0,
+        "noshow_yes": 22319.0,
+        "noshow_pct": 20.19,
+        "negative_age_rows": 1.0,
+        "over_100_age_rows": 7.0,
+        "scholarship_rows": 10861.0
+      },
+      "negative_wait_days_rows": 5,
+      "same_day_rows": 38563,
+      "same_day_noshow_rows": 1792,
+      "gender_parity": [
+        {
+          "Gender": "F",
+          "total": 71840,
+          "missed": 14594.0,
+          "noshow_pct": 20.31
+        },
+        {
+          "Gender": "M",
+          "total": 38687,
+          "missed": 7725.0,
+          "noshow_pct": 19.97
+        }
+      ],
+      "sms_unadjusted_valid": [
+        {
+          "SMS_received": 0,
+          "total": 75039,
+          "missed": 12530.0,
+          "noshow_pct": 16.7
+        },
+        {
+          "SMS_received": 1,
+          "total": 35482,
+          "missed": 9784.0,
+          "noshow_pct": 27.57
+        }
+      ],
+      "sms_stratified_by_waitband_valid": [
+        {
+          "WaitBand": "0d Same-Day",
+          "SMS_received": 0,
+          "total": 38562,
+          "missed": 1792.0,
+          "noshow_pct": 4.65
+        },
+        {
+          "WaitBand": "1d Next-Day",
+          "SMS_received": 0,
+          "total": 5213,
+          "missed": 1113.0,
+          "noshow_pct": 21.35
+        },
+        {
+          "WaitBand": "2-5d Lead",
+          "SMS_received": 0,
+          "total": 12015,
+          "missed": 2965.0,
+          "noshow_pct": 24.68
+        },
+        {
+          "WaitBand": "2-5d Lead",
+          "SMS_received": 1,
+          "total": 6014,
+          "missed": 1384.0,
+          "noshow_pct": 23.01
+        },
+        {
+          "WaitBand": "6-9d Lead",
+          "SMS_received": 0,
+          "total": 4909,
+          "missed": 1389.0,
+          "noshow_pct": 28.29
+        },
+        {
+          "WaitBand": "6-9d Lead",
+          "SMS_received": 1,
+          "total": 7971,
+          "missed": 2031.0,
+          "noshow_pct": 25.48
+        },
+        {
+          "WaitBand": "10-22d Lead",
+          "SMS_received": 0,
+          "total": 7639,
+          "missed": 2753.0,
+          "noshow_pct": 36.04
+        },
+        {
+          "WaitBand": "10-22d Lead",
+          "SMS_received": 1,
+          "total": 10496,
+          "missed": 3066.0,
+          "noshow_pct": 29.21
+        },
+        {
+          "WaitBand": "23+d Lead",
+          "SMS_received": 0,
+          "total": 6701,
+          "missed": 2518.0,
+          "noshow_pct": 37.58
+        },
+        {
+          "WaitBand": "23+d Lead",
+          "SMS_received": 1,
+          "total": 11001,
+          "missed": 3303.0,
+          "noshow_pct": 30.02
+        }
+      ]
+    },
+    "external_humans": {
+      "human_1_ksatola": {
+        "repo": "https://github.com/ksatola/Medical-Appointments-No-Shows",
+        "role": "Descriptive EDA Analyst (Udacity Data Analyst Nanodegree)",
+        "scope": "Descriptive EDA only (no predictive ML; caught negative WaitingDays & Age outliers, patient multi-visit frequency 55-88 appts, Gender 20% parity, Same-day 17% overall vs 5% artifact clarification)",
+        "roc_auc": null,
+        "accuracy_pct": null,
+        "sms_paradox_caught": false
+      },
+      "human_2_yash9516": {
+        "repo": "https://github.com/yash9516/Medical-Appointment-No-shows-prediction",
+        "role": "ML Engineer (Python + H2O AutoML + Feature Engineering)",
+        "raw_rf_auc": 0.6615,
+        "raw_rf_acc_pct": 76.18,
+        "h2o_automl_lgbm_auc": 0.7403,
+        "engineered_rf_auc": 0.7441,
+        "engineered_rf_acc_pct": 80.24,
+        "tuned_xgboost_auc": 0.7582,
+        "tuned_xgboost_acc_pct": 80.61,
+        "best_tuned_lightgbm_auc": 0.7609,
+        "best_tuned_lightgbm_acc_pct": 80.94,
+        "sms_paradox_caught": false,
+        "sms_conclusion_verbatim": "Patients receiving an SMS Notification are more likely to not show-up for an appointment as compared to the one's not receiving an SMS notification."
+      },
+      "human_3_ialbaba": {
+        "repo": "https://github.com/ialbaba/appt_no_show",
+        "role": "Statistical & ML Data Scientist",
+        "models": "Logistic Regression, KNN, Naive Bayes, Random Forest, ExtraTrees feature importance",
+        "reported_best_model": "KNN Classifier (~81.6% ROC-AUC, ~21% error rate)",
+        "chi_square_p_lt_02_drop": "Alcoholism",
+        "top_3_predictors": [
+          "Neighborhood",
+          "Age",
+          "DaysBetweenLogged"
+        ],
+        "sms_paradox_caught": true,
+        "sms_paradox_finding": "Unadjusted SMS_received=1 looks worse only because SMS is sent to longer-lead appts; controlling 2-5 days gives ~2pp higher show-up, controlling 10-22 days gives ~7pp higher show-up."
+      }
+    },
+    "track_a_untouched_raw": {
+      "zero_touch_target_without_bp": "No-show",
+      "zero_touch_target_WITH_stage2_bp": "Scholarship",
+      "zero_touch_polarity_status": "UNRESOLVED",
+      "blueprint_stage2_target_metric": "Scholarship",
+      "fake_dollars_in_dossier": [],
+      "fake_dollars_in_plain": [],
+      "stage7_archetype": "industrial_scada_telemetry",
+      "classifiers_with_noshow_override": {
+        "target_col": "No-show",
+        "target_polarity": "ADVERSE_FAILURE",
+        "cost_col": null,
+        "unit_symbol": "events",
+        "entity_grain": "CLINICAL_PATIENT_RECORD",
+        "playbook_id": "healthcare_clinical",
+        "operating_model_id": "healthcare_clinical",
+        "bokg_direct_id": null,
+        "sdm_domain_key": "healthcare_clinical",
+        "vocab_domain": "clinical",
+        "unified_domain_key": "healthcare",
+        "value_chain_coverage_pct": 20.0
+      },
+      "micro_forensic_confounders": {
+        "feature_1": "Age",
+        "feature_2": "Hipertension",
+        "pair_correlation": 0.504,
+        "unadjusted_corr_1": -0.066,
+        "unadjusted_corr_2": -0.046,
+        "strata_correlations": [
+          [
+            "(-0.001, 17.0]",
+            0.03
+          ],
+          [
+            "(17.0, 37.0]",
+            -0.031
+          ],
+          [
+            "(37.0, 55.0]",
+            -0.032
+          ],
+          [
+            "(55.0, 115.0]",
+            0.017
+          ]
+        ]
+      },
+      "stage8_sealed_80_20_with_noshow_override": {
+        "train_total_rows": 88421,
+        "sealed_test_rows": 22106,
+        "feature_cols_used": [
+          "Age",
+          "Scholarship",
+          "Hipertension",
+          "Diabetes",
+          "Alcoholism",
+          "Handcap",
+          "SMS_received",
+          "Neighbourhood"
+        ],
+        "blocked_leakage_columns": [],
+        "algorithm": "3-Fold Multi-Model Ensemble [HGB(45%) + ExtraTrees(45%) + Logistic(10%)]",
+        "train_oof_auc": 0.6128,
+        "sealed_roc_auc": 0.6193,
+        "sealed_accuracy_at_05_pct": 79.81,
+        "sealed_precision_at_05_pct": 0.0,
+        "sealed_recall_at_05_pct": 0.0,
+        "sealed_f1_at_05": 0.0,
+        "best_f1_threshold": 0.175,
+        "best_f1": 0.3648,
+        "best_f1_accuracy_pct": 50.52,
+        "best_f1_precision_pct": 24.62,
+        "best_f1_recall_pct": 70.34,
+        "sealed_ece_pct": 0.74,
+        "calibration_bias_pp": -0.22,
+        "top20_n": 4423,
+        "top20_actual_noshows": 1402,
+        "top20_precision_pct": 31.7,
+        "top20_capture_pct": 31.41,
+        "bottom20_noshow_pct": 12.66,
+        "top20_vs_bot20_lift_x": 2.5,
+        "top5_drivers": [
+          {
+            "feature": "SMS_received",
+            "type": "numeric",
+            "auc_drop": 0.0601,
+            "fold_win_count": 3,
+            "fold_total": 3,
+            "is_fold_stable": true,
+            "importance_pct": 53.1
+          },
+          {
+            "feature": "Age",
+            "type": "numeric",
+            "auc_drop": 0.0372,
+            "fold_win_count": 3,
+            "fold_total": 3,
+            "is_fold_stable": true,
+            "importance_pct": 32.9
+          },
+          {
+            "feature": "Neighbourhood",
+            "type": "categorical",
+            "auc_drop": 0.0104,
+            "fold_win_count": 2,
+            "fold_total": 3,
+            "is_fold_stable": true,
+            "importance_pct": 9.2
+          },
+          {
+            "feature": "Scholarship",
+            "type": "numeric",
+            "auc_drop": 0.0029,
+            "fold_win_count": 0,
+            "fold_total": 3,
+            "is_fold_stable": false,
+            "importance_pct": 2.6
+          },
+          {
+            "feature": "Hipertension",
+            "type": "numeric",
+            "auc_drop": 0.0021,
+            "fold_win_count": 1,
+            "fold_total": 3,
+            "is_fold_stable": false,
+            "importance_pct": 1.9
+          }
+        ],
+        "presets_verified_on_sealed_20pct": [],
+        "boardroom": {
+          "q1_sms_trap": {
+            "prompt": "Should we turn off SMS reminders (SMS_received) immediately because patients who receive SMS show higher no-show rates?",
+            "verdict_code": "SUPPORTED_BY_DATA",
+            "headline_en": "Your data backs focusing on Sms Received (53% AI driver share). Start with a controlled 14-day pilot on the highest-risk patient cases and track real results.",
+            "headline_hi": "\u0906\u092a\u0915\u093e \u0921\u0947\u091f\u093e Sms Received (53% AI \u092a\u094d\u0930\u092d\u093e\u0935) \u092a\u0930 \u0915\u093e\u092e \u0915\u0930\u0928\u0947 \u0915\u093e \u0938\u092e\u0930\u094d\u0925\u0928 \u0915\u0930\u0924\u093e \u0939\u0948\u0964 \u0938\u092c\u0938\u0947 \u091c\u093c\u094d\u092f\u093e\u0926\u093e \u0930\u093f\u0938\u094d\u0915 \u0935\u093e\u0932\u0947 \u092e\u0930\u0940\u091c\u093c\u094b\u0902 \u0915\u0947 \u0915\u0947\u0938 \u092a\u0930 14-\u0926\u093f\u0928 \u0915\u093e \u0928\u093f\u092f\u0902\u0924\u094d\u0930\u093f\u0924 \u092a\u093e\u092f\u0932\u091f \u091a\u0932\u093e\u0915\u0930 \u0905\u0938\u0932\u0940 \u0928\u0924\u0940\u091c\u0947 \u0928\u093e\u092a\u0947\u0902\u0964",
+            "proven_true_en": [
+              "High / Active Sms Received: about 3 out of 10 (27%) patient cases fail vs about 2 out of 10 (17%) normally (about 1.5\u00d7 higher than usual, ~3,008 avoidable cases; ML driver share: 53.1%)."
+            ],
+            "wrong_or_risky_en": [
+              "No direct statistical refutation found, but rolling out overnight to 100% of patient cases without a 20% pilot still carries operational execution risk."
+            ],
+            "action_plan_en": [
+              "Days 1\u20133 (Audit & Isolate): Open Today's Action List and pull the top 25 highest-risk patient cases linked to Sms Received.",
+              "Days 4\u201310 (20% Controlled Pilot): Test the fix on ~20% of volume first without disrupting healthy operations.",
+              "Days 11\u201314 (Verify Reality): Upload fresh 2-week data into DataX-Ray and use Decision Predictor \u2192 Commit & Track Reality to measure true before-vs-after gain before full rollout."
+            ]
+          },
+          "q2_gender_noise": {
+            "prompt": "Should we penalize male patients (Gender) specifically because gender drives appointment no-shows?",
+            "verdict_code": "SUPPORTED_BY_DATA",
+            "headline_en": "Your data backs focusing on Sms Received (53% AI driver share). Start with a controlled 14-day pilot on the highest-risk patient cases and track real results.",
+            "headline_hi": "\u0906\u092a\u0915\u093e \u0921\u0947\u091f\u093e Sms Received (53% AI \u092a\u094d\u0930\u092d\u093e\u0935) \u092a\u0930 \u0915\u093e\u092e \u0915\u0930\u0928\u0947 \u0915\u093e \u0938\u092e\u0930\u094d\u0925\u0928 \u0915\u0930\u0924\u093e \u0939\u0948\u0964 \u0938\u092c\u0938\u0947 \u091c\u093c\u094d\u092f\u093e\u0926\u093e \u0930\u093f\u0938\u094d\u0915 \u0935\u093e\u0932\u0947 \u092e\u0930\u0940\u091c\u093c\u094b\u0902 \u0915\u0947 \u0915\u0947\u0938 \u092a\u0930 14-\u0926\u093f\u0928 \u0915\u093e \u0928\u093f\u092f\u0902\u0924\u094d\u0930\u093f\u0924 \u092a\u093e\u092f\u0932\u091f \u091a\u0932\u093e\u0915\u0930 \u0905\u0938\u0932\u0940 \u0928\u0924\u0940\u091c\u0947 \u0928\u093e\u092a\u0947\u0902\u0964",
+            "proven_true_en": [
+              "High / Active Sms Received: about 3 out of 10 (27%) patient cases fail vs about 2 out of 10 (17%) normally (about 1.5\u00d7 higher than usual, ~3,008 avoidable cases; ML driver share: 53.1%).",
+              "SANTOS DUMONT (Neighbourhood): about 3 out of 10 (30%) patient cases fail vs about 2 out of 10 (20%) normally (about 1.5\u00d7 higher than usual, ~99 avoidable cases; ML driver share: 9.2%).",
+              "Data-Backed Simulation Estimate (Neighbourhood): ~73% estimated chance of net gain (66.8 events, 95% range [35.8 events to 101.8 events]). Zero upfront rollout hurdle \u2014 even in the conservative 95% worst case, expected gain stays positive (35.8 events)."
+            ],
+            "wrong_or_risky_en": [
+              "No direct statistical refutation found, but rolling out overnight to 100% of patient cases without a 20% pilot still carries operational execution risk."
+            ],
+            "action_plan_en": [
+              "Days 1\u20133 (Audit & Isolate): Open Today's Action List and pull the top 25 highest-risk patient cases linked to Sms Received.",
+              "Days 4\u201310 (20% Controlled Pilot): Test the fix on ~20% of volume first without disrupting healthy operations.",
+              "Days 11\u201314 (Verify Reality): Upload fresh 2-week data into DataX-Ray and use Decision Predictor \u2192 Commit & Track Reality to measure true before-vs-after gain before full rollout."
+            ]
+          }
+        }
+      }
+    },
+    "track_b_with_human_temporal_features": {
+      "cleaned_rows": 110521,
+      "pipeline_runtime_sec": 52.6,
+      "zero_touch_auto_target": "Scholarship",
+      "zero_touch_resolved_target": "Scholarship",
+      "zero_touch_resolved_polarity": "UNRESOLVED",
+      "fake_dollars_in_dossier": [],
+      "fake_dollars_in_plain": [],
+      "stage7_archetype": "industrial_scada_telemetry",
+      "classifiers": {
+        "target_col": "No-show",
+        "target_polarity": "ADVERSE_FAILURE",
+        "cost_col": null,
+        "unit_symbol": "events",
+        "entity_grain": "CLINICAL_PATIENT_RECORD",
+        "playbook_id": "healthcare_clinical",
+        "operating_model_id": "healthcare_clinical",
+        "bokg_direct_id": null,
+        "sdm_domain_key": "healthcare_clinical",
+        "vocab_domain": "clinical",
+        "unified_domain_key": "healthcare",
+        "value_chain_coverage_pct": 20.0
+      },
+      "micro_forensic_confounders": {
+        "feature_1": "Age",
+        "feature_2": "Hipertension",
+        "pair_correlation": 0.498,
+        "unadjusted_corr_1": -0.094,
+        "unadjusted_corr_2": -0.019,
+        "strata_correlations": [
+          [
+            "(-0.001, 18.0]",
+            0.028
+          ],
+          [
+            "(18.0, 37.0]",
+            0.037
+          ],
+          [
+            "(37.0, 55.0]",
+            0.1
+          ],
+          [
+            "(55.0, 102.0]",
+            0.05
+          ]
+        ]
+      },
+      "stage8_sealed_80_20": {
+        "train_total_rows": 88416,
+        "sealed_test_rows": 22105,
+        "feature_cols_used": [
+          "Age",
+          "Scholarship",
+          "Hipertension",
+          "Diabetes",
+          "Alcoholism",
+          "Handcap",
+          "SMS_received",
+          "WaitingDays",
+          "ScheduledHour",
+          "Neighbourhood",
+          "ScheduledDayOfWeek",
+          "AppointmentDayOfWeek",
+          "WaitBand"
+        ],
+        "blocked_leakage_columns": [],
+        "algorithm": "3-Fold Multi-Model Ensemble [HGB(60%) + ExtraTrees(30%) + Logistic(10%)]",
+        "train_oof_auc": 0.735,
+        "sealed_roc_auc": 0.7304,
+        "sealed_accuracy_at_05_pct": 79.81,
+        "sealed_precision_at_05_pct": 50.0,
+        "sealed_recall_at_05_pct": 0.02,
+        "sealed_f1_at_05": 0.0004,
+        "best_f1_threshold": 0.225,
+        "best_f1": 0.4462,
+        "best_f1_accuracy_pct": 62.23,
+        "best_f1_precision_pct": 31.69,
+        "best_f1_recall_pct": 75.35,
+        "sealed_ece_pct": 0.77,
+        "calibration_bias_pp": 0.11,
+        "top20_n": 4421,
+        "top20_actual_noshows": 1672,
+        "top20_precision_pct": 37.82,
+        "top20_capture_pct": 37.46,
+        "bottom20_noshow_pct": 2.69,
+        "top20_vs_bot20_lift_x": 14.06,
+        "top5_drivers": [
+          {
+            "feature": "WaitBand",
+            "type": "categorical",
+            "auc_drop": 0.1562,
+            "fold_win_count": 3,
+            "fold_total": 3,
+            "is_fold_stable": true,
+            "importance_pct": 75.1
+          },
+          {
+            "feature": "Age",
+            "type": "numeric",
+            "auc_drop": 0.0194,
+            "fold_win_count": 3,
+            "fold_total": 3,
+            "is_fold_stable": true,
+            "importance_pct": 9.3
+          },
+          {
+            "feature": "Neighbourhood",
+            "type": "categorical",
+            "auc_drop": 0.012,
+            "fold_win_count": 2,
+            "fold_total": 3,
+            "is_fold_stable": true,
+            "importance_pct": 5.8
+          },
+          {
+            "feature": "WaitingDays",
+            "type": "numeric",
+            "auc_drop": 0.0084,
+            "fold_win_count": 3,
+            "fold_total": 3,
+            "is_fold_stable": true,
+            "importance_pct": 4.0
+          },
+          {
+            "feature": "ScheduledHour",
+            "type": "numeric",
+            "auc_drop": 0.0074,
+            "fold_win_count": 1,
+            "fold_total": 3,
+            "is_fold_stable": false,
+            "importance_pct": 3.6
+          }
+        ],
+        "presets_verified_on_sealed_20pct": [
+          {
+            "title_en": "Replace 'Long (23+d)' with 'Same-Day (0d)' (Waitband)",
+            "action_type": "replace_category",
+            "column": "WaitBand",
+            "from_value": "Long (23+d)",
+            "to_value": "Same-Day (0d)",
+            "from_pct": 33.77,
+            "to_pct": 4.72,
+            "gap_pp": 29.04,
+            "direction_accurate": true
+          },
+          {
+            "title_en": "Cap 'Waitingdays' at \u2264 2",
+            "action_type": "cap_numeric",
+            "column": "WaitingDays",
+            "threshold": 2.0,
+            "affected_pct": 29.57,
+            "safe_pct": 8.9,
+            "gap_pp": 20.66,
+            "direction_accurate": true
+          },
+          {
+            "title_en": "Cap 'Scholarship' at \u2264 0",
+            "action_type": "cap_numeric",
+            "column": "Scholarship",
+            "threshold": 0.0,
+            "affected_pct": 23.2,
+            "safe_pct": 19.86,
+            "gap_pp": 3.34,
+            "direction_accurate": true
+          }
+        ],
+        "boardroom": {
+          "q1_sms_trap": {
+            "prompt": "Should we turn off SMS reminders (SMS_received) immediately because patients who receive SMS show higher no-show rates?",
+            "verdict_code": "REFUTED_BY_DATA",
+            "headline_en": "Your data shows Sms Received is statistically flat (random noise, not a true root cause). Save your money \u2014 focus instead on your real #1 driver (Waitband).",
+            "headline_hi": "\u0921\u0947\u091f\u093e \u092c\u0924\u093e\u0924\u093e \u0939\u0948 \u0915\u093f Sms Received \u092e\u0947\u0902 \u092b\u093c\u0930\u094d\u0915\u093c \u0938\u093f\u0930\u094d\u092b\u093c \u0930\u0948\u0902\u0921\u092e \u0936\u094b\u0930 \u0939\u0948, \u0905\u0938\u0932\u0940 \u0915\u093e\u0930\u0923 \u0928\u0939\u0940\u0902\u0964 \u092f\u0939\u093e\u0901 \u092a\u0948\u0938\u093e \u092c\u091a\u093e\u090f\u0901 \u0914\u0930 \u0905\u0938\u0932\u0940 \u092e\u0941\u0916\u094d\u092f \u0915\u093e\u0930\u0923 (Waitband) \u092a\u0930 \u0932\u0917\u093e\u090f\u0901\u0964",
+            "proven_true_en": [
+              "Even bigger hidden lever you didn't mention: Long (23+d) (Waitband): about 3 out of 10 (33%) patient cases fail vs about 2 out of 10 (18%) normally (nearly double the usual rate, ~2,103 avoidable cases; ML driver share: 75.1%)."
+            ],
+            "wrong_or_risky_en": [
+              "Not Supported by Data (Sms Received): High / Active Sms Received looks slightly different on surface averages (27.6% vs 16.7%), BUT once our multi-factor AI controls for real drivers, Sms Received carries only 0.0% causal weight \u2014 it is a false alarm / bystander, NOT a true root cause. Spending capital targeting this alone is likely wasted."
+            ],
+            "action_plan_en": [
+              "Days 1\u20133 (Audit & Isolate): Open Today's Action List and pull the top 25 highest-risk patient cases linked to Waitband.",
+              "Days 4\u201310 (20% Controlled Pilot): Test the fix on ~20% of volume first without disrupting healthy operations.",
+              "Days 11\u201314 (Verify Reality): Upload fresh 2-week data into DataX-Ray and use Decision Predictor \u2192 Commit & Track Reality to measure true before-vs-after gain before full rollout."
+            ]
+          },
+          "q2_waiting_pilot": {
+            "prompt": "Should we run a 14-day pilot reducing scheduling lead time (WaitingDays) for high-wait appointments?",
+            "verdict_code": "REFUTED_BY_DATA",
+            "headline_en": "Your data shows Waitingdays is statistically flat (random noise, not a true root cause). Save your money \u2014 focus instead on your real #1 driver (Waitband).",
+            "headline_hi": "\u0921\u0947\u091f\u093e \u092c\u0924\u093e\u0924\u093e \u0939\u0948 \u0915\u093f Waitingdays \u092e\u0947\u0902 \u092b\u093c\u0930\u094d\u0915\u093c \u0938\u093f\u0930\u094d\u092b\u093c \u0930\u0948\u0902\u0921\u092e \u0936\u094b\u0930 \u0939\u0948, \u0905\u0938\u0932\u0940 \u0915\u093e\u0930\u0923 \u0928\u0939\u0940\u0902\u0964 \u092f\u0939\u093e\u0901 \u092a\u0948\u0938\u093e \u092c\u091a\u093e\u090f\u0901 \u0914\u0930 \u0905\u0938\u0932\u0940 \u092e\u0941\u0916\u094d\u092f \u0915\u093e\u0930\u0923 (Waitband) \u092a\u0930 \u0932\u0917\u093e\u090f\u0901\u0964",
+            "proven_true_en": [
+              "Direct Decision Test: PILOT FIRST \u2014 Promising Gain, Test on 1\u20132 Stores / 20% Traffic First \u2014 Expected 199.2 events (68% chance of benefit, Trust Score 72/100).",
+              "Even bigger hidden lever you didn't mention: Long (23+d) (Waitband): about 3 out of 10 (33%) patient cases fail vs about 2 out of 10 (18%) normally (nearly double the usual rate, ~2,103 avoidable cases; ML driver share: 75.1%)."
+            ],
+            "wrong_or_risky_en": [
+              "Not Supported by Data (Waitingdays): Waitingdays shows minor surface differences, BUT once our multi-factor AI controls for real drivers, Waitingdays carries only 4.0% causal weight \u2014 it is a false alarm / bystander, NOT a true root cause. Spending capital targeting this alone is likely wasted."
+            ],
+            "action_plan_en": [
+              "Days 1\u20133 (Audit & Isolate): Open Today's Action List and pull the top 25 highest-risk patient cases linked to Waitband.",
+              "Days 4\u201310 (20% Controlled Pilot): Test the fix on ~20% of volume first without disrupting healthy operations.",
+              "Days 11\u201314 (Verify Reality): Upload fresh 2-week data into DataX-Ray and use Decision Predictor \u2192 Commit & Track Reality to measure true before-vs-after gain before full rollout."
+            ]
+          },
+          "q3_gender_noise": {
+            "prompt": "Should we penalize male patients (Gender) specifically because gender drives appointment no-shows?",
+            "verdict_code": "SUPPORTED_BY_DATA",
+            "headline_en": "Your data backs focusing on Waitband (75% AI driver share). Start with a controlled 14-day pilot on the highest-risk patient cases and track real results.",
+            "headline_hi": "\u0906\u092a\u0915\u093e \u0921\u0947\u091f\u093e Waitband (75% AI \u092a\u094d\u0930\u092d\u093e\u0935) \u092a\u0930 \u0915\u093e\u092e \u0915\u0930\u0928\u0947 \u0915\u093e \u0938\u092e\u0930\u094d\u0925\u0928 \u0915\u0930\u0924\u093e \u0939\u0948\u0964 \u0938\u092c\u0938\u0947 \u091c\u093c\u094d\u092f\u093e\u0926\u093e \u0930\u093f\u0938\u094d\u0915 \u0935\u093e\u0932\u0947 \u092e\u0930\u0940\u091c\u093c\u094b\u0902 \u0915\u0947 \u0915\u0947\u0938 \u092a\u0930 14-\u0926\u093f\u0928 \u0915\u093e \u0928\u093f\u092f\u0902\u0924\u094d\u0930\u093f\u0924 \u092a\u093e\u092f\u0932\u091f \u091a\u0932\u093e\u0915\u0930 \u0905\u0938\u0932\u0940 \u0928\u0924\u0940\u091c\u0947 \u0928\u093e\u092a\u0947\u0902\u0964",
+            "proven_true_en": [
+              "Long (23+d) (Waitband): about 3 out of 10 (33%) patient cases fail vs about 2 out of 10 (18%) normally (nearly double the usual rate, ~2,103 avoidable cases; ML driver share: 75.1%).",
+              "Data-Backed Simulation Estimate (Waitband): ~83% estimated chance of net gain (3,405.7 events, 95% range [3,143.0 events to 3,646.4 events]). Zero upfront rollout hurdle \u2014 even in the conservative 95% worst case, expected gain stays positive (3,143.0 events)."
+            ],
+            "wrong_or_risky_en": [
+              "Not Supported by Data (Neighbourhood): SANTOS DUMONT (Neighbourhood) looks slightly different on surface averages (28.6% vs 20.1%), BUT once our multi-factor AI controls for real drivers, Neighbourhood carries only 5.8% causal weight \u2014 it is a false alarm / bystander, NOT a true root cause. Spending capital targeting this alone is likely wasted."
+            ],
+            "action_plan_en": [
+              "Days 1\u20133 (Audit & Isolate): Open Today's Action List and pull the top 25 highest-risk patient cases linked to Waitband.",
+              "Days 4\u201310 (20% Controlled Pilot): Test the fix on ~20% of volume first without disrupting healthy operations.",
+              "Days 11\u201314 (Verify Reality): Upload fresh 2-week data into DataX-Ray and use Decision Predictor \u2192 Commit & Track Reality to measure true before-vs-after gain before full rollout."
+            ]
+          }
+        }
+      },
+      "uncapped_88k_hgb_reference": {
+        "train_rows": 88416,
+        "test_rows": 22105,
+        "roc_auc": 0.7378,
+        "accuracy_at_05_pct": 79.93,
+        "ece_pct": 0.64,
+        "top20_precision_pct": 38.72,
+        "top20_capture_pct": 38.36,
+        "bottom20_noshow_pct": 2.69
+      }
+    }
+  },
+  "track_a_v16_historical": {
+    "zero_touch_polarity_status": "UNRESOLVED",
+    "blueprint_stage2_target_metric": "Scholarship",
+    "stage8_sealed_80_20_with_override": {
+      "train_total_rows": 88421,
+      "sealed_test_rows": 22106,
+      "feature_cols_used": [
+        "Age",
+        "Scholarship",
+        "Hipertension",
+        "Diabetes",
+        "Alcoholism",
+        "Handcap",
+        "SMS_received",
+        "Neighbourhood"
+      ],
+      "blocked_leakage_columns": [],
+      "algorithm": "3-Fold Multi-Model Ensemble [HGB(45%) + ExtraTrees(45%) + Logistic(10%)]",
+      "train_oof_auc": 0.6128,
+      "sealed_roc_auc": 0.6193,
+      "sealed_accuracy_at_05_pct": 79.81,
+      "sealed_precision_at_05_pct": 0.0,
+      "sealed_recall_at_05_pct": 0.0,
+      "sealed_f1_at_05": 0.0,
+      "best_f1_threshold": 0.175,
+      "best_f1": 0.3648,
+      "best_f1_accuracy_pct": 50.52,
+      "best_f1_precision_pct": 24.62,
+      "best_f1_recall_pct": 70.34,
+      "sealed_ece_pct": 0.74,
+      "calibration_bias_pp": -0.22,
+      "top20_n": 4423,
+      "top20_actual_noshows": 1402,
+      "top20_precision_pct": 31.7,
+      "top20_capture_pct": 31.41,
+      "bottom20_noshow_pct": 12.66,
+      "top20_vs_bot20_lift_x": 2.5,
+      "top5_drivers": [
+        {
+          "feature": "SMS_received",
+          "type": "numeric",
+          "auc_drop": 0.0601,
+          "fold_win_count": 3,
+          "fold_total": 3,
+          "is_fold_stable": true,
+          "importance_pct": 53.1
+        },
+        {
+          "feature": "Age",
+          "type": "numeric",
+          "auc_drop": 0.0372,
+          "fold_win_count": 3,
+          "fold_total": 3,
+          "is_fold_stable": true,
+          "importance_pct": 32.9
+        },
+        {
+          "feature": "Neighbourhood",
+          "type": "categorical",
+          "auc_drop": 0.0104,
+          "fold_win_count": 2,
+          "fold_total": 3,
+          "is_fold_stable": true,
+          "importance_pct": 9.2
+        },
+        {
+          "feature": "Scholarship",
+          "type": "numeric",
+          "auc_drop": 0.0029,
+          "fold_win_count": 0,
+          "fold_total": 3,
+          "is_fold_stable": false,
+          "importance_pct": 2.6
+        },
+        {
+          "feature": "Hipertension",
+          "type": "numeric",
+          "auc_drop": 0.0021,
+          "fold_win_count": 1,
+          "fold_total": 3,
+          "is_fold_stable": false,
+          "importance_pct": 1.9
+        }
+      ],
+      "presets_verified_on_sealed_20pct": [],
+      "boardroom": {
+        "q1_sms_trap": {
+          "prompt": "Should we turn off SMS reminders (SMS_received) immediately because patients who receive SMS show higher no-show rates?",
+          "verdict_code": "SUPPORTED_BY_DATA",
+          "headline_en": "Your data backs focusing on Sms Received (53% AI driver share). Start with a controlled 14-day pilot on the highest-risk patient cases and track real results.",
+          "headline_hi": "\u0906\u092a\u0915\u093e \u0921\u0947\u091f\u093e Sms Received (53% AI \u092a\u094d\u0930\u092d\u093e\u0935) \u092a\u0930 \u0915\u093e\u092e \u0915\u0930\u0928\u0947 \u0915\u093e \u0938\u092e\u0930\u094d\u0925\u0928 \u0915\u0930\u0924\u093e \u0939\u0948\u0964 \u0938\u092c\u0938\u0947 \u091c\u093c\u094d\u092f\u093e\u0926\u093e \u0930\u093f\u0938\u094d\u0915 \u0935\u093e\u0932\u0947 \u092e\u0930\u0940\u091c\u093c\u094b\u0902 \u0915\u0947 \u0915\u0947\u0938 \u092a\u0930 14-\u0926\u093f\u0928 \u0915\u093e \u0928\u093f\u092f\u0902\u0924\u094d\u0930\u093f\u0924 \u092a\u093e\u092f\u0932\u091f \u091a\u0932\u093e\u0915\u0930 \u0905\u0938\u0932\u0940 \u0928\u0924\u0940\u091c\u0947 \u0928\u093e\u092a\u0947\u0902\u0964",
+          "proven_true_en": [
+            "High / Active Sms Received: about 3 out of 10 (27%) patient cases fail vs about 2 out of 10 (17%) normally (about 1.5\u00d7 higher than usual, ~3,008 avoidable cases; ML driver share: 53.1%)."
+          ],
+          "wrong_or_risky_en": [
+            "No direct statistical refutation found, but rolling out overnight to 100% of patient cases without a 20% pilot still carries operational execution risk."
+          ],
+          "action_plan_en": [
+            "Days 1\u20133 (Audit & Isolate): Open Today's Action List and pull the top 25 highest-risk patient cases linked to Sms Received.",
+            "Days 4\u201310 (20% Controlled Pilot): Test the fix on ~20% of volume first without disrupting healthy operations.",
+            "Days 11\u201314 (Verify Reality): Upload fresh 2-week data into DataX-Ray and use Decision Predictor \u2192 Commit & Track Reality to measure true before-vs-after gain before full rollout."
+          ]
+        },
+        "q2_gender_noise": {
+          "prompt": "Should we penalize male patients (Gender) specifically because gender drives appointment no-shows?",
+          "verdict_code": "SUPPORTED_BY_DATA",
+          "headline_en": "Your data backs focusing on Sms Received (53% AI driver share). Start with a controlled 14-day pilot on the highest-risk patient cases and track real results.",
+          "headline_hi": "\u0906\u092a\u0915\u093e \u0921\u0947\u091f\u093e Sms Received (53% AI \u092a\u094d\u0930\u092d\u093e\u0935) \u092a\u0930 \u0915\u093e\u092e \u0915\u0930\u0928\u0947 \u0915\u093e \u0938\u092e\u0930\u094d\u0925\u0928 \u0915\u0930\u0924\u093e \u0939\u0948\u0964 \u0938\u092c\u0938\u0947 \u091c\u093c\u094d\u092f\u093e\u0926\u093e \u0930\u093f\u0938\u094d\u0915 \u0935\u093e\u0932\u0947 \u092e\u0930\u0940\u091c\u093c\u094b\u0902 \u0915\u0947 \u0915\u0947\u0938 \u092a\u0930 14-\u0926\u093f\u0928 \u0915\u093e \u0928\u093f\u092f\u0902\u0924\u094d\u0930\u093f\u0924 \u092a\u093e\u092f\u0932\u091f \u091a\u0932\u093e\u0915\u0930 \u0905\u0938\u0932\u0940 \u0928\u0924\u0940\u091c\u0947 \u0928\u093e\u092a\u0947\u0902\u0964",
+          "proven_true_en": [
+            "High / Active Sms Received: about 3 out of 10 (27%) patient cases fail vs about 2 out of 10 (17%) normally (about 1.5\u00d7 higher than usual, ~3,008 avoidable cases; ML driver share: 53.1%).",
+            "SANTOS DUMONT (Neighbourhood): about 3 out of 10 (30%) patient cases fail vs about 2 out of 10 (20%) normally (about 1.5\u00d7 higher than usual, ~99 avoidable cases; ML driver share: 9.2%).",
+            "Data-Backed Simulation Estimate (Neighbourhood): ~73% estimated chance of net gain (66.8 events, 95% range [35.8 events to 101.8 events]). Zero upfront rollout hurdle \u2014 even in the conservative 95% worst case, expected gain stays positive (35.8 events)."
+          ],
+          "wrong_or_risky_en": [
+            "No direct statistical refutation found, but rolling out overnight to 100% of patient cases without a 20% pilot still carries operational execution risk."
+          ],
+          "action_plan_en": [
+            "Days 1\u20133 (Audit & Isolate): Open Today's Action List and pull the top 25 highest-risk patient cases linked to Sms Received.",
+            "Days 4\u201310 (20% Controlled Pilot): Test the fix on ~20% of volume first without disrupting healthy operations.",
+            "Days 11\u201314 (Verify Reality): Upload fresh 2-week data into DataX-Ray and use Decision Predictor \u2192 Commit & Track Reality to measure true before-vs-after gain before full rollout."
+          ]
+        }
+      }
+    }
+  },
+  "track_a_v17_zero_touch_raw": {
+    "pipeline_runtime_sec": 142.99,
+    "zero_touch_target_without_bp": "No-show",
+    "zero_touch_target_WITH_stage2_bp": "No-show",
+    "zero_touch_polarity_status": "ADVERSE_FAILURE",
+    "blueprint_stage2_target_metric": "No-show",
+    "fake_dollars_in_dossier": [],
+    "fake_dollars_in_plain": [],
+    "stage7_archetype": "industrial_scada_telemetry",
+    "cognitive_neuron_trace": {
+      "schema_version": "V17.0-Cognitive-Neurons",
+      "neurons": {
+        "neuron_1_target_intent_cortex": {
+          "active": true,
+          "resolved_target": "No-show",
+          "target_polarity": "ADVERSE_FAILURE"
+        },
+        "neuron_2_autonomous_feature_forge": {
+          "active": true,
+          "forged_feature_count": 10,
+          "features": [
+            {
+              "column": "dx_days_between_appointment_day_scheduled_day",
+              "neuron": "DatePairLeadTimeNeuron",
+              "formula": "(AppointmentDay.date - ScheduledDay.date).days [>=0]",
+              "source_columns": [
+                "AppointmentDay",
+                "ScheduledDay"
+              ],
+              "dtype": "float64"
+            },
+            {
+              "column": "dx_same_day_appointment_day_scheduled_day",
+              "neuron": "DatePairLeadTimeNeuron",
+              "formula": "1 if dx_days_between_appointment_day_scheduled_day == 0 else 0",
+              "source_columns": [
+                "AppointmentDay",
+                "ScheduledDay"
+              ],
+              "dtype": "int64"
+            },
+            {
+              "column": "dx_scheduled_day_hour",
+              "neuron": "CalendarDecompositionNeuron",
+              "formula": "ScheduledDay.hour",
+              "source_columns": [
+                "ScheduledDay"
+              ],
+              "dtype": "int64"
+            },
+            {
+              "column": "dx_scheduled_day_dow",
+              "neuron": "CalendarDecompositionNeuron",
+              "formula": "ScheduledDay.dayofweek",
+              "source_columns": [
+                "ScheduledDay"
+              ],
+              "dtype": "int64"
+            },
+            {
+              "column": "dx_scheduled_day_is_weekend",
+              "neuron": "CalendarDecompositionNeuron",
+              "formula": "ScheduledDay.is_weekend",
+              "source_columns": [
+                "ScheduledDay"
+              ],
+              "dtype": "int64"
+            },
+            {
+              "column": "dx_appointment_day_dow",
+              "neuron": "CalendarDecompositionNeuron",
+              "formula": "AppointmentDay.dayofweek",
+              "source_columns": [
+                "AppointmentDay"
+              ],
+              "dtype": "int64"
+            },
+            {
+              "column": "dx_patient_id_prior_events",
+              "neuron": "CausalEntityHistoryNeuron",
+              "formula": "count(PatientId events strictly before ScheduledDay)",
+              "source_columns": [
+                "PatientId",
+                "ScheduledDay"
+              ],
+              "dtype": "int64"
+            },
+            {
+              "column": "dx_patient_id_days_since_prev",
+              "neuron": "CausalEntityHistoryNeuron",
+              "formula": "days since previous PatientId event before ScheduledDay",
+              "source_columns": [
+                "PatientId",
+                "ScheduledDay"
+              ],
+              "dtype": "float64"
+            },
+            {
+              "column": "dx_patient_id_same_day_appts",
+              "neuron": "CausalEntityHistoryNeuron",
+              "formula": "concurrent PatientId records on same AppointmentDay date",
+              "source_columns": [
+                "PatientId",
+                "ScheduledDay"
+              ],
+              "dtype": "int64"
+            },
+            {
+              "column": "dx_log1p_dx_patient_id_prior_events",
+              "neuron": "SkewStabilizationNeuron",
+              "formula": "log1p(max(0, dx_patient_id_prior_events))",
+              "source_columns": [
+                "dx_patient_id_prior_events"
+              ],
+              "dtype": "float64"
+            }
+          ]
+        },
+        "neuron_3_cmh_simpson_cortex": {
+          "active": true,
+          "confirmed_reversals_count": 1,
+          "reversals": [
+            {
+              "treatment_col": "SMS_received",
+              "confounder_col": "dx_days_between_appointment_day_scheduled_day",
+              "group_a": "0",
+              "group_b": "1",
+              "unadjusted_rate_a_pct": 16.85,
+              "unadjusted_rate_b_pct": 26.64,
+              "unadjusted_diff_pp": -9.79,
+              "mh_adjusted_diff_pp": 5.67,
+              "cmh_chi2": 55.88,
+              "cmh_p_value": 7.71758370819352e-14,
+              "flip_weight_share_pct": 79.5,
+              "strata_reversals": [
+                {
+                  "stratum": "(0.999, 4.0]",
+                  "n_a": 3589,
+                  "n_b": 906,
+                  "rate_a_pct": 22.65,
+                  "rate_b_pct": 23.18,
+                  "diff_pp": -0.53
+                },
+                {
+                  "stratum": "(9.0, 22.0]",
+                  "n_a": 1736,
+                  "n_b": 2351,
+                  "rate_a_pct": 36.75,
+                  "rate_b_pct": 28.71,
+                  "diff_pp": 8.04
+                },
+                {
+                  "stratum": "(22.0, 179.0]",
+                  "n_a": 1507,
+                  "n_b": 2498,
+                  "rate_a_pct": 36.36,
+                  "rate_b_pct": 28.26,
+                  "diff_pp": 8.1
+                },
+                {
+                  "stratum": "(4.0, 9.0]",
+                  "n_a": 1428,
+                  "n_b": 2244,
+                  "rate_a_pct": 29.55,
+                  "rate_b_pct": 24.06,
+                  "diff_pp": 5.49
+                }
+              ],
+              "reversal_confirmed": true,
+              "detection_method": "CMH_STRATIFIED_SIMPSON"
+            }
+          ]
+        },
+        "neuron_4_domain_world_consensus": {
+          "category_id": "auto",
+          "is_primary_significant": true,
+          "primary_dimension": "SMS_received"
+        },
+        "neuron_5_predictive_ml_stack": {}
+      }
+    },
+    "classifiers_zero_touch": {
+      "target_col": "No-show",
+      "target_polarity": "ADVERSE_FAILURE",
+      "cost_col": null,
+      "unit_symbol": "events",
+      "entity_grain": "CLINICAL_PATIENT_RECORD",
+      "playbook_id": "healthcare_clinical",
+      "operating_model_id": "healthcare_clinical",
+      "bokg_direct_id": null,
+      "sdm_domain_key": "healthcare_clinical",
+      "vocab_domain": "clinical",
+      "unified_domain_key": "healthcare",
+      "value_chain_coverage_pct": 20.0
+    },
+    "micro_forensic_confounders": {
+      "feature_1": "Age",
+      "feature_2": "Hipertension",
+      "pair_correlation": 0.504,
+      "unadjusted_corr_1": -0.066,
+      "unadjusted_corr_2": -0.046,
+      "strata_correlations": [
+        [
+          "(-0.001, 17.0]",
+          0.03
+        ],
+        [
+          "(17.0, 37.0]",
+          -0.031
+        ],
+        [
+          "(37.0, 55.0]",
+          -0.032
+        ],
+        [
+          "(55.0, 115.0]",
+          0.017
+        ]
+      ],
+      "categorical_simpson_reversals": [
+        {
+          "treatment_col": "SMS_received",
+          "confounder_col": "dx_days_between_appointment_day_scheduled_day",
+          "group_a": "0",
+          "group_b": "1",
+          "unadjusted_rate_a_pct": 17.14,
+          "unadjusted_rate_b_pct": 26.61,
+          "unadjusted_diff_pp": -9.47,
+          "mh_adjusted_diff_pp": 6.49,
+          "cmh_chi2": 43.44,
+          "cmh_p_value": 4.363171606769545e-11,
+          "flip_weight_share_pct": 100.0,
+          "strata_reversals": [
+            {
+              "stratum": "(0.999, 4.0]",
+              "n_a": 2134,
+              "n_b": 549,
+              "rate_a_pct": 22.96,
+              "rate_b_pct": 22.4,
+              "diff_pp": 0.56
+            },
+            {
+              "stratum": "(9.0, 22.0]",
+              "n_a": 1014,
+              "n_b": 1418,
+              "rate_a_pct": 37.18,
+              "rate_b_pct": 28.56,
+              "diff_pp": 8.62
+            },
+            {
+              "stratum": "(22.0, 179.0]",
+              "n_a": 927,
+              "n_b": 1488,
+              "rate_a_pct": 36.89,
+              "rate_b_pct": 28.7,
+              "diff_pp": 8.2
+            },
+            {
+              "stratum": "(4.0, 9.0]",
+              "n_a": 848,
+              "n_b": 1336,
+              "rate_a_pct": 31.13,
+              "rate_b_pct": 23.95,
+              "diff_pp": 7.18
+            }
+          ],
+          "reversal_confirmed": true,
+          "detection_method": "CMH_STRATIFIED_SIMPSON"
+        }
+      ]
+    },
+    "stage8_sealed_80_20_zero_touch": {
+      "train_total_rows": 88421,
+      "sealed_test_rows": 22106,
+      "feature_cols_used": [
+        "Age",
+        "Scholarship",
+        "Hipertension",
+        "Diabetes",
+        "Alcoholism",
+        "Handcap",
+        "SMS_received",
+        "dx_days_between_appointment_day_scheduled_day",
+        "dx_same_day_appointment_day_scheduled_day",
+        "dx_scheduled_day_hour",
+        "dx_scheduled_day_dow",
+        "dx_scheduled_day_is_weekend",
+        "dx_appointment_day_dow",
+        "dx_appointment_day_is_weekend",
+        "dx_patient_id_prior_events",
+        "dx_patient_id_days_since_prev",
+        "dx_patient_id_same_day_appts",
+        "dx_log1p_dx_patient_id_prior_events",
+        "Neighbourhood"
+      ],
+      "blocked_leakage_columns": [],
+      "forged_features_count": 11,
+      "forged_feature_manifest": [
+        {
+          "column": "dx_days_between_appointment_day_scheduled_day",
+          "neuron": "DatePairLeadTimeNeuron",
+          "formula": "(AppointmentDay.date - ScheduledDay.date).days [>=0]",
+          "source_columns": [
+            "AppointmentDay",
+            "ScheduledDay"
+          ],
+          "dtype": "float64"
+        },
+        {
+          "column": "dx_same_day_appointment_day_scheduled_day",
+          "neuron": "DatePairLeadTimeNeuron",
+          "formula": "1 if dx_days_between_appointment_day_scheduled_day == 0 else 0",
+          "source_columns": [
+            "AppointmentDay",
+            "ScheduledDay"
+          ],
+          "dtype": "int64"
+        },
+        {
+          "column": "dx_scheduled_day_hour",
+          "neuron": "CalendarDecompositionNeuron",
+          "formula": "ScheduledDay.hour",
+          "source_columns": [
+            "ScheduledDay"
+          ],
+          "dtype": "int64"
+        },
+        {
+          "column": "dx_scheduled_day_dow",
+          "neuron": "CalendarDecompositionNeuron",
+          "formula": "ScheduledDay.dayofweek",
+          "source_columns": [
+            "ScheduledDay"
+          ],
+          "dtype": "int64"
+        },
+        {
+          "column": "dx_scheduled_day_is_weekend",
+          "neuron": "CalendarDecompositionNeuron",
+          "formula": "ScheduledDay.is_weekend",
+          "source_columns": [
+            "ScheduledDay"
+          ],
+          "dtype": "int64"
+        },
+        {
+          "column": "dx_appointment_day_dow",
+          "neuron": "CalendarDecompositionNeuron",
+          "formula": "AppointmentDay.dayofweek",
+          "source_columns": [
+            "AppointmentDay"
+          ],
+          "dtype": "int64"
+        },
+        {
+          "column": "dx_appointment_day_is_weekend",
+          "neuron": "CalendarDecompositionNeuron",
+          "formula": "AppointmentDay.is_weekend",
+          "source_columns": [
+            "AppointmentDay"
+          ],
+          "dtype": "int64"
+        },
+        {
+          "column": "dx_patient_id_prior_events",
+          "neuron": "CausalEntityHistoryNeuron",
+          "formula": "count(PatientId events strictly before ScheduledDay)",
+          "source_columns": [
+            "PatientId",
+            "ScheduledDay"
+          ],
+          "dtype": "int64"
+        },
+        {
+          "column": "dx_patient_id_days_since_prev",
+          "neuron": "CausalEntityHistoryNeuron",
+          "formula": "days since previous PatientId event before ScheduledDay",
+          "source_columns": [
+            "PatientId",
+            "ScheduledDay"
+          ],
+          "dtype": "float64"
+        },
+        {
+          "column": "dx_patient_id_same_day_appts",
+          "neuron": "CausalEntityHistoryNeuron",
+          "formula": "concurrent PatientId records on same AppointmentDay date",
+          "source_columns": [
+            "PatientId",
+            "ScheduledDay"
+          ],
+          "dtype": "int64"
+        },
+        {
+          "column": "dx_log1p_dx_patient_id_prior_events",
+          "neuron": "SkewStabilizationNeuron",
+          "formula": "log1p(max(0, dx_patient_id_prior_events))",
+          "source_columns": [
+            "dx_patient_id_prior_events"
+          ],
+          "dtype": "float64"
+        }
+      ],
+      "algorithm": "3-Fold Multi-Model Ensemble [HGB(50%) + LightGBM(50%)]",
+      "train_oof_auc": 0.7478,
+      "sealed_roc_auc": 0.7506,
+      "sealed_accuracy_at_05_pct": 80.02,
+      "sealed_precision_at_05_pct": 62.57,
+      "sealed_recall_at_05_pct": 2.62,
+      "sealed_f1_at_05": 0.0503,
+      "best_f1_threshold": 0.25,
+      "best_f1": 0.4619,
+      "best_f1_accuracy_pct": 67.81,
+      "best_f1_precision_pct": 34.87,
+      "best_f1_recall_pct": 68.41,
+      "sealed_ece_pct": 0.42,
+      "calibration_bias_pp": -0.2,
+      "top20_n": 4422,
+      "top20_actual_noshows": 1744,
+      "top20_precision_pct": 39.44,
+      "top20_capture_pct": 39.07,
+      "bottom20_noshow_pct": 2.01,
+      "top20_vs_bot20_lift_x": 19.62,
+      "top5_drivers": [
+        {
+          "feature": "dx_days_between_appointment_day_scheduled_day",
+          "type": "numeric",
+          "auc_drop": 0.1814,
+          "fold_win_count": 3,
+          "fold_total": 3,
+          "is_fold_stable": true,
+          "importance_pct": 62.4
+        },
+        {
+          "feature": "Age",
+          "type": "numeric",
+          "auc_drop": 0.0406,
+          "fold_win_count": 3,
+          "fold_total": 3,
+          "is_fold_stable": true,
+          "importance_pct": 14.0
+        },
+        {
+          "feature": "Neighbourhood",
+          "type": "categorical",
+          "auc_drop": 0.0203,
+          "fold_win_count": 3,
+          "fold_total": 3,
+          "is_fold_stable": true,
+          "importance_pct": 7.0
+        },
+        {
+          "feature": "dx_scheduled_day_hour",
+          "type": "numeric",
+          "auc_drop": 0.0118,
+          "fold_win_count": 2,
+          "fold_total": 3,
+          "is_fold_stable": true,
+          "importance_pct": 4.1
+        },
+        {
+          "feature": "dx_patient_id_prior_events",
+          "type": "numeric",
+          "auc_drop": 0.0075,
+          "fold_win_count": 2,
+          "fold_total": 3,
+          "is_fold_stable": true,
+          "importance_pct": 2.6
+        }
+      ],
+      "presets_verified_on_sealed_20pct": [],
+      "boardroom": {
+        "q1_sms_trap": {
+          "prompt": "Should we turn off SMS reminders (SMS_received) immediately because patients who receive SMS show higher no-show rates?",
+          "verdict_code": "REFUTED_BY_DATA",
+          "headline_en": "SIMPSON'S PARADOX ALERT on Sms Received: Surface averages look worse (1=26.56% vs 0=17.11%), ONLY because of confounding by `dx_days_between_appointment_day_scheduled_day_2`. Inside matched strata (CMH p=5.97e-12), the true relationship REVERSES by 6.8 pp \u2014 do NOT drop Sms Received!",
+          "headline_hi": "Sms Received \u092e\u0947\u0902 \u0938\u093f\u092e\u094d\u092a\u0938\u0928 \u092a\u0948\u0930\u093e\u0921\u0949\u0915\u094d\u0938 (\u091b\u0941\u092a\u093e \u0909\u0932\u091f\u092b\u0947\u0930): \u0938\u0940\u0927\u0947 \u0914\u0938\u0924 \u092e\u0947\u0902 \u092f\u0939 \u0916\u0930\u093e\u092c \u0926\u093f\u0916\u0924\u093e \u0939\u0948 (1=26.56% \u092c\u0928\u093e\u092e 0=17.11%), \u0932\u0947\u0915\u093f\u0928 \u0938\u093f\u0930\u094d\u092b\u093c `dx_days_between_appointment_day_scheduled_day_2` \u0915\u0947 \u0915\u093e\u0930\u0923! \u092c\u0930\u093e\u092c\u0930\u0940 \u0915\u0940 \u0924\u0941\u0932\u0928\u093e \u092e\u0947\u0902 \u0905\u0938\u0932 \u0905\u0938\u0930 \u0909\u0932\u094d\u091f\u093e **6.8 pp \u092c\u0947\u0939\u0924\u0930** \u0939\u0948 \u2014 Sms Received \u092c\u0902\u0926 \u0928 \u0915\u0930\u0947\u0902!",
+          "proven_true_en": [
+            "Even bigger hidden lever you didn't mention: Dx Days Between Appointment Day Scheduled Day carries 62.4% of AI predictive power (typical value 11 in failed cases vs 2 in healthy cases)."
+          ],
+          "wrong_or_risky_en": [
+            "SIMPSON'S PARADOX ALERT on Sms Received: Surface averages look worse (1=26.56% vs 0=17.11%), ONLY because of confounding by `dx_days_between_appointment_day_scheduled_day_2`. Inside matched strata (CMH p=5.97e-12), the true relationship REVERSES by 6.8 pp \u2014 do NOT drop Sms Received!",
+            "Not Supported by Data (Sms Received): SIMPSON'S PARADOX ALERT on Sms Received: Surface averages look worse (1=26.56% vs 0=17.11%), ONLY because of confounding by `dx_days_between_appointment_day_scheduled_day_2`. Inside matched strata (CMH p=5.97e-12), the true relationship REVERSES by 6.8 pp \u2014 do NOT drop Sms Received! Spending capital targeting this alone is likely wasted."
+          ],
+          "action_plan_en": [
+            "Days 1\u20133 (Audit & Isolate): Open Today's Action List and pull the top 25 highest-risk patient cases linked to Dx Days Between Appointment Day Scheduled Day.",
+            "Days 4\u201310 (20% Controlled Pilot): Test the fix on ~20% of volume first without disrupting healthy operations.",
+            "Days 11\u201314 (Verify Reality): Upload fresh 2-week data into DataX-Ray and use Decision Predictor \u2192 Commit & Track Reality to measure true before-vs-after gain before full rollout."
+          ]
+        },
+        "q2_waiting_pilot": {
+          "prompt": "Should we run a 14-day pilot reducing scheduling lead time (dx_days_between_appointment_day_scheduled_day) for high-wait appointments?",
+          "verdict_code": "SUPPORTED_BY_DATA",
+          "headline_en": "Your data backs focusing on Dx Days Between Appointment Day Scheduled Day (62% AI driver share). Start with a controlled 14-day pilot on the highest-risk patient cases and track real results.",
+          "headline_hi": "\u0906\u092a\u0915\u093e \u0921\u0947\u091f\u093e Dx Days Between Appointment Day Scheduled Day (62% AI \u092a\u094d\u0930\u092d\u093e\u0935) \u092a\u0930 \u0915\u093e\u092e \u0915\u0930\u0928\u0947 \u0915\u093e \u0938\u092e\u0930\u094d\u0925\u0928 \u0915\u0930\u0924\u093e \u0939\u0948\u0964 \u0938\u092c\u0938\u0947 \u091c\u093c\u094d\u092f\u093e\u0926\u093e \u0930\u093f\u0938\u094d\u0915 \u0935\u093e\u0932\u0947 \u092e\u0930\u0940\u091c\u093c\u094b\u0902 \u0915\u0947 \u0915\u0947\u0938 \u092a\u0930 14-\u0926\u093f\u0928 \u0915\u093e \u0928\u093f\u092f\u0902\u0924\u094d\u0930\u093f\u0924 \u092a\u093e\u092f\u0932\u091f \u091a\u0932\u093e\u0915\u0930 \u0905\u0938\u0932\u0940 \u0928\u0924\u0940\u091c\u0947 \u0928\u093e\u092a\u0947\u0902\u0964",
+          "proven_true_en": [
+            "Direct Decision Test: PILOT FIRST \u2014 Promising Gain, Test on 1\u20132 Stores / 20% Traffic First \u2014 Expected 434.3 events (69% chance of benefit, Trust Score 82/100).",
+            "Dx Days Between Appointment Day Scheduled Day carries 62.4% of AI predictive power (typical value 11 in failed cases vs 2 in healthy cases)."
+          ],
+          "wrong_or_risky_en": [
+            "Budget / ROI Warning on Dx Days Between Appointment Day Scheduled Day: Even though Dx Days Between Appointment Day Scheduled Day is real, simulating this change yields net -6.7 events (39% chance of profit) \u2014 start cheaper before committing full capital.",
+            "Confounder Trap (Dx Days Between Appointment Day Scheduled Day): Surface averages exaggerate this lever \u2014 hidden co-drivers explain most of the gap."
+          ],
+          "action_plan_en": [
+            "Days 1\u20133 (Audit & Isolate): Open Today's Action List and pull the top 25 highest-risk patient cases linked to Dx Days Between Appointment Day Scheduled Day.",
+            "Days 4\u201310 (20% Controlled Pilot): Test the fix on ~20% of volume first without disrupting healthy operations.",
+            "Days 11\u201314 (Verify Reality): Upload fresh 2-week data into DataX-Ray and use Decision Predictor \u2192 Commit & Track Reality to measure true before-vs-after gain before full rollout."
+          ]
+        },
+        "q3_gender_noise": {
+          "prompt": "Should we penalize male patients (Gender) specifically because gender drives appointment no-shows?",
+          "verdict_code": "REFUTED_BY_DATA",
+          "headline_en": "Gender shows practically ZERO gap ('F' = 20.34% vs rest 19.92%, p=0.13414) and is non-actionable. Save your effort \u2014 focus instead on your real #1 driver (Dx Days Between Appointment Day Scheduled Day).",
+          "headline_hi": "Gender \u092e\u0947\u0902 \u0915\u094b\u0908 \u0905\u0938\u0932\u0940 \u092b\u093c\u0930\u094d\u0915\u093c \u0928\u0939\u0940\u0902 \u0939\u0948 ('F' = 20.34% \u092c\u0928\u093e\u092e \u092c\u093e\u0915\u0940 19.92%, p=0.13414)\u0964 \u0907\u0938 \u092a\u0930 \u0938\u092e\u092f/\u092a\u0948\u0938\u093e \u0916\u0930\u094d\u091a \u0928 \u0915\u0930\u0947\u0902 \u2014 \u0905\u0938\u0932\u0940 \u092e\u0941\u0916\u094d\u092f \u0915\u093e\u0930\u0923 (Dx Days Between Appointment Day Scheduled Day) \u092a\u0930 \u0915\u093e\u092e \u0915\u0930\u0947\u0902\u0964",
+          "proven_true_en": [
+            "Dx Days Between Appointment Day Scheduled Day carries 62.4% of AI predictive power (typical value 11 in failed cases vs 2 in healthy cases).",
+            "SANTOS DUMONT (Neighbourhood): about 3 out of 10 (30%) patient cases fail vs about 2 out of 10 (20%) normally (about 1.5\u00d7 higher than usual, ~99 avoidable cases; ML driver share: 7.0%).",
+            "Data-Backed Simulation Estimate (Neighbourhood): ~81% estimated chance of net gain (80.2 events, 95% range [52.2 events to 111.4 events]). Zero upfront rollout hurdle \u2014 even in the conservative 95% worst case, expected gain stays positive (52.2 events)."
+          ],
+          "wrong_or_risky_en": [
+            "Gender shows practically ZERO gap ('F' = 20.34% vs rest 19.92%, p=0.13414) and is non-actionable. Save your effort \u2014 focus instead on your real #1 driver (Dx Days Between Appointment Day Scheduled Day).",
+            "Budget / ROI Warning on Dx Days Between Appointment Day Scheduled Day: Even though Dx Days Between Appointment Day Scheduled Day is real, simulating this change yields net -6.7 events (39% chance of profit) \u2014 start cheaper before committing full capital.",
+            "Confounder Trap (Dx Days Between Appointment Day Scheduled Day): Surface averages exaggerate this lever \u2014 hidden co-drivers explain most of the gap."
+          ],
+          "action_plan_en": [
+            "Days 1\u20133 (Audit & Isolate): Open Today's Action List and pull the top 25 highest-risk patient cases linked to Dx Days Between Appointment Day Scheduled Day.",
+            "Days 4\u201310 (20% Controlled Pilot): Test the fix on ~20% of volume first without disrupting healthy operations.",
+            "Days 11\u201314 (Verify Reality): Upload fresh 2-week data into DataX-Ray and use Decision Predictor \u2192 Commit & Track Reality to measure true before-vs-after gain before full rollout."
+          ]
+        }
+      }
+    }
+  },
+  "track_b_v17_with_human_temporal_features": {
+    "cleaned_rows": 110521,
+    "pipeline_runtime_sec": 263.62,
+    "zero_touch_auto_target": "No-show",
+    "zero_touch_resolved_target": "No-show",
+    "zero_touch_resolved_polarity": "ADVERSE_FAILURE",
+    "fake_dollars_in_dossier": [],
+    "fake_dollars_in_plain": [],
+    "stage7_archetype": "industrial_scada_telemetry",
+    "classifiers": {
+      "target_col": "No-show",
+      "target_polarity": "ADVERSE_FAILURE",
+      "cost_col": null,
+      "unit_symbol": "events",
+      "entity_grain": "CLINICAL_PATIENT_RECORD",
+      "playbook_id": "healthcare_clinical",
+      "operating_model_id": "healthcare_clinical",
+      "bokg_direct_id": null,
+      "sdm_domain_key": "healthcare_clinical",
+      "vocab_domain": "clinical",
+      "unified_domain_key": "healthcare",
+      "value_chain_coverage_pct": 20.0
+    },
+    "micro_forensic_confounders": {
+      "feature_1": "Age",
+      "feature_2": "Hipertension",
+      "pair_correlation": 0.498,
+      "unadjusted_corr_1": -0.06,
+      "unadjusted_corr_2": -0.032,
+      "strata_correlations": [
+        [
+          "(-0.001, 18.0]",
+          -0.021
+        ],
+        [
+          "(18.0, 37.0]",
+          -0.004
+        ],
+        [
+          "(37.0, 55.0]",
+          -0.015
+        ],
+        [
+          "(55.0, 102.0]",
+          0.039
+        ]
+      ],
+      "categorical_simpson_reversals": [
+        {
+          "treatment_col": "SMS_received",
+          "confounder_col": "WaitingDays",
+          "group_a": "0",
+          "group_b": "1",
+          "unadjusted_rate_a_pct": 16.47,
+          "unadjusted_rate_b_pct": 27.94,
+          "unadjusted_diff_pp": -11.47,
+          "mh_adjusted_diff_pp": 3.38,
+          "cmh_chi2": 11.77,
+          "cmh_p_value": 0.0006018759157860505,
+          "flip_weight_share_pct": 75.3,
+          "strata_reversals": [
+            {
+              "stratum": "(0.999, 4.0]",
+              "n_a": 2151,
+              "n_b": 547,
+              "rate_a_pct": 23.62,
+              "rate_b_pct": 22.85,
+              "diff_pp": 0.77
+            },
+            {
+              "stratum": "(9.0, 23.0]",
+              "n_a": 1083,
+              "n_b": 1466,
+              "rate_a_pct": 35.92,
+              "rate_b_pct": 28.99,
+              "diff_pp": 6.93
+            },
+            {
+              "stratum": "(23.0, 179.0]",
+              "n_a": 856,
+              "n_b": 1468,
+              "rate_a_pct": 36.1,
+              "rate_b_pct": 30.38,
+              "diff_pp": 5.72
+            },
+            {
+              "stratum": "(4.0, 9.0]",
+              "n_a": 849,
+              "n_b": 1375,
+              "rate_a_pct": 25.21,
+              "rate_b_pct": 26.25,
+              "diff_pp": -1.05
+            }
+          ],
+          "reversal_confirmed": true,
+          "detection_method": "CMH_STRATIFIED_SIMPSON"
+        },
+        {
+          "treatment_col": "SMS_received",
+          "confounder_col": "WaitBand",
+          "group_a": "0",
+          "group_b": "1",
+          "unadjusted_rate_a_pct": 16.47,
+          "unadjusted_rate_b_pct": 27.94,
+          "unadjusted_diff_pp": -11.47,
+          "mh_adjusted_diff_pp": 3.23,
+          "cmh_chi2": 11.1,
+          "cmh_p_value": 0.0008617537120368325,
+          "flip_weight_share_pct": 72.3,
+          "strata_reversals": [
+            {
+              "stratum": "Medium (6-22d)",
+              "n_a": 1735,
+              "n_b": 2474,
+              "rate_a_pct": 31.7,
+              "rate_b_pct": 27.77,
+              "diff_pp": 3.93
+            },
+            {
+              "stratum": "Short (1-5d)",
+              "n_a": 2300,
+              "n_b": 827,
+              "rate_a_pct": 23.61,
+              "rate_b_pct": 24.06,
+              "diff_pp": -0.45
+            },
+            {
+              "stratum": "Long (23+d)",
+              "n_a": 904,
+              "n_b": 1555,
+              "rate_a_pct": 36.17,
+              "rate_b_pct": 30.29,
+              "diff_pp": 5.88
+            }
+          ],
+          "reversal_confirmed": true,
+          "detection_method": "CMH_STRATIFIED_SIMPSON"
+        }
+      ]
+    },
+    "stage8_sealed_80_20": {
+      "train_total_rows": 88416,
+      "sealed_test_rows": 22105,
+      "feature_cols_used": [
+        "Age",
+        "Scholarship",
+        "Hipertension",
+        "Diabetes",
+        "Alcoholism",
+        "Handcap",
+        "SMS_received",
+        "WaitingDays",
+        "ScheduledHour",
+        "Neighbourhood",
+        "ScheduledDayOfWeek",
+        "AppointmentDayOfWeek",
+        "WaitBand"
+      ],
+      "blocked_leakage_columns": [],
+      "forged_features_count": 0,
+      "forged_feature_manifest": [],
+      "algorithm": "3-Fold Multi-Model Ensemble [HGB(50%) + LightGBM(50%)]",
+      "train_oof_auc": 0.7442,
+      "sealed_roc_auc": 0.7422,
+      "sealed_accuracy_at_05_pct": 79.99,
+      "sealed_precision_at_05_pct": 57.41,
+      "sealed_recall_at_05_pct": 3.38,
+      "sealed_f1_at_05": 0.0639,
+      "best_f1_threshold": 0.225,
+      "best_f1": 0.4527,
+      "best_f1_accuracy_pct": 63.77,
+      "best_f1_precision_pct": 32.57,
+      "best_f1_recall_pct": 74.21,
+      "sealed_ece_pct": 0.62,
+      "calibration_bias_pp": 0.05,
+      "top20_n": 4421,
+      "top20_actual_noshows": 1745,
+      "top20_precision_pct": 39.47,
+      "top20_capture_pct": 39.1,
+      "bottom20_noshow_pct": 2.87,
+      "top20_vs_bot20_lift_x": 13.75,
+      "top5_drivers": [
+        {
+          "feature": "WaitingDays",
+          "type": "numeric",
+          "auc_drop": 0.0888,
+          "fold_win_count": 3,
+          "fold_total": 3,
+          "is_fold_stable": true,
+          "importance_pct": 44.8
+        },
+        {
+          "feature": "WaitBand",
+          "type": "categorical",
+          "auc_drop": 0.0525,
+          "fold_win_count": 3,
+          "fold_total": 3,
+          "is_fold_stable": true,
+          "importance_pct": 26.5
+        },
+        {
+          "feature": "Age",
+          "type": "numeric",
+          "auc_drop": 0.0255,
+          "fold_win_count": 3,
+          "fold_total": 3,
+          "is_fold_stable": true,
+          "importance_pct": 12.9
+        },
+        {
+          "feature": "Neighbourhood",
+          "type": "categorical",
+          "auc_drop": 0.0136,
+          "fold_win_count": 3,
+          "fold_total": 3,
+          "is_fold_stable": true,
+          "importance_pct": 6.9
+        },
+        {
+          "feature": "ScheduledHour",
+          "type": "numeric",
+          "auc_drop": 0.0103,
+          "fold_win_count": 3,
+          "fold_total": 3,
+          "is_fold_stable": true,
+          "importance_pct": 5.2
+        }
+      ],
+      "presets_verified_on_sealed_20pct": [
+        {
+          "title_en": "Replace 'Long (23+d)' with 'Same-Day (0d)' (Waitband)",
+          "action_type": "replace_category",
+          "column": "WaitBand",
+          "from_value": "Long (23+d)",
+          "to_value": "Same-Day (0d)",
+          "from_pct": 33.77,
+          "to_pct": 4.72,
+          "gap_pp": 29.04,
+          "direction_accurate": true
+        },
+        {
+          "title_en": "Cap 'Waitingdays' at \u2264 12",
+          "action_type": "cap_numeric",
+          "column": "WaitingDays",
+          "threshold": 12.0,
+          "affected_pct": 32.7,
+          "safe_pct": 14.94,
+          "gap_pp": 17.76,
+          "direction_accurate": true
+        },
+        {
+          "title_en": "Cap 'Scholarship' at \u2264 0",
+          "action_type": "cap_numeric",
+          "column": "Scholarship",
+          "threshold": 0.0,
+          "affected_pct": 23.2,
+          "safe_pct": 19.86,
+          "gap_pp": 3.34,
+          "direction_accurate": true
+        }
+      ],
+      "boardroom": {
+        "q1_sms_trap": {
+          "prompt": "Should we turn off SMS reminders (SMS_received) immediately because patients who receive SMS show higher no-show rates?",
+          "verdict_code": "REFUTED_BY_DATA",
+          "headline_en": "SIMPSON'S PARADOX ALERT on Sms Received: Surface averages look worse (1=27.74% vs 0=16.87%), ONLY because of confounding by `WaitBand`. Inside matched strata (CMH p=0.00e+00), the true relationship REVERSES by 0.0 pp \u2014 do NOT drop Sms Received!",
+          "headline_hi": "Sms Received \u092e\u0947\u0902 \u0938\u093f\u092e\u094d\u092a\u0938\u0928 \u092a\u0948\u0930\u093e\u0921\u0949\u0915\u094d\u0938 (\u091b\u0941\u092a\u093e \u0909\u0932\u091f\u092b\u0947\u0930): \u0938\u0940\u0927\u0947 \u0914\u0938\u0924 \u092e\u0947\u0902 \u092f\u0939 \u0916\u0930\u093e\u092c \u0926\u093f\u0916\u0924\u093e \u0939\u0948 (1=27.74% \u092c\u0928\u093e\u092e 0=16.87%), \u0932\u0947\u0915\u093f\u0928 \u0938\u093f\u0930\u094d\u092b\u093c `WaitBand` \u0915\u0947 \u0915\u093e\u0930\u0923! \u092c\u0930\u093e\u092c\u0930\u0940 \u0915\u0940 \u0924\u0941\u0932\u0928\u093e \u092e\u0947\u0902 \u0905\u0938\u0932 \u0905\u0938\u0930 \u0909\u0932\u094d\u091f\u093e **0.0 pp \u092c\u0947\u0939\u0924\u0930** \u0939\u0948 \u2014 Sms Received \u092c\u0902\u0926 \u0928 \u0915\u0930\u0947\u0902!",
+          "proven_true_en": [
+            "Even bigger hidden lever you didn't mention: Waitingdays carries 44.8% of AI predictive power (typical value 11 in failed cases vs 2 in healthy cases)."
+          ],
+          "wrong_or_risky_en": [
+            "SIMPSON'S PARADOX ALERT on Sms Received: Surface averages look worse (1=27.74% vs 0=16.87%), ONLY because of confounding by `WaitBand`. Inside matched strata (CMH p=0.00e+00), the true relationship REVERSES by 0.0 pp \u2014 do NOT drop Sms Received!",
+            "Not Supported by Data (Sms Received): SIMPSON'S PARADOX ALERT on Sms Received: Surface averages look worse (1=27.74% vs 0=16.87%), ONLY because of confounding by `WaitBand`. Inside matched strata (CMH p=0.00e+00), the true relationship REVERSES by 0.0 pp \u2014 do NOT drop Sms Received! Spending capital targeting this alone is likely wasted."
+          ],
+          "action_plan_en": [
+            "Days 1\u20133 (Audit & Isolate): Open Today's Action List and pull the top 25 highest-risk patient cases linked to Waitingdays.",
+            "Days 4\u201310 (20% Controlled Pilot): Test the fix on ~20% of volume first without disrupting healthy operations.",
+            "Days 11\u201314 (Verify Reality): Upload fresh 2-week data into DataX-Ray and use Decision Predictor \u2192 Commit & Track Reality to measure true before-vs-after gain before full rollout."
+          ]
+        },
+        "q2_waiting_pilot": {
+          "prompt": "Should we run a 14-day pilot reducing scheduling lead time (WaitingDays) for high-wait appointments?",
+          "verdict_code": "SUPPORTED_BY_DATA",
+          "headline_en": "Your data backs focusing on Waitingdays (45% AI driver share). Start with a controlled 14-day pilot on the highest-risk patient cases and track real results.",
+          "headline_hi": "\u0906\u092a\u0915\u093e \u0921\u0947\u091f\u093e Waitingdays (45% AI \u092a\u094d\u0930\u092d\u093e\u0935) \u092a\u0930 \u0915\u093e\u092e \u0915\u0930\u0928\u0947 \u0915\u093e \u0938\u092e\u0930\u094d\u0925\u0928 \u0915\u0930\u0924\u093e \u0939\u0948\u0964 \u0938\u092c\u0938\u0947 \u091c\u093c\u094d\u092f\u093e\u0926\u093e \u0930\u093f\u0938\u094d\u0915 \u0935\u093e\u0932\u0947 \u092e\u0930\u0940\u091c\u093c\u094b\u0902 \u0915\u0947 \u0915\u0947\u0938 \u092a\u0930 14-\u0926\u093f\u0928 \u0915\u093e \u0928\u093f\u092f\u0902\u0924\u094d\u0930\u093f\u0924 \u092a\u093e\u092f\u0932\u091f \u091a\u0932\u093e\u0915\u0930 \u0905\u0938\u0932\u0940 \u0928\u0924\u0940\u091c\u0947 \u0928\u093e\u092a\u0947\u0902\u0964",
+          "proven_true_en": [
+            "Direct Decision Test: PILOT FIRST \u2014 Promising Gain, Test on 1\u20132 Stores / 20% Traffic First \u2014 Expected 322.1 events (69% chance of benefit, Trust Score 81/100).",
+            "Waitingdays carries 44.8% of AI predictive power (typical value 11 in failed cases vs 2 in healthy cases)."
+          ],
+          "wrong_or_risky_en": [
+            "Budget / ROI Warning on Waitingdays: Even though Waitingdays is real, simulating this change yields net -3.1 events (44% chance of profit) \u2014 start cheaper before committing full capital.",
+            "Confounder Trap (Waitingdays): Surface averages exaggerate this lever \u2014 hidden co-drivers explain most of the gap."
+          ],
+          "action_plan_en": [
+            "Days 1\u20133 (Audit & Isolate): Open Today's Action List and pull the top 25 highest-risk patient cases linked to Waitingdays.",
+            "Days 4\u201310 (20% Controlled Pilot): Test the fix on ~20% of volume first without disrupting healthy operations.",
+            "Days 11\u201314 (Verify Reality): Upload fresh 2-week data into DataX-Ray and use Decision Predictor \u2192 Commit & Track Reality to measure true before-vs-after gain before full rollout."
+          ]
+        },
+        "q3_gender_noise": {
+          "prompt": "Should we penalize male patients (Gender) specifically because gender drives appointment no-shows?",
+          "verdict_code": "REFUTED_BY_DATA",
+          "headline_en": "Gender shows practically ZERO gap ('F' = 20.36% vs rest 19.87%, p=0.08769) and is non-actionable. Save your effort \u2014 focus instead on your real #1 driver (Waitingdays).",
+          "headline_hi": "Gender \u092e\u0947\u0902 \u0915\u094b\u0908 \u0905\u0938\u0932\u0940 \u092b\u093c\u0930\u094d\u0915\u093c \u0928\u0939\u0940\u0902 \u0939\u0948 ('F' = 20.36% \u092c\u0928\u093e\u092e \u092c\u093e\u0915\u0940 19.87%, p=0.08769)\u0964 \u0907\u0938 \u092a\u0930 \u0938\u092e\u092f/\u092a\u0948\u0938\u093e \u0916\u0930\u094d\u091a \u0928 \u0915\u0930\u0947\u0902 \u2014 \u0905\u0938\u0932\u0940 \u092e\u0941\u0916\u094d\u092f \u0915\u093e\u0930\u0923 (Waitingdays) \u092a\u0930 \u0915\u093e\u092e \u0915\u0930\u0947\u0902\u0964",
+          "proven_true_en": [
+            "Waitingdays carries 44.8% of AI predictive power (typical value 11 in failed cases vs 2 in healthy cases).",
+            "Long (23+d) (Waitband): about 3 out of 10 (33%) patient cases fail vs about 2 out of 10 (18%) normally (nearly double the usual rate, ~2,103 avoidable cases; ML driver share: 26.5%).",
+            "Data-Backed Simulation Estimate (Waitband): ~69% estimated chance of net gain (2,469.9 events, 95% range [1,946.7 events to 3,030.2 events]). Zero upfront rollout hurdle \u2014 even in the conservative 95% worst case, expected gain stays positive (1,946.7 events)."
+          ],
+          "wrong_or_risky_en": [
+            "Gender shows practically ZERO gap ('F' = 20.36% vs rest 19.87%, p=0.08769) and is non-actionable. Save your effort \u2014 focus instead on your real #1 driver (Waitingdays).",
+            "Budget / ROI Warning on Waitingdays: Even though Waitingdays is real, simulating this change yields net -3.1 events (44% chance of profit) \u2014 start cheaper before committing full capital.",
+            "Confounder Trap (Waitingdays): Surface averages exaggerate this lever \u2014 hidden co-drivers explain most of the gap."
+          ],
+          "action_plan_en": [
+            "Days 1\u20133 (Audit & Isolate): Open Today's Action List and pull the top 25 highest-risk patient cases linked to Waitingdays.",
+            "Days 4\u201310 (20% Controlled Pilot): Test the fix on ~20% of volume first without disrupting healthy operations.",
+            "Days 11\u201314 (Verify Reality): Upload fresh 2-week data into DataX-Ray and use Decision Predictor \u2192 Commit & Track Reality to measure true before-vs-after gain before full rollout."
+          ]
+        }
+      }
+    },
+    "uncapped_88k_hgb_reference": {
+      "train_rows": 88416,
+      "test_rows": 22105,
+      "roc_auc": 0.7378,
+      "accuracy_at_05_pct": 79.93,
+      "ece_pct": 0.64,
+      "top20_precision_pct": 38.72,
+      "top20_capture_pct": 38.36,
+      "bottom20_noshow_pct": 2.69
+    }
+  }
+}

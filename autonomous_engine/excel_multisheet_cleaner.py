@@ -32,17 +32,17 @@ from typing import Any, Dict, List, Optional, Tuple
 import pandas as pd
 
 try:
-    from .robust_excel_scanner import (
+    from .accounting_cleaners import (
         clean_accounting_series,
-        detect_optimal_header_row,
         strip_accounting_summary_rows,
     )
+    from .robust_excel_scanner import detect_optimal_header_row
 except ImportError:
-    from robust_excel_scanner import (
+    from accounting_cleaners import (
         clean_accounting_series,
-        detect_optimal_header_row,
         strip_accounting_summary_rows,
     )
+    from robust_excel_scanner import detect_optimal_header_row
 
 
 _HEADER_SYNONYM_MAP: Dict[str, str] = {
@@ -140,8 +140,8 @@ def clean_and_merge_excel_workbook(
     if not path.exists():
         raise FileNotFoundError(f"Excel file not found: {path}")
 
-    xl = pd.ExcelFile(path)
-    sheet_names = list(xl.sheet_names)[:max_sheets]
+    with pd.ExcelFile(path) as xl:
+        sheet_names = list(xl.sheet_names)[:max_sheets]
     if not sheet_names:
         raise ValueError("Workbook contains zero sheets.")
 

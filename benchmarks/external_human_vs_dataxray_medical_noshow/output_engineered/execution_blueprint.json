@@ -1,0 +1,35 @@
+{
+  "project_title": "Enterprise Analytics & Dimensional Architecture for engineered_input",
+  "fact_table": "medical_noshow_with_waiting_days",
+  "target_metric": "No-show",
+  "primary_id_column": "AppointmentID",
+  "cardinality_defense_plan": {
+    "dimension_aggregation_strategies": "Single-table fact schema; no multi-table 1:N dimension pre-aggregation required.",
+    "entity_resolution_and_key_cleaning": "Sanitize join keys on primary fact 'medical_noshow_with_waiting_days' (PK='AppointmentID') with whitespace stripping and case harmonization",
+    "relational_join_sequence": "Single-table star pipeline on medical_noshow_with_waiting_days (no external dimension joins)",
+    "join_edges": [],
+    "detected_hazards": []
+  },
+  "forensic_enrichment_columns": [
+    "Cohort severity rate index",
+    "Operator and segment risk concentration ratio"
+  ],
+  "assertion_gates": [
+    "assert len(final_fact) == len(initial_fact), 'Zero drift violation: Cartesian explosion detected!'",
+    "assert final_fact.duplicated(subset=['AppointmentID']).sum() == 0, 'Duplicate primary keys detected in AppointmentID!'"
+  ],
+  "bi_deliverables": {
+    "fact_table": "bi_ready_fact.parquet",
+    "dimension_tables": [],
+    "dax_measures": [
+      "Total Volume",
+      "Target Events Count",
+      "Target Event Rate %",
+      "System Reliability %",
+      "Dimensional Risk Index"
+    ]
+  },
+  "dataset_fingerprint": "8a841050b87e8ca4",
+  "run_id": "run_20261209_212919_22660_f71ac2_engineered_input",
+  "dataset_name": "engineered_input"
+}

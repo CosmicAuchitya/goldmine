@@ -1037,8 +1037,16 @@ def _try_llm_universal_synthesis(
             for k in (
                 "entity_grain", "allowed_action_channels", "forbidden_action_channels",
                 "channel_guardrail_en", "in_flight_behavioral_columns", "domain_paradoxes",
+                "operating_model_title_en", "sourcing_and_supply_origin_en",
+                "cash_conversion_physics", "hidden_operational_leaks",
+                "human_behavior_mechanics", "supply_chain_ripple_rules",
             )
-        },
+        } | ({
+            "value_chain_audit": {
+                k: ((evidence_graph.get("domain_world_model") or {}).get("value_chain_audit") or {}).get(k)
+                for k in ("observed_stages", "blind_spot_stages", "value_chain_coverage_pct")
+            }
+        } if isinstance((evidence_graph.get("domain_world_model") or {}).get("value_chain_audit"), dict) else {}),
         "founder_business_context": business_context or "Not provided — infer business model from verified column semantics.",
     }
 
@@ -1048,7 +1056,7 @@ def _try_llm_universal_synthesis(
         "STRICT RULES:\n"
         "1. NEVER invent any number, percentage, or multiplier not in the JSON packet.\n"
         "2. Check `target_polarity` FIRST: if `target_polarity == POSITIVE_CONVERSION` (e.g. Response=1, Subscribed=yes, Purchased=1), high-rate segments are WINNERS to target/scale and low-rate segments (`protective_benchmarks`) are DEAD cohorts to stop blasting — NEVER invert them! If `campaign_unit_economics.has_unit_economics` is true, cite exact break-even conversion rate (`C/R`) and pilot vs targeted net profit.\n"
-        "3. Check `domain_world_model`: (a) NEVER recommend `forbidden_action_channels` (e.g. NO manual/outbound call queues on `ANONYMOUS_WEB_SESSION`!); (b) For `in_flight_behavioral_columns` (`PageValues`, `ExitRates`), explicitly separate Track A (Pre-Click Acquisition) from Track B (Live In-Session UX Trigger) and warn against blanket coupon cannibalization on organic buyers; (c) Honor every `domain_paradoxes` rule (NEVER say 'stop selling' a high-ARPU flagship tier like `Fiber optic` — fix QoS & annual contract retention instead!).\n"
+        "3. Check `domain_world_model`: (a) NEVER recommend `forbidden_action_channels` (e.g. NO manual/outbound call queues on `ANONYMOUS_WEB_SESSION`!); (b) For `in_flight_behavioral_columns` (`PageValues`, `ExitRates`), explicitly separate Track A (Pre-Click Acquisition) from Track B (Live In-Session UX Trigger) and warn against blanket coupon cannibalization on organic buyers; (c) Honor every `domain_paradoxes` rule (NEVER say 'stop selling' a high-ARPU flagship tier like `Fiber optic` — fix QoS & annual contract retention instead!); (d) Reason across the full supply chain (`sourcing_and_supply_origin_en`, `human_behavior_mechanics`, `supply_chain_ripple_rules`) and explicitly note any unobserved supply-chain stages listed in `value_chain_audit.blind_spot_stages`.\n"
         "4. STRICT FORBIDDEN POST-EVENT FEATURE LOCK: NEVER recommend, target, filter, threshold, or winsorize ANY feature in `forbidden_post_event_features_DO_NOT_RECOMMEND` (either directly or indirectly — e.g. NEVER recommend call `duration` winsorization, `talk time`, or `call length` rules when `duration` is forbidden!).\n"
         "5. ALWAYS weave together BOTH categorical independent drivers AND continuous numeric cliffs AND non-linear paradoxes.\n"
         "6. NEVER request a column in `missing_data_unlocks` that ALREADY EXISTS in `existing_columns_ALREADY_IN_DATASET` (or is a synonym of one)!\n"

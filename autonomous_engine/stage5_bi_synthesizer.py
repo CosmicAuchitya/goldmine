@@ -15,6 +15,7 @@ import os
 import re
 import sys
 import json
+import time
 from pathlib import Path
 from typing import Optional, List, Dict, Any, Tuple
 import pandas as pd
@@ -27,6 +28,7 @@ from scipy import stats as scipy_stats
 
 # Robust imports supporting both package and direct script execution
 try:
+    from .common_utils import locate_primary_fact_parquet
     from .imbalance_aware_engine import audit_target_imbalance
     from .strategic_decision_matrix import StrategicDecisionEngine
     from .pii_scrubber import is_sensitive_column_name
@@ -39,7 +41,14 @@ try:
         is_deterministic_target_leakage,
         resolve_canonical_target_and_cost
     )
+    from .semantic_contract import (
+        build_and_persist_semantic_contract,
+        load_semantic_contract,
+        resolve_canonical_with_contract,
+        resolve_financial_ledger_with_contract,
+    )
 except ImportError:
+    from common_utils import locate_primary_fact_parquet
     from imbalance_aware_engine import audit_target_imbalance
     from strategic_decision_matrix import StrategicDecisionEngine
     from pii_scrubber import is_sensitive_column_name
@@ -52,22 +61,19 @@ except ImportError:
         is_deterministic_target_leakage,
         resolve_canonical_target_and_cost
     )
+    from semantic_contract import (
+        build_and_persist_semantic_contract,
+        load_semantic_contract,
+        resolve_canonical_with_contract,
+        resolve_financial_ledger_with_contract,
+    )
 
 def find_primary_fact_table(out_dir: Path) -> Path:
-    """Discovers the generated Parquet fact table dynamically."""
-    candidates = list(out_dir.glob("bi_ready_fact.parquet"))
-    if not candidates:
-        candidates = list(out_dir.glob("*fact*.parquet"))
-    if not candidates:
-        candidates = list(out_dir.glob("bi_ready_*.parquet"))
-    if not candidates:
-        candidates = list(out_dir.glob("*.parquet"))
-    clean_candidates = [c for c in candidates if "enriched" not in c.name]
-    if clean_candidates:
-        return clean_candidates[0]
-    if not candidates:
+    """Discovers the canonical generated Parquet fact table dynamically."""
+    fact_pq = locate_primary_fact_parquet(out_dir, allow_legacy=True)
+    if fact_pq is None:
         raise FileNotFoundError(f"No Parquet fact table found in output directory: {out_dir}")
-    return candidates[0]
+    return fact_pq
 
 def detect_key_columns(df: pd.DataFrame, blueprint: Optional[dict] = None) -> Tuple[Optional[str], Optional[str], Optional[str], Optional[str]]:
     """
@@ -333,8 +339,13 @@ def synthesize_deliverables(output_dir: str):
 
     print(f"[*] Detected Structure: Target='{target_col}', Cost='{cost_col}', PrimaryDim='{prim_dim}', SecondaryDim='{sec_dim}'")
 
-    # Canonical Ground-Truth Binary Event Mapping
-    canonical = resolve_canonical_target_and_cost(df_fact, blueprint=blueprint)
+    # Canonical Ground-Truth Binary Event Mapping (read or lock Single Semantic Contract)
+    if load_semantic_contract(out, df_fact=df_fact, blueprint=blueprint) is None:
+        try:
+            build_and_persist_semantic_contract(out, df_fact=df_fact, blueprint=blueprint)
+        except Exception:
+            pass
+    canonical = resolve_canonical_with_contract(df_fact, output_dir=out, blueprint=blueprint)
     df_fact['_is_target_event'] = canonical["binary_target"]
 
     target_count = int(df_fact['_is_target_event'].sum())
@@ -359,11 +370,11 @@ def synthesize_deliverables(output_dir: str):
         p_agg["event_rate_pct"] = (p_agg["target_events"] / p_agg["volume"] * 100.0).round(2)
         p_agg["reliability_pct"] = (100.0 - p_agg["event_rate_pct"]).round(2)
         if cost_col:
-            adverse_df = df_fact[df_fact['_is_target_event'] == 1]
-            p_cost = adverse_df.groupby(prim_dim, as_index=False)[cost_col].sum()
+            adverse_df = df_fact[df_fact['_is_target_event'] == 1].copy()
+            adverse_df["_num_cost_tmp"] = pd.to_numeric(adverse_df[cost_col], errors='coerce').fillna(0.0)
+            p_cost = adverse_df.groupby(prim_dim, as_index=False)["_num_cost_tmp"].sum().rename(columns={"_num_cost_tmp": "friction_loss"})
             p_agg = p_agg.merge(p_cost, on=prim_dim, how='left')
-            p_agg[cost_col] = p_agg[cost_col].fillna(0.0)
-            p_agg = p_agg.rename(columns={cost_col: "friction_loss"})
+            p_agg["friction_loss"] = pd.to_numeric(p_agg["friction_loss"], errors='coerce').fillna(0.0)
             p_agg = p_agg.sort_values("friction_loss", ascending=False)
         else:
             p_agg["friction_loss"] = 0.0
@@ -381,11 +392,11 @@ def synthesize_deliverables(output_dir: str):
         s_agg["event_rate_pct"] = (s_agg["target_events"] / s_agg["volume"] * 100.0).round(2)
         s_agg["reliability_pct"] = (100.0 - s_agg["event_rate_pct"]).round(2)
         if cost_col:
-            adverse_df = df_fact[df_fact['_is_target_event'] == 1]
-            s_cost = adverse_df.groupby(sec_dim, as_index=False)[cost_col].sum()
+            adverse_df = df_fact[df_fact['_is_target_event'] == 1].copy()
+            adverse_df["_num_cost_tmp"] = pd.to_numeric(adverse_df[cost_col], errors='coerce').fillna(0.0)
+            s_cost = adverse_df.groupby(sec_dim, as_index=False)["_num_cost_tmp"].sum().rename(columns={"_num_cost_tmp": "friction_loss"})
             s_agg = s_agg.merge(s_cost, on=sec_dim, how='left')
-            s_agg[cost_col] = s_agg[cost_col].fillna(0.0)
-            s_agg = s_agg.rename(columns={cost_col: "friction_loss"})
+            s_agg["friction_loss"] = pd.to_numeric(s_agg["friction_loss"], errors='coerce').fillna(0.0)
             s_agg = s_agg.sort_values("friction_loss", ascending=False)
         else:
             s_agg["friction_loss"] = 0.0
@@ -500,16 +511,13 @@ System Reliability Rate % =
 
     has_monetary_cost = bool(cost_col and total_cost > 0)
     try:
-        try:
-            from .financial_semantic_ledger import resolve_financial_semantic_ledger
-        except ImportError:
-            from financial_semantic_ledger import resolve_financial_semantic_ledger
-        fin_ledger_s5 = resolve_financial_semantic_ledger(
+        fin_ledger_s5 = resolve_financial_ledger_with_contract(
             df_fact=df_fact,
             binary_target=df_fact["_is_target_event"],
             target_col=target_col,
             cost_col=cost_col,
             canonical=canonical,
+            output_dir=out,
             target_polarity=canonical.get("target_polarity"),
         )
     except Exception:
@@ -632,7 +640,8 @@ System Reliability Rate % =
 | :--- | :--- | :--- | :--- | :--- | :--- |
 """
         for l in top_leaks:
-            loss_val = l.get("friction_loss", 0.0)
+            _lv_num = pd.to_numeric(l.get("friction_loss", 0.0), errors="coerce")
+            loss_val = 0.0 if pd.isna(_lv_num) else float(_lv_num)
             share = round((loss_val / total_cost * 100.0), 2) if total_cost > 0 else 0.0
             dossier_content += f"| **{l.get(prim_dim, 'N/A')}** | {l.get('volume', 0):,} | {l.get('target_events', 0):,} | **{l.get('event_rate_pct', 0.0)}%** | **{unit_sym}{loss_val:,.2f}** | **{share}%** |\n"
     else:
@@ -662,7 +671,8 @@ System Reliability Rate % =
 | :--- | :--- | :--- | :--- | :--- |
 """
             for s in sec_summary:
-                s_loss = s.get("friction_loss", 0.0)
+                _sl_num = pd.to_numeric(s.get("friction_loss", 0.0), errors="coerce")
+                s_loss = 0.0 if pd.isna(_sl_num) else float(_sl_num)
                 dossier_content += f"| **{s.get(sec_dim, 'N/A')}** | {s.get('volume', 0):,} | {s.get('target_events', 0):,} | **{s.get('event_rate_pct', 0.0)}%** | {unit_sym}{s_loss:,.2f} |\n"
         else:
             dossier_content += f"""
@@ -809,7 +819,8 @@ System Reliability Rate % =
             f"Per DataX-Ray safety governance, directional actions and boardroom optimization prescriptions are suspended until human domain confirmation is provided.\"*\n"
         )
     else:
-        top_leak_loss = top_leaks[0].get('friction_loss', 0.0) if top_leaks else 0.0
+        _tl_num = pd.to_numeric(top_leaks[0].get('friction_loss', 0.0), errors="coerce") if top_leaks else 0.0
+        top_leak_loss = 0.0 if pd.isna(_tl_num) else float(_tl_num)
         if total_cost > 0:
             if _s5_fin_role == "SEPARATED_GROSS_SALES_AND_ACTUAL_PROFIT_LOSS":
                 share_str = f"{round((top_leak_loss / max(total_cost, 0.01) * 100.0), 1)}% of gross sales on loss-making orders ({unit_sym}{total_cost:,.2f})"
@@ -865,10 +876,39 @@ System Reliability Rate % =
             )
     dossier_content += briefing_script
 
-    # Autonomous Multi-Pathway Strategic Decision Matrix & Devil's Advocate Defense
+    # Autonomous Multi-Pathway Strategic Decision Matrix & Stage 5 Decoupled Step Execution
+    stage5_steps: List[Dict[str, Any]] = []
+
+    def _record_s5_step(
+        step_name: str,
+        status: str,
+        started_ts: float,
+        error: Optional[str] = None,
+        artifact: Optional[str] = None,
+    ) -> None:
+        stage5_steps.append({
+            "step": step_name,
+            "status": status,
+            "duration_ms": round((time.perf_counter() - started_ts) * 1000.0, 2),
+            "error": error,
+            "artifact": artifact,
+        })
+
+    canon = canonical
+    is_financial = bool(canonical.get("is_financial", False))
+    if _s5_fin_role == "CAMPAIGN_UNIT_ECONOMICS" and not _s5_curr_verified:
+        unit_symbol = "MU "
+    elif is_financial and _s5_curr_disp.get("display_prefix"):
+        unit_symbol = str(_s5_curr_disp["display_prefix"])
+    elif is_financial:
+        unit_symbol = canonical.get("unit_symbol") or "$"
+    else:
+        unit_symbol = None
+
+    # 1. Strategic Decision Matrix
     strat_dossier = None
     cliffs_data = None
-    omni_report = None
+    _t_s5 = time.perf_counter()
     try:
         if isinstance(blueprint, dict):
             blueprint["_output_dir"] = str(out)
@@ -881,10 +921,14 @@ System Reliability Rate % =
             cliffs_data = None
         if not _s5_is_unresolved:
             dossier_content += "\n" + strat_md
+        _record_s5_step("strategic_decision_matrix", "SUCCESS", _t_s5)
     except Exception as e:
         print(f"[-] Strategic Decision Matrix skipped due to: {e}")
+        _record_s5_step("strategic_decision_matrix", "FAILED", _t_s5, error=str(e))
 
-    omni_report = {}
+    # 2. Omni-Dimensional Leak Scanner
+    omni_report: Dict[str, Any] = {}
+    _t_s5 = time.perf_counter()
     try:
         try:
             from .omni_leak_scanner import OmniDimensionalLeakScanner, render_dossier_omni_section
@@ -894,10 +938,14 @@ System Reliability Rate % =
         omni_report = omni_scanner.run_full_scan(out)
         if is_prim_significant and (not strat_dossier or strat_dossier.get("is_statistically_significant", True)):
             dossier_content += "\n" + render_dossier_omni_section(omni_report)
+        _record_s5_step("omni_leak_scanner", "SUCCESS", _t_s5, artifact="omni_leak_report.json")
     except Exception as oe:
         print(f"[-] Omni-Dimensional Leak Scanner warning: {oe}")
+        _record_s5_step("omni_leak_scanner", "FAILED", _t_s5, error=str(oe))
 
-    q200_report = {}
+    # 3. Universal 200-Questions Engine
+    q200_report: Dict[str, Any] = {}
+    _t_s5 = time.perf_counter()
     try:
         try:
             from .universal_200_questions_engine import Universal200QuestionsEngine
@@ -907,9 +955,13 @@ System Reliability Rate % =
         q200_report = q200_engine.generate_all_200_questions(out)
         q200_sum = q200_report.get("summary", {})
         print(f"[+] Universal 200-Questions Matrix generated: {q200_sum.get('answered_count', 0)}/200 answered ({q200_sum.get('direct_count', 0)} direct, {q200_sum.get('proxy_count', 0)} proxy).")
+        _record_s5_step("universal_200_questions_engine", "SUCCESS", _t_s5, artifact="universal_200_questions_report.json")
     except Exception as qe:
         print(f"[-] Universal 200-Questions Engine warning: {qe}")
+        _record_s5_step("universal_200_questions_engine", "FAILED", _t_s5, error=str(qe))
 
+    # 4. Unified Ranked Leak Synthesizer
+    _t_s5 = time.perf_counter()
     try:
         try:
             from .ranked_leak_synthesizer import synthesize_ranked_leaks
@@ -918,248 +970,346 @@ System Reliability Rate % =
         ranked_res = synthesize_ranked_leaks(df_fact, omni_report=omni_report, q200_report=q200_report, blueprint=blueprint, out_dir=out)
         rsum = ranked_res.get("summary", {})
         print(f"[+] Unified Ranked Leak Feed generated: {rsum.get('total_ranked_leaks', 0)} ranked leaks, {rsum.get('do_not_spend_shields_count', 0)} $0 shields, {rsum.get('opportunities_count', 0)} opportunities.")
+        _record_s5_step("ranked_leak_synthesizer", "SUCCESS", _t_s5, artifact="ranked_leaks_report.json")
     except Exception as re_err:
         print(f"[-] Ranked Leak Synthesizer warning: {re_err}")
+        _record_s5_step("ranked_leak_synthesizer", "FAILED", _t_s5, error=str(re_err))
 
-    dossier_md_path = out / "DATA_XRAY_EXECUTIVE_DOSSIER.md"
-    with open(dossier_md_path, 'w', encoding='utf-8') as f:
-        f.write(dossier_content)
-    print(f"[+] Forensic Dossier Markdown written to: {dossier_md_path}")
-
-    # Stage 5 Business Product Layer: Priority Worklist, Temporal Engine & Plain Business Brief
+    # 5. Period-over-Period Temporal Trends (runs BEFORE Canonical Evidence Graph)
+    temp_sum: Optional[Dict[str, Any]] = None
+    _t_s5 = time.perf_counter()
     try:
         try:
-            from .business_action_exporter import (
-                generate_actionable_priority_worklist,
-                analyze_temporal_trends,
-                generate_plain_business_summary
-            )
+            from .business_action_exporter import analyze_temporal_trends
         except ImportError:
-            from business_action_exporter import (
-                generate_actionable_priority_worklist,
-                analyze_temporal_trends,
-                generate_plain_business_summary
-            )
-
-        wl_path = generate_actionable_priority_worklist(df_fact, out, blueprint=blueprint)
+            from business_action_exporter import analyze_temporal_trends
         temp_sum = analyze_temporal_trends(df_fact, out, blueprint=blueprint)
+        _record_s5_step("temporal_trends", "SUCCESS", _t_s5, artifact="temporal_trend_summary.json")
+    except Exception as te_err:
+        print(f"[-] Temporal Trend Analyzer warning: {te_err}")
+        _record_s5_step("temporal_trends", "FAILED", _t_s5, error=str(te_err))
 
-        canon = canonical
-        is_financial = bool(canonical.get("is_financial", False))
-        if _s5_fin_role == "CAMPAIGN_UNIT_ECONOMICS" and not _s5_curr_verified:
-            unit_symbol = "MU "
-        elif is_financial and _s5_curr_disp.get("display_prefix"):
-            unit_symbol = str(_s5_curr_disp["display_prefix"])
-        elif is_financial:
-            unit_symbol = canonical.get("unit_symbol") or "$"
-        else:
-            unit_symbol = None
+    # 6. Layer 4 Canonical Evidence Graph (runs BEFORE Dossier assembly & downstream brains)
+    ceg: Optional[Dict[str, Any]] = None
+    _t_s5 = time.perf_counter()
+    try:
+        try:
+            from .canonical_evidence_graph import build_and_persist_canonical_evidence_graph
+        except ImportError:
+            from canonical_evidence_graph import build_and_persist_canonical_evidence_graph
+        ceg = build_and_persist_canonical_evidence_graph(
+            df_fact,
+            binary_target=df_fact["_is_target_event"],
+            out_dir=out,
+            target_col=target_col,
+            cost_col=cost_col,
+            unit_symbol=unit_symbol,
+            blueprint=blueprint,
+            omni_report=omni_report,
+            strat_dossier=strat_dossier,
+            temporal_summary=temp_sum,
+            target_polarity=canonical.get("target_polarity"),
+        )
+        _record_s5_step("canonical_evidence_graph", "SUCCESS", _t_s5, artifact="canonical_evidence_graph.json")
+    except Exception as ceg_err:
+        print(f"[-] Canonical Evidence Graph warning: {ceg_err}")
+        _record_s5_step("canonical_evidence_graph", "FAILED", _t_s5, error=str(ceg_err))
 
-        # Layer 4 Canonical Evidence Graph (Single Source of Truth: Semantics + Join Audit + Multivariate Causal Chain + Top-K Triage)
+    # 7. V10.0 Universal Business Strategist & Mastermind Cognitive Brain (flat independent step)
+    strat_v10: Optional[Dict[str, Any]] = None
+    _t_s5 = time.perf_counter()
+    if ceg and isinstance(ceg, dict):
         try:
             try:
-                from .canonical_evidence_graph import build_and_persist_canonical_evidence_graph
+                from .universal_business_strategist import build_and_persist_universal_strategy
             except ImportError:
-                from canonical_evidence_graph import build_and_persist_canonical_evidence_graph
-            ceg = build_and_persist_canonical_evidence_graph(
-                df_fact,
-                binary_target=df_fact["_is_target_event"],
+                from universal_business_strategist import build_and_persist_universal_strategy
+            strat_v10 = build_and_persist_universal_strategy(
+                evidence_graph=ceg,
                 out_dir=out,
-                target_col=target_col,
-                cost_col=cost_col,
-                unit_symbol=unit_symbol,
-                blueprint=blueprint,
-                omni_report=omni_report,
                 strat_dossier=strat_dossier,
-                temporal_summary=temp_sum,
-                target_polarity=canonical.get("target_polarity"),
+                omni_report=omni_report,
+                cliffs=cliffs_data,
+                blueprint=blueprint,
+                use_llm=True,
             )
-            if ceg.get("causal_narrative_md_en") and dossier_md_path.exists():
-                with open(dossier_md_path, "a", encoding="utf-8") as _df_app:
-                    _df_app.write("\n---\n" + str(ceg["causal_narrative_md_en"]) + "\n")
+            _record_s5_step("universal_business_strategist", "SUCCESS", _t_s5, artifact="universal_strategy_playbook.json")
+        except Exception as ubs_err:
+            print(f"[-] V10.0 Universal Business Strategist warning: {ubs_err}")
+            _record_s5_step("universal_business_strategist", "FAILED", _t_s5, error=str(ubs_err))
+    else:
+        _record_s5_step("universal_business_strategist", "SKIPPED", _t_s5, error="Missing canonical_evidence_graph")
 
-            # V10.0 Neuro-Symbolic Universal Business Strategist (6 Operational Physics Archetypes + Math-Locked LLM + Guard)
+    # 8. V12.0 Human Profit & Loss Mind (flat independent peer step; never killed by V10 failures)
+    pl_v12: Optional[Dict[str, Any]] = None
+    _t_s5 = time.perf_counter()
+    if ceg and isinstance(ceg, dict):
+        try:
             try:
-                try:
-                    from .universal_business_strategist import build_and_persist_universal_strategy
-                except ImportError:
-                    from universal_business_strategist import build_and_persist_universal_strategy
-                strat_v10 = build_and_persist_universal_strategy(
-                    evidence_graph=ceg,
-                    out_dir=out,
-                    strat_dossier=strat_dossier,
-                    omni_report=omni_report,
-                    cliffs=cliffs_data,
-                    blueprint=blueprint,
-                    use_llm=True,
-                )
-                if not _s5_is_unresolved and strat_v10.get("mastermind_markdown_en") and dossier_md_path.exists():
-                    with open(dossier_md_path, "a", encoding="utf-8") as _df_app_mm:
-                        _df_app_mm.write("\n---\n" + str(strat_v10["mastermind_markdown_en"]) + "\n")
-                if strat_v10.get("strategy_markdown_en") and dossier_md_path.exists():
-                    with open(dossier_md_path, "a", encoding="utf-8") as _df_app2:
-                        _df_app2.write("\n---\n" + str(strat_v10["strategy_markdown_en"]) + "\n")
+                from .profit_loss_human_mind import build_and_persist_human_profit_loss_mind
+            except ImportError:
+                from profit_loss_human_mind import build_and_persist_human_profit_loss_mind
+            _mm_path = out / "mastermind_cognitive_graph.json"
+            _mm_g = json.loads(_mm_path.read_text(encoding="utf-8")) if _mm_path.exists() else None
+            _sv10 = strat_v10 if isinstance(strat_v10, dict) else {}
+            _uc_val = (_sv10.get("unit_cost_roi_simulation") or {}).get("user_supplied_unit_cost")
+            pl_v12 = build_and_persist_human_profit_loss_mind(
+                df_fact=df_fact,
+                binary_target=df_fact["_is_target_event"],
+                evidence_graph=ceg,
+                out_dir=out,
+                mastermind_graph=_mm_g,
+                business_context=_sv10.get("business_context_supplied"),
+                unit_failure_cost=_uc_val,
+                use_llm=True,
+            )
+            _record_s5_step("profit_loss_human_mind", "SUCCESS", _t_s5, artifact="profit_loss_human_mind.json")
+        except Exception as pl_err:
+            print(f"[-] V12.0 Human Profit & Loss Mind warning: {pl_err}")
+            _record_s5_step("profit_loss_human_mind", "FAILED", _t_s5, error=str(pl_err))
+    else:
+        _record_s5_step("profit_loss_human_mind", "SKIPPED", _t_s5, error="Missing canonical_evidence_graph")
 
-                # V12.0 Human Profit & Loss Mind (Counterfactual Loss Cutting + Hidden New Profit Engines)
-                try:
-                    try:
-                        from .profit_loss_human_mind import build_and_persist_human_profit_loss_mind
-                    except ImportError:
-                        from profit_loss_human_mind import build_and_persist_human_profit_loss_mind
-                    _mm_path = out / "mastermind_cognitive_graph.json"
-                    _mm_g = json.loads(_mm_path.read_text(encoding="utf-8")) if _mm_path.exists() else None
-                    _uc_val = (strat_v10.get("unit_cost_roi_simulation") or {}).get("user_supplied_unit_cost")
-                    pl_v12 = build_and_persist_human_profit_loss_mind(
-                        df_fact=df_fact,
-                        binary_target=df_fact["_is_target_event"],
-                        evidence_graph=ceg,
-                        out_dir=out,
-                        mastermind_graph=_mm_g,
-                        business_context=strat_v10.get("business_context_supplied"),
-                        unit_failure_cost=_uc_val,
-                        use_llm=True,
-                    )
-                    if pl_v12.get("markdown_en") and dossier_md_path.exists():
-                        with open(dossier_md_path, "a", encoding="utf-8") as _df_app_pl:
-                            _df_app_pl.write("\n---\n" + str(pl_v12["markdown_en"]) + "\n")
-                except Exception as pl_err:
-                    print(f"[-] V12.0 Human Profit & Loss Mind warning: {pl_err}")
-            except Exception as ubs_err:
-                print(f"[-] V10.0 Universal Business Strategist warning: {ubs_err}")
-        except Exception as ceg_err:
-            print(f"[-] Canonical Evidence Graph warning: {ceg_err}")
-        
-        # Determine highest failure-rate segment from prim_summary (must exceed global baseline rate!)
-        min_cohort_size = max(5, int(total_records * 0.02))
-        sig_prim_rows = [
-            r for r in prim_summary
-            if r.get("volume", 0) >= min_cohort_size and float(r.get("event_rate_pct", 0.0)) >= float(target_rate_pct)
-        ] if prim_summary else []
-        if not sig_prim_rows and prim_summary:
-            sig_prim_rows = [r for r in prim_summary if r.get("volume", 0) >= 5] or prim_summary
-        worst_seg_row = max(sig_prim_rows, key=lambda x: x.get("event_rate_pct", 0.0)) if sig_prim_rows else {}
-        top_leak_seg_val = worst_seg_row.get(prim_dim, "N/A") if prim_dim else "N/A"
-        top_leak_rate_val = float(worst_seg_row.get("event_rate_pct", 0.0))
+    # 9. Single Atomic Executive Dossier Assembly (zero post-write append mutations)
+    dossier_md_path = out / "DATA_XRAY_EXECUTIVE_DOSSIER.md"
+    _t_s5 = time.perf_counter()
+    try:
+        dossier_sections = [dossier_content]
+        if isinstance(ceg, dict) and ceg.get("causal_narrative_md_en"):
+            dossier_sections.append(f"\n---\n{ceg['causal_narrative_md_en']}\n")
+        if isinstance(strat_v10, dict):
+            if not _s5_is_unresolved and strat_v10.get("mastermind_markdown_en"):
+                dossier_sections.append(f"\n---\n{strat_v10['mastermind_markdown_en']}\n")
+            if strat_v10.get("strategy_markdown_en"):
+                dossier_sections.append(f"\n---\n{strat_v10['strategy_markdown_en']}\n")
+        if isinstance(pl_v12, dict) and pl_v12.get("markdown_en"):
+            dossier_sections.append(f"\n---\n{pl_v12['markdown_en']}\n")
+        with open(dossier_md_path, "w", encoding="utf-8") as f:
+            f.write("".join(dossier_sections))
+        print(f"[+] Forensic Dossier Markdown written to: {dossier_md_path}")
+        _record_s5_step("executive_dossier_assembly", "SUCCESS", _t_s5, artifact="DATA_XRAY_EXECUTIVE_DOSSIER.md")
+    except Exception as dos_err:
+        print(f"[-] Executive Dossier Assembly warning: {dos_err}")
+        _record_s5_step("executive_dossier_assembly", "FAILED", _t_s5, error=str(dos_err))
 
-        prim_info = {
-            "prim_dim": prim_dim,
-            "is_prim_significant": is_prim_significant,
-            "prim_p_val": prim_p_val,
-            "top_leak_segment": top_leak_seg_val,
-            "top_leak_rate": top_leak_rate_val,
-            "baseline_rate": float(target_rate_pct)
-        }
+    # 10. Frontline Actionable Priority Worklist (isolated from Plain Summary / Radars)
+    wl_path = None
+    _t_s5 = time.perf_counter()
+    try:
+        try:
+            from .business_action_exporter import generate_actionable_priority_worklist
+        except ImportError:
+            from business_action_exporter import generate_actionable_priority_worklist
+        wl_path = generate_actionable_priority_worklist(df_fact, out, blueprint=blueprint)
+        _record_s5_step("actionable_priority_worklist", "SUCCESS", _t_s5, artifact="actionable_priority_worklist.csv")
+    except Exception as wl_err:
+        print(f"[-] Actionable Priority Worklist warning: {wl_err}")
+        _record_s5_step("actionable_priority_worklist", "FAILED", _t_s5, error=str(wl_err))
+
+    # Precompute primary-dimension metadata for Plain Business Summary
+    min_cohort_size = max(5, int(total_records * 0.02))
+    sig_prim_rows = [
+        r for r in prim_summary
+        if r.get("volume", 0) >= min_cohort_size and float(r.get("event_rate_pct", 0.0)) >= float(target_rate_pct)
+    ] if prim_summary else []
+    if not sig_prim_rows and prim_summary:
+        sig_prim_rows = [r for r in prim_summary if r.get("volume", 0) >= 5] or prim_summary
+    worst_seg_row = max(sig_prim_rows, key=lambda x: x.get("event_rate_pct", 0.0)) if sig_prim_rows else {}
+    top_leak_seg_val = worst_seg_row.get(prim_dim, "N/A") if prim_dim else "N/A"
+    top_leak_rate_val = float(worst_seg_row.get("event_rate_pct", 0.0))
+
+    prim_info = {
+        "prim_dim": prim_dim,
+        "is_prim_significant": is_prim_significant,
+        "prim_p_val": prim_p_val,
+        "top_leak_segment": top_leak_seg_val,
+        "top_leak_rate": top_leak_rate_val,
+        "baseline_rate": float(target_rate_pct),
+    }
+
+    # 11. Zero-Jargon Plain Business Summary (English + Roman-Hinglish)
+    _t_s5 = time.perf_counter()
+    try:
+        try:
+            from .business_action_exporter import generate_plain_business_summary
+        except ImportError:
+            from business_action_exporter import generate_plain_business_summary
         generate_plain_business_summary(
             df_fact, out, blueprint=blueprint,
             prim_dim_info=prim_info, temporal_summary=temp_sum, worklist_path=wl_path,
-            strat_dossier=strat_dossier, cliffs=cliffs_data, omni_report=omni_report
+            strat_dossier=strat_dossier, cliffs=cliffs_data, omni_report=omni_report,
         )
+        _record_s5_step("plain_business_summary", "SUCCESS", _t_s5, artifact="PLAIN_BUSINESS_SUMMARY.md")
+    except Exception as pbs_err:
+        print(f"[-] Plain Business Summary warning: {pbs_err}")
+        _record_s5_step("plain_business_summary", "FAILED", _t_s5, error=str(pbs_err))
 
-        # Workstream 1: Pure Sales, Profit, Demand Forecasting & Stock Reorder Engine
+    # 12. Workstream 1: Pure Sales, Profit, Demand Forecasting & Stock Reorder Engine
+    _t_s5 = time.perf_counter()
+    try:
         try:
-            try:
-                from .growth_inventory_engine import (
-                    analyze_growth_and_inventory,
-                    render_growth_markdown_section,
+            from .growth_inventory_engine import (
+                analyze_growth_and_inventory,
+                render_growth_markdown_section,
+            )
+        except ImportError:
+            from growth_inventory_engine import (
+                analyze_growth_and_inventory,
+                render_growth_markdown_section,
+            )
+        gi_report = analyze_growth_and_inventory(df_fact, out_dir=out, blueprint=blueprint)
+        if gi_report.get("is_applicable"):
+            gi_md = render_growth_markdown_section(gi_report)
+            plain_md_p = out / "PLAIN_BUSINESS_SUMMARY.md"
+            if gi_md and plain_md_p.exists():
+                plain_md_p.write_text(
+                    plain_md_p.read_text(encoding="utf-8") + "\n" + gi_md,
+                    encoding="utf-8",
                 )
-            except ImportError:
-                from growth_inventory_engine import (
-                    analyze_growth_and_inventory,
-                    render_growth_markdown_section,
-                )
-            gi_report = analyze_growth_and_inventory(df_fact, out_dir=out, blueprint=blueprint)
-            if gi_report.get("is_applicable"):
-                gi_md = render_growth_markdown_section(gi_report)
-                plain_md_p = out / "PLAIN_BUSINESS_SUMMARY.md"
-                if gi_md and plain_md_p.exists():
-                    plain_md_p.write_text(
-                        plain_md_p.read_text(encoding="utf-8") + "\n" + gi_md,
-                        encoding="utf-8",
-                    )
-                print(
-                    f"[+] Growth & Inventory Engine generated: {gi_report['kpis']['total_revenue_fmt']} revenue, "
-                    f"{len(gi_report.get('reorder_alerts', []))} reorder alerts, "
-                    f"forecast={gi_report.get('demand_forecast', {}).get('forecast_available', False)}."
-                )
-        except Exception as gie:
-            print(f"[-] Growth & Inventory Engine warning: {gie}")
-
-        # V6.0 Category-Aware Economics & Statistics Intelligence Engine (Sandboxed & Column-Gated)
-        try:
-            try:
-                from .category_intelligence_engine import run_category_intelligence_engine
-            except ImportError:
-                from category_intelligence_engine import run_category_intelligence_engine
-            _cat_id = (blueprint or {}).get("business_category", "auto") if isinstance(blueprint, dict) else "auto"
-            _sub_id = (blueprint or {}).get("business_sub_category") if isinstance(blueprint, dict) else None
-            _cb_active = bool(not is_prim_significant) if prim_dim else False
-            cat_report = run_category_intelligence_engine(
-                df_fact,
-                output_dir=out,
-                business_category=_cat_id,
-                business_sub_category=_sub_id,
-                canonical_target=canon,
-                currency_symbol=unit_symbol,
-                is_financial=bool(is_financial),
-                overall_adverse_rate_pct=float(target_rate_pct),
-                circuit_breaker_active=_cb_active,
-                filename=(blueprint or {}).get("project_title") if isinstance(blueprint, dict) else None,
-            )
             print(
-                f"[+] V6.0 Category Intelligence generated: {cat_report.get('category_id')} "
-                f"({cat_report.get('selection_mode')}), {len(cat_report.get('computed_kpis', []))} verified KPIs "
-                f"in {cat_report.get('compute_time_ms', 0)}ms."
+                f"[+] Growth & Inventory Engine generated: {gi_report['kpis']['total_revenue_fmt']} revenue, "
+                f"{len(gi_report.get('reorder_alerts', []))} reorder alerts, "
+                f"forecast={gi_report.get('demand_forecast', {}).get('forecast_available', False)}."
             )
-        except Exception as cie:
-            print(f"[-] Category Intelligence Engine warning: {cie}")
+        _record_s5_step("growth_inventory_engine", "SUCCESS", _t_s5, artifact="growth_inventory_report.json")
+    except Exception as gie:
+        print(f"[-] Growth & Inventory Engine warning: {gie}")
+        _record_s5_step("growth_inventory_engine", "FAILED", _t_s5, error=str(gie))
 
-        # V7.0 Proactive Early-Warning Anomaly & Cohort Acceleration Radar (Sandboxed)
+    # 13. V6.0 Category-Aware Economics & Statistics Intelligence Engine (Sandboxed & Column-Gated)
+    _t_s5 = time.perf_counter()
+    try:
         try:
-            try:
-                from .proactive_anomaly_radar import run_proactive_anomaly_radar
-            except ImportError:
-                from proactive_anomaly_radar import run_proactive_anomaly_radar
-            _cat_id_v7 = (blueprint or {}).get("business_category", "auto") if isinstance(blueprint, dict) else "auto"
-            _cb_v7 = bool(not is_prim_significant) if prim_dim else False
-            radar_report = run_proactive_anomaly_radar(
-                df_fact,
-                output_dir=out,
-                canonical_target=canon,
-                currency_symbol=unit_symbol,
-                is_financial=bool(is_financial),
-                circuit_breaker_active=_cb_v7,
-                business_category=_cat_id_v7,
-            )
-            print(
-                f"[+] V7.0 Proactive Anomaly Radar generated: level={radar_report.get('overall_alert_level')}, "
-                f"periods={radar_report.get('periods_analyzed', 0)}, "
-                f"accelerating_cohorts={len(radar_report.get('accelerating_cohorts', []))} "
-                f"in {radar_report.get('runtime_ms', 0)}ms."
-            )
-        except Exception as rad_err:
-            print(f"[-] Proactive Anomaly Radar warning: {rad_err}")
+            from .category_intelligence_engine import run_category_intelligence_engine
+        except ImportError:
+            from category_intelligence_engine import run_category_intelligence_engine
+        _cat_id = (blueprint or {}).get("business_category", "auto") if isinstance(blueprint, dict) else "auto"
+        _sub_id = (blueprint or {}).get("business_sub_category") if isinstance(blueprint, dict) else None
+        _cb_active = bool(not is_prim_significant) if prim_dim else False
+        cat_report = run_category_intelligence_engine(
+            df_fact,
+            output_dir=out,
+            business_category=_cat_id,
+            business_sub_category=_sub_id,
+            canonical_target=canon,
+            currency_symbol=unit_symbol,
+            is_financial=bool(is_financial),
+            overall_adverse_rate_pct=float(target_rate_pct),
+            circuit_breaker_active=_cb_active,
+            filename=(blueprint or {}).get("project_title") if isinstance(blueprint, dict) else None,
+        )
+        print(
+            f"[+] V6.0 Category Intelligence generated: {cat_report.get('category_id')} "
+            f"({cat_report.get('selection_mode')}), {len(cat_report.get('computed_kpis', []))} verified KPIs "
+            f"in {cat_report.get('compute_time_ms', 0)}ms."
+        )
+        _record_s5_step("category_intelligence_engine", "SUCCESS", _t_s5, artifact="category_intelligence_report.json")
+    except Exception as cie:
+        print(f"[-] Category Intelligence Engine warning: {cie}")
+        _record_s5_step("category_intelligence_engine", "FAILED", _t_s5, error=str(cie))
 
-        # V8.0 Udhaar / Receivables & Cashflow Recovery Radar (Sandboxed)
+    # 14. V7.0 Proactive Early-Warning Anomaly & Cohort Acceleration Radar (Sandboxed)
+    _t_s5 = time.perf_counter()
+    try:
         try:
-            try:
-                from .cashflow_udhaar_engine import run_cashflow_udhaar_radar
-            except ImportError:
-                from cashflow_udhaar_engine import run_cashflow_udhaar_radar
-            cf_report = run_cashflow_udhaar_radar(
-                df_fact,
-                output_dir=out,
-                canonical_target=canon,
-                currency_symbol=unit_symbol,
-                is_financial=bool(is_financial),
-            )
-            print(
-                f"[+] V8.0 Cashflow/Udhaar Radar generated: applicable={cf_report.get('is_applicable')}, "
-                f"parties={len(cf_report.get('top_overdue_parties', []))} in {cf_report.get('runtime_ms', 0)}ms."
-            )
-        except Exception as cf_err:
-            print(f"[-] Cashflow/Udhaar Radar warning: {cf_err}")
-    except Exception as bpe:
-        print(f"[-] Business action exporter warning: {bpe}")
+            from .proactive_anomaly_radar import run_proactive_anomaly_radar
+        except ImportError:
+            from proactive_anomaly_radar import run_proactive_anomaly_radar
+        _cat_id_v7 = (blueprint or {}).get("business_category", "auto") if isinstance(blueprint, dict) else "auto"
+        _cb_v7 = bool(not is_prim_significant) if prim_dim else False
+        radar_report = run_proactive_anomaly_radar(
+            df_fact,
+            output_dir=out,
+            canonical_target=canon,
+            currency_symbol=unit_symbol,
+            is_financial=bool(is_financial),
+            circuit_breaker_active=_cb_v7,
+            business_category=_cat_id_v7,
+        )
+        print(
+            f"[+] V7.0 Proactive Anomaly Radar generated: level={radar_report.get('overall_alert_level')}, "
+            f"periods={radar_report.get('periods_analyzed', 0)}, "
+            f"accelerating_cohorts={len(radar_report.get('accelerating_cohorts', []))} "
+            f"in {radar_report.get('runtime_ms', 0)}ms."
+        )
+        _record_s5_step("proactive_anomaly_radar", "SUCCESS", _t_s5, artifact="proactive_anomaly_report.json")
+    except Exception as rad_err:
+        print(f"[-] Proactive Anomaly Radar warning: {rad_err}")
+        _record_s5_step("proactive_anomaly_radar", "FAILED", _t_s5, error=str(rad_err))
+
+    # 15. V8.0 Udhaar / Receivables & Cashflow Recovery Radar (Sandboxed)
+    _t_s5 = time.perf_counter()
+    try:
+        try:
+            from .cashflow_udhaar_engine import run_cashflow_udhaar_radar
+        except ImportError:
+            from cashflow_udhaar_engine import run_cashflow_udhaar_radar
+        cf_report = run_cashflow_udhaar_radar(
+            df_fact,
+            output_dir=out,
+            canonical_target=canon,
+            currency_symbol=unit_symbol,
+            is_financial=bool(is_financial),
+        )
+        print(
+            f"[+] V8.0 Cashflow/Udhaar Radar generated: applicable={cf_report.get('is_applicable')}, "
+            f"parties={len(cf_report.get('top_overdue_parties', []))} in {cf_report.get('runtime_ms', 0)}ms."
+        )
+        _record_s5_step("cashflow_udhaar_engine", "SUCCESS", _t_s5, artifact="cashflow_udhaar_report.json")
+    except Exception as cf_err:
+        print(f"[-] Cashflow/Udhaar Radar warning: {cf_err}")
+        _record_s5_step("cashflow_udhaar_engine", "FAILED", _t_s5, error=str(cf_err))
+
+    # 16. V17 Neuron 6: Cognitive Synapse Trace Persistence (100% physical truth telemetry)
+    try:
+        try:
+            from .autonomous_feature_forge import AutonomousFeatureForge, emit_cognitive_neuron_trace
+        except ImportError:
+            from autonomous_feature_forge import AutonomousFeatureForge, emit_cognitive_neuron_trace
+        _ff = AutonomousFeatureForge().fit(
+            df_fact.iloc[:min(len(df_fact), 15000)],
+            target_col=target_col,
+            cost_col=cost_col,
+        )
+        _simpson_revs = []
+        try:
+            if strat_engine and getattr(strat_engine, "micro_engine", None):
+                _c_res = strat_engine.micro_engine.detect_confounders() or {}
+                _simpson_revs = list(_c_res.get("categorical_simpson_reversals") or [])
+        except Exception:
+            _simpson_revs = []
+        emit_cognitive_neuron_trace(
+            out,
+            target_col=target_col,
+            target_polarity=canon.get("target_polarity"),
+            domain_consensus={
+                "category_id": _cat_id_v7 if "_cat_id_v7" in locals() else None,
+                "is_primary_significant": bool(is_prim_significant),
+                "primary_dimension": prim_dim,
+            },
+            forged_manifest=_ff.feature_manifest,
+            simpson_reversals=_simpson_revs,
+        )
+        print(f"[+] V17 Cognitive Synapse Trace persisted: {len(_ff.feature_manifest)} forged features, {len(_simpson_revs)} Simpson reversals.")
+    except Exception as _tr_err:
+        print(f"[-] V17 Cognitive Synapse Trace warning: {_tr_err}")
+
+    # Persist decoupled Stage 5 step execution manifest for Master Brain telemetry
+    try:
+        s5_manifest = {
+            "schema_version": "1.0",
+            "total_steps": len(stage5_steps),
+            "succeeded_count": sum(1 for s in stage5_steps if s["status"] == "SUCCESS"),
+            "skipped_count": sum(1 for s in stage5_steps if s["status"] == "SKIPPED"),
+            "failed_count": sum(1 for s in stage5_steps if s["status"] == "FAILED"),
+            "steps": stage5_steps,
+        }
+        (out / "stage5_execution_manifest.json").write_text(
+            json.dumps(s5_manifest, indent=2, default=str),
+            encoding="utf-8",
+        )
+    except Exception as man_err:
+        print(f"[-] Stage 5 execution manifest warning: {man_err}")
 
 if __name__ == "__main__":
     import argparse

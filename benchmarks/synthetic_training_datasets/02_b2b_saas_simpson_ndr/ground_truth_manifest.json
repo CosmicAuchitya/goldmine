@@ -1,0 +1,16 @@
+{
+  "id": "02_b2b_saas_simpson_ndr",
+  "title": "B2B SaaS Categorical Simpson Reversal & TTFV Onboarding Cliff",
+  "expected_target": "churn",
+  "expected_operating_model": "b2b_saas_devtools",
+  "is_monetary": true,
+  "is_placebo": false,
+  "requires_categorical_simpson": true,
+  "cliff_col": "onboarding_days",
+  "table_shapes": {
+    "saas_accounts.csv": [
+      850,
+      7
+    ]
+  }
+}

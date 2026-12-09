@@ -1,0 +1,165 @@
+{
+  "total_scenarios": 10,
+  "scenarios": [
+    {
+      "id": "01_d2c_cod_rto_elasticity",
+      "title": "D2C COD RTO Elasticity, Indian ₹ & Post-Event Leakage",
+      "expected_target": "rto_failed",
+      "expected_operating_model": "d2c_marketplace",
+      "is_monetary": true,
+      "is_placebo": false,
+      "blocked_leakage_cols": [
+        "return_reason"
+      ],
+      "requires_negative_pnl": true,
+      "table_shapes": {
+        "orders.csv": [
+          900,
+          8
+        ]
+      }
+    },
+    {
+      "id": "02_b2b_saas_simpson_ndr",
+      "title": "B2B SaaS Categorical Simpson Reversal & TTFV Onboarding Cliff",
+      "expected_target": "churn",
+      "expected_operating_model": "b2b_saas_devtools",
+      "is_monetary": true,
+      "is_placebo": false,
+      "requires_categorical_simpson": true,
+      "cliff_col": "onboarding_days",
+      "table_shapes": {
+        "saas_accounts.csv": [
+          850,
+          7
+        ]
+      }
+    },
+    {
+      "id": "03_fintech_rare_fraud_imbalance",
+      "title": "FinTech 0.6%-1.5% Rare Fraud Imbalance & Loan Exposure",
+      "expected_target": "is_fraud",
+      "expected_operating_model": "fintech_credit_lending",
+      "is_monetary": true,
+      "is_placebo": false,
+      "requires_imbalance_guard": true,
+      "table_shapes": {
+        "credit_txns.csv": [
+          2000,
+          6
+        ]
+      }
+    },
+    {
+      "id": "04_manufacturing_scada_redline",
+      "title": "Industrial SCADA Torque x Tool Wear Red-Line (Non-Monetary)",
+      "expected_target": "machine_failure",
+      "expected_operating_model": "manufacturing_scada",
+      "is_monetary": false,
+      "is_placebo": false,
+      "blocked_leakage_cols": [
+        "hdf_flag"
+      ],
+      "table_shapes": {
+        "scada_telemetry.csv": [
+          1000,
+          7
+        ]
+      }
+    },
+    {
+      "id": "05_agri_dairy_coldchain_cliff",
+      "title": "Dairy Cold-Chain Interactive Temperature x pH Spoilage Cliff",
+      "expected_target": "spoilage",
+      "expected_operating_model": "agri_dairy_coldchain",
+      "is_monetary": false,
+      "is_placebo": false,
+      "table_shapes": {
+        "dairy_bmc_batches.csv": [
+          650,
+          7
+        ]
+      }
+    },
+    {
+      "id": "06_wholesale_udhaar_credit_pareto",
+      "title": "B2B Wholesale Udhaar 60+ DPD Cliff, ₹ & Sentinel Guard",
+      "expected_target": "overdue_default",
+      "expected_operating_model": "b2b_wholesale_udhaar",
+      "is_monetary": true,
+      "is_placebo": false,
+      "table_shapes": {
+        "wholesale_udhaar.csv": [
+          700,
+          6
+        ]
+      }
+    },
+    {
+      "id": "07_hotel_overbooking_yield",
+      "title": "Hospitality Lead-Time >90d Cancel Curve & Leakage Block",
+      "expected_target": "is_canceled",
+      "expected_operating_model": "hotel_airline_rev_mgmt",
+      "is_monetary": true,
+      "is_placebo": false,
+      "blocked_leakage_cols": [
+        "reservation_status"
+      ],
+      "table_shapes": {
+        "hotel_bookings.csv": [
+          800,
+          9
+        ]
+      }
+    },
+    {
+      "id": "08_clinical_biomarker_u_curve",
+      "title": "Clinical Cardiology Ejection Fraction Biomarker Red-Line",
+      "expected_target": "death_event",
+      "expected_operating_model": "healthcare_clinical",
+      "is_monetary": false,
+      "is_placebo": false,
+      "table_shapes": {
+        "clinical_patients.csv": [
+          550,
+          5
+        ]
+      }
+    },
+    {
+      "id": "09_erp_multitable_1n_grain_trap",
+      "title": "3-Table 1:N Relational ERP with Dirty Keys (400 Orders Grain)",
+      "expected_target": "rto_failed",
+      "expected_fact_rows": 400,
+      "is_monetary": true,
+      "is_placebo": false,
+      "table_shapes": {
+        "orders.csv": [
+          400,
+          4
+        ],
+        "order_items.csv": [
+          1200,
+          4
+        ],
+        "shipment_logs.csv": [
+          400,
+          3
+        ]
+      }
+    },
+    {
+      "id": "10_pure_white_noise_placebo_25col",
+      "title": "25-Column Pure White-Noise Placebo (Must Trip Circuit-Breaker)",
+      "expected_target": "csat_bad",
+      "is_monetary": true,
+      "is_placebo": true,
+      "table_shapes": {
+        "placebo_survey.csv": [
+          900,
+          25
+        ]
+      }
+    }
+  ]
+}

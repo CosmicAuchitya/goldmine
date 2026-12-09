@@ -1,0 +1,181 @@
+{
+  "contract_version": "1.0",
+  "fingerprint": {
+    "parquet_name": "bi_ready_fact.parquet",
+    "parquet_sha256": "8ef7d62e8501dd01",
+    "row_count": 110527,
+    "base_columns": [
+      "PatientId",
+      "AppointmentID",
+      "Gender",
+      "ScheduledDay",
+      "AppointmentDay",
+      "Age",
+      "Neighbourhood",
+      "Scholarship",
+      "Hipertension",
+      "Diabetes",
+      "Alcoholism",
+      "Handcap",
+      "SMS_received",
+      "No-show"
+    ],
+    "base_content_digest": "6cecfd978a197e11",
+    "blueprint_signature": "aac3abed5f1881c1",
+    "region_profile": null
+  },
+  "canonical": {
+    "target_col": "No-show",
+    "target_desc": "No-show == 1",
+    "target_polarity": "ADVERSE_FAILURE",
+    "polarity_requires_human_confirmation": false,
+    "raw_target_positive_labels": [
+      "1"
+    ],
+    "cost_col": null,
+    "is_financial": false,
+    "unit_symbol": "events",
+    "currency_code": null,
+    "currency_verified": false,
+    "numbering_system": "western",
+    "is_multi_currency": false,
+    "currency_col": null,
+    "detected_currencies": [],
+    "currency_breakdown": {},
+    "target_event_count": 22319,
+    "target_event_rate_pct": 20.1933
+  },
+  "financial_semantic_ledger": {
+    "ledger_role": "NON_MONETARY",
+    "monetary_column": null,
+    "has_monetary_ledger": false,
+    "currency_verified": false,
+    "currency_unit": "events",
+    "blocked_personal_income_columns": [],
+    "semantic_warning": null,
+    "extra_certified_metrics": [],
+    "currency_display": {
+      "currency_verified": false,
+      "is_unverified_currency": true,
+      "currency_unit": "events",
+      "display_prefix": "",
+      "unit_label_en": "events"
+    }
+  },
+  "column_semantics": {
+    "domain_contract": {
+      "domain_key": "healthcare",
+      "domain_name": "Clinical Operations & Patient Safety",
+      "executive_persona": "Chief Medical Officer / Clinical Operations Board",
+      "stage7_ontology_key": "healthcare_operations",
+      "stage7_archetype": "clinical_diagnostic_clarity",
+      "triage_verb": "Clinical Screen if",
+      "signals": [
+        "patient",
+        "hospital",
+        "clinical",
+        "diagnosis",
+        "readmission",
+        "glucose",
+        "insulin",
+        "bmi",
+        "ejection_fraction",
+        "hypertension",
+        "stroke",
+        "diabetes",
+        "mortality",
+        "death_event",
+        "ward",
+        "physician",
+        "patient_age",
+        "patient_sex",
+        "medical_condition",
+        "medication",
+        "doctor",
+        "health_professional",
+        "device_operator",
+        "device_class",
+        "severe_patient_harm",
+        "admission_type",
+        "blood_type",
+        "malignant",
+        "tumor",
+        "biopsy",
+        "mdr_report_key"
+      ],
+      "vocab": {
+        "domain": "healthcare",
+        "entity_en": "patients",
+        "entity_sg_en": "patient",
+        "entity_hi": "\u092e\u0930\u0940\u091c\u093c",
+        "entity_sg_hi": "\u092e\u0930\u0940\u091c\u093c",
+        "fail_en": "experience adverse clinical events",
+        "fail_short_en": "face clinical risk",
+        "fail_hi": "\u091a\u093f\u0915\u093f\u0924\u094d\u0938\u0940\u092f \u091c\u094b\u0916\u093f\u092e \u092e\u0947\u0902 \u0939\u0948\u0902",
+        "safe_en": "remain clinically stable",
+        "safe_hi": "\u0938\u094d\u0925\u093f\u0930 \u0938\u094d\u0925\u093f\u0924\u093f \u092e\u0947\u0902 \u0939\u0948\u0902",
+        "leak_label_en": "clinical risk cluster",
+        "leak_label_hi": "\u091a\u093f\u0915\u093f\u0924\u094d\u0938\u0940\u092f \u091c\u094b\u0916\u093f\u092e \u0915\u0947\u0902\u0926\u094d\u0930",
+        "action_owner_en": "clinical care & triage team",
+        "action_owner_hi": "\u0915\u094d\u0932\u093f\u0928\u093f\u0915\u0932 \u0915\u0947\u092f\u0930 \u0935 \u091f\u094d\u0930\u093e\u0907\u090f\u091c \u091f\u0940\u092e"
+      },
+      "worklist_actions": {
+        "preventive_en": "Schedule priority clinical screening, biomarker review & preventive care consult",
+        "preventive_hi": "\u092a\u094d\u0930\u093e\u0925\u092e\u093f\u0915\u0924\u093e \u0915\u0947 \u0906\u0927\u093e\u0930 \u092a\u0930 \u0915\u094d\u0932\u093f\u0928\u093f\u0915\u0932 \u091c\u093e\u0901\u091a \u0935 \u0921\u0949\u0915\u094d\u091f\u0930 \u092a\u0930\u093e\u092e\u0930\u094d\u0936 \u0936\u0947\u0921\u094d\u092f\u0942\u0932 \u0915\u0930\u0947\u0902",
+        "recovery_en": "Conduct clinical case audit & post-event follow-up care protocol review",
+        "recovery_hi": "\u0907\u0938 \u0915\u0947\u0938 \u0915\u093e \u0915\u094d\u0932\u093f\u0928\u093f\u0915\u0932 \u0911\u0921\u093f\u091f \u0935 \u092b\u0949\u0932\u094b-\u0905\u092a \u092a\u094d\u0930\u094b\u091f\u094b\u0915\u0949\u0932 \u0938\u092e\u0940\u0915\u094d\u0937\u093e \u0915\u0930\u0947\u0902"
+      },
+      "pathway_playbooks": {
+        "A_en": "Deploy automated EHR risk flags for early clinician screening in {cohort}",
+        "B_en": "Implement structured diagnostic follow-up & specialist referral pathways for {cohort}",
+        "C_en": "Establish longitudinal care-management protocols & preventive monitoring infrastructure for {cohort}"
+      },
+      "match_score": 4
+    },
+    "column_roles": {
+      "PatientId": "IDENTIFIER_CODE",
+      "AppointmentID": "IDENTIFIER_CODE",
+      "Gender": "IMMUTABLE_GEO_OR_PHYSICAL",
+      "ScheduledDay": "CONTROLLABLE_LEVER",
+      "AppointmentDay": "CONTROLLABLE_LEVER",
+      "Age": "OPERATIONAL_METRIC",
+      "Neighbourhood": "CONTROLLABLE_LEVER",
+      "Scholarship": "OPERATIONAL_METRIC",
+      "Hipertension": "OPERATIONAL_METRIC",
+      "Diabetes": "OPERATIONAL_METRIC",
+      "Alcoholism": "OPERATIONAL_METRIC",
+      "Handcap": "OPERATIONAL_METRIC",
+      "SMS_received": "OPERATIONAL_METRIC",
+      "No-show": "TARGET_OUTCOME"
+    },
+    "monetary_candidates": [],
+    "controllable_levers": [
+      "ScheduledDay",
+      "AppointmentDay",
+      "Age",
+      "Neighbourhood",
+      "Scholarship",
+      "Hipertension",
+      "Diabetes",
+      "SMS_received"
+    ],
+    "immutable_geo_cols": [
+      "Gender"
+    ],
+    "identifier_cols": [
+      "PatientId",
+      "AppointmentID"
+    ],
+    "time_encoded_cols": []
+  },
+  "feature_governance": {
+    "schema_version": "1.6",
+    "target_col": "No-show",
+    "forbidden_post_event_features": [],
+    "forbidden_column_names": [],
+    "in_session_only_features": [],
+    "in_session_column_names": []
+  },
+  "run_id": "run_20261209_212629_19608_99c57a_raw_input",
+  "dataset_name": "raw_input"
+}

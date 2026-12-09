@@ -1,0 +1,1340 @@
+{
+  "experiment": "WELLS_FARGO_10YR_3PART_BLIND_AND_BACKWARD_LEARNING",
+  "elapsed_sec": 139.63,
+  "dataset_source": "user_test_datasets\\real_10yr_wellsfargo_audit\\wellsfargo_sba_7a_2010_present.csv",
+  "split_windows": {
+    "part1_2010_2012": {
+      "loans_count": 8962,
+      "defaults_count": 527,
+      "default_rate_pct": 5.88,
+      "total_approved_usd": 3397999800.0,
+      "performing_principal_usd": 3241177600.0,
+      "total_gross_chargeoff_usd": 98886489.99,
+      "chargeoff_pct_of_approved": 2.91,
+      "mean_loan_size_usd": 379156.42,
+      "mean_interest_rate_pct": 6.63,
+      "mean_term_months": 139.9,
+      "sba_express_share_pct": 42.5,
+      "sba_express_default_pct": 6.01,
+      "plp_share_pct": 52.5,
+      "plp_default_pct": 5.84,
+      "new_startup_share_pct": 32.67,
+      "new_startup_default_pct": 7.75,
+      "revolver_y_share_pct": 38.91,
+      "revolver_y_default_pct": 5.88,
+      "unsecured_no_collat_share_pct": 40.11,
+      "unsecured_no_collat_default_pct": 6.04
+    },
+    "part2_2013_2015": {
+      "loans_count": 16277,
+      "defaults_count": 1191,
+      "default_rate_pct": 7.32,
+      "total_approved_usd": 5098414700.0,
+      "performing_principal_usd": 4927860000.0,
+      "total_gross_chargeoff_usd": 108586261.46,
+      "chargeoff_pct_of_approved": 2.13,
+      "mean_loan_size_usd": 313228.16,
+      "mean_interest_rate_pct": 7.26,
+      "mean_term_months": 130.3,
+      "sba_express_share_pct": 59.19,
+      "sba_express_default_pct": 8.93,
+      "plp_share_pct": 29.83,
+      "plp_default_pct": 4.43,
+      "new_startup_share_pct": 50.54,
+      "new_startup_default_pct": 9.26,
+      "revolver_y_share_pct": 57.73,
+      "revolver_y_default_pct": 8.88,
+      "unsecured_no_collat_share_pct": 60.34,
+      "unsecured_no_collat_default_pct": 8.88
+    },
+    "part3_2016_2019": {
+      "loans_count": 19542,
+      "defaults_count": 1464,
+      "default_rate_pct": 7.49,
+      "total_approved_usd": 5419686200.0,
+      "performing_principal_usd": 5251276500.0,
+      "total_gross_chargeoff_usd": 111966598.78,
+      "chargeoff_pct_of_approved": 2.07,
+      "mean_loan_size_usd": 277335.29,
+      "mean_interest_rate_pct": 8.29,
+      "mean_term_months": 128.8,
+      "sba_express_share_pct": 67.27,
+      "sba_express_default_pct": 8.76,
+      "plp_share_pct": 28.64,
+      "plp_default_pct": 4.63,
+      "new_startup_share_pct": 42.67,
+      "new_startup_default_pct": 8.11,
+      "revolver_y_share_pct": 66.75,
+      "revolver_y_default_pct": 8.67,
+      "unsecured_no_collat_share_pct": 70.25,
+      "unsecured_no_collat_default_pct": 8.7
+    }
+  },
+  "raw_csv_leakage_audit_part1": {
+    "target_col": "LoanStatus",
+    "cost_col": "GrossApproval",
+    "train_oof_auc": 0.9307,
+    "blocked_leakage_columns": [
+      "GrossChargeOffAmount"
+    ],
+    "leaked_post_event_cols_if_any": [],
+    "top_drivers": [
+      {
+        "feature": "TermInMonths",
+        "type": "numeric",
+        "auc_drop": 0.3476,
+        "fold_win_count": 3,
+        "fold_total": 3,
+        "is_fold_stable": true,
+        "importance_pct": 81.1
+      },
+      {
+        "feature": "ProcessingMethod",
+        "type": "categorical",
+        "auc_drop": 0.0322,
+        "fold_win_count": 3,
+        "fold_total": 3,
+        "is_fold_stable": true,
+        "importance_pct": 7.5
+      },
+      {
+        "feature": "SBAGuaranteedApproval",
+        "type": "numeric",
+        "auc_drop": 0.0135,
+        "fold_win_count": 3,
+        "fold_total": 3,
+        "is_fold_stable": true,
+        "importance_pct": 3.1
+      },
+      {
+        "feature": "GrossApproval",
+        "type": "numeric",
+        "auc_drop": 0.0123,
+        "fold_win_count": 3,
+        "fold_total": 3,
+        "is_fold_stable": true,
+        "importance_pct": 2.9
+      },
+      {
+        "feature": "SBADistrictOffice",
+        "type": "categorical",
+        "auc_drop": 0.0099,
+        "fold_win_count": 0,
+        "fold_total": 3,
+        "is_fold_stable": false,
+        "importance_pct": 2.3
+      },
+      {
+        "feature": "ProjectCounty",
+        "type": "categorical",
+        "auc_drop": 0.0057,
+        "fold_win_count": 2,
+        "fold_total": 3,
+        "is_fold_stable": true,
+        "importance_pct": 1.3
+      }
+    ]
+  },
+  "origination_blind_part1_brain": {
+    "label": "part1_origination_blind",
+    "train_rows": 8962,
+    "target_col": "LoanStatus",
+    "cost_col": "GrossApproval",
+    "unit_symbol": "$",
+    "playbook_id": "general_enterprise_operations",
+    "operating_model_id": "general_enterprise_operations",
+    "value_chain_coverage_pct": 0.0,
+    "algorithm": "3-Fold Multi-Model Ensemble [HGB(95%) + Logistic(5%)] + Platt Calibrated",
+    "train_oof_auc": 0.9307,
+    "train_ece_pct": 0.61,
+    "temporal_backtest_auc_within_train": 0.9511,
+    "temporal_drift_detected_within_train": false,
+    "blocked_leakage_columns": [],
+    "leaked_post_event_cols_if_any": [],
+    "top_drivers": [
+      {
+        "feature": "TermInMonths",
+        "type": "numeric",
+        "auc_drop": 0.3476,
+        "fold_win_count": 3,
+        "fold_total": 3,
+        "is_fold_stable": true,
+        "importance_pct": 81.1
+      },
+      {
+        "feature": "ProcessingMethod",
+        "type": "categorical",
+        "auc_drop": 0.0322,
+        "fold_win_count": 3,
+        "fold_total": 3,
+        "is_fold_stable": true,
+        "importance_pct": 7.5
+      },
+      {
+        "feature": "SBAGuaranteedApproval",
+        "type": "numeric",
+        "auc_drop": 0.0135,
+        "fold_win_count": 3,
+        "fold_total": 3,
+        "is_fold_stable": true,
+        "importance_pct": 3.1
+      },
+      {
+        "feature": "GrossApproval",
+        "type": "numeric",
+        "auc_drop": 0.0123,
+        "fold_win_count": 3,
+        "fold_total": 3,
+        "is_fold_stable": true,
+        "importance_pct": 2.9
+      },
+      {
+        "feature": "SBADistrictOffice",
+        "type": "categorical",
+        "auc_drop": 0.0099,
+        "fold_win_count": 0,
+        "fold_total": 3,
+        "is_fold_stable": false,
+        "importance_pct": 2.3
+      },
+      {
+        "feature": "ProjectCounty",
+        "type": "categorical",
+        "auc_drop": 0.0057,
+        "fold_win_count": 2,
+        "fold_total": 3,
+        "is_fold_stable": true,
+        "importance_pct": 1.3
+      }
+    ],
+    "strategic_bottleneck": {
+      "segment": "BusinessAge = Startup, Loan Funds will Open Business",
+      "volume": 1005,
+      "events": 90,
+      "rate_pct": 8.96,
+      "rest_rate_pct": 5.49,
+      "risk_multiplier": 1.63,
+      "excess_events": 34.8,
+      "is_significant": true,
+      "confounder": {
+        "feature_1": "SBAGuaranteedApproval",
+        "feature_2": "TermInMonths",
+        "pair_correlation": 0.557,
+        "unadjusted_corr_1": -0.038,
+        "unadjusted_corr_2": -0.211,
+        "strata_correlations": [
+          [
+            "(2499.999, 15000.0]",
+            -0.634
+          ],
+          [
+            "(15000.0, 131062.5]",
+            -0.175
+          ],
+          [
+            "(131062.5, 391912.5]",
+            -0.259
+          ],
+          [
+            "(391912.5, 3847500.0]",
+            -0.325
+          ]
+        ]
+      }
+    },
+    "presets": [
+      {
+        "preset_id": "replace_BusinessAge",
+        "icon": "\ud83d\udd04",
+        "title_en": "Replace 'Startup, Loan Funds will Open Business' with 'Existing, 5 or more years' (Businessage)",
+        "title_hi": "'Startup, Loan Funds will Open Business' \u0915\u094b \u0939\u091f\u093e\u0915\u0930 'Existing, 5 or more years' \u0938\u0947 \u092c\u0926\u0932 \u0926\u0947\u0902 (BusinessAge)",
+        "subtitle_en": "Shifts 1,005 records from 9.0% risk cohort to 4.5% best performer.",
+        "subtitle_hi": "1,005 \u0930\u093f\u0915\u0949\u0930\u094d\u0921\u094d\u0938 \u0915\u094b 9.0% \u0930\u093f\u0938\u094d\u0915 \u0938\u0947 4.5% \u0938\u0941\u0930\u0915\u094d\u0937\u093f\u0924 \u0938\u094d\u0924\u0930 \u092a\u0930 \u0936\u093f\u092b\u094d\u091f \u0915\u0930\u0947\u0902\u0964",
+        "decision": {
+          "action_type": "replace_category",
+          "column": "BusinessAge",
+          "from_value": "Startup, Loan Funds will Open Business",
+          "to_value": "Existing, 5 or more years",
+          "description": "Switch BusinessAge from Startup, Loan Funds will Open Business to Existing, 5 or more years"
+        }
+      },
+      {
+        "preset_id": "replace_SBADistrictOffice",
+        "icon": "\ud83d\udd04",
+        "title_en": "Replace 'SOUTH FLORIDA DISTRICT OFFICE' with 'SAN FRANCISCO DISTRICT OFFICE' (Sbadistrictoffice)",
+        "title_hi": "'SOUTH FLORIDA DISTRICT OFFICE' \u0915\u094b \u0939\u091f\u093e\u0915\u0930 'SAN FRANCISCO DISTRICT OFFICE' \u0938\u0947 \u092c\u0926\u0932 \u0926\u0947\u0902 (SBADistrictOffice)",
+        "subtitle_en": "Shifts 438 records from 7.5% risk cohort to 2.6% best performer.",
+        "subtitle_hi": "438 \u0930\u093f\u0915\u0949\u0930\u094d\u0921\u094d\u0938 \u0915\u094b 7.5% \u0930\u093f\u0938\u094d\u0915 \u0938\u0947 2.6% \u0938\u0941\u0930\u0915\u094d\u0937\u093f\u0924 \u0938\u094d\u0924\u0930 \u092a\u0930 \u0936\u093f\u092b\u094d\u091f \u0915\u0930\u0947\u0902\u0964",
+        "decision": {
+          "action_type": "replace_category",
+          "column": "SBADistrictOffice",
+          "from_value": "SOUTH FLORIDA DISTRICT OFFICE",
+          "to_value": "SAN FRANCISCO DISTRICT OFFICE",
+          "description": "Switch SBADistrictOffice from SOUTH FLORIDA DISTRICT OFFICE to SAN FRANCISCO DISTRICT OFFICE"
+        }
+      },
+      {
+        "preset_id": "floor_TermInMonths",
+        "icon": "\ud83d\udcc8",
+        "title_en": "Raise Minimum 'Terminmonths' to \u2265 84",
+        "title_hi": "'TermInMonths' \u0915\u093e \u0928\u094d\u092f\u0942\u0928\u0924\u092e \u0938\u094d\u0924\u0930 84 \u092c\u0922\u093c\u093e\u090f\u0902",
+        "subtitle_en": "Low values (< 84) fail at 26.2% vs 1.5% at or above 84.",
+        "subtitle_hi": "84 \u0938\u0947 \u0928\u0940\u091a\u0947 \u0916\u0930\u093e\u092c\u0940 26.2% \u0939\u0948, \u090a\u092a\u0930 \u0938\u093f\u0930\u094d\u092b\u093c 1.5%\u0964",
+        "decision": {
+          "action_type": "floor_numeric",
+          "column": "TermInMonths",
+          "value": 84.0,
+          "description": "Raise floor of TermInMonths to 84"
+        }
+      },
+      {
+        "preset_id": "pause_ProcessingMethod",
+        "icon": "\u23f8\ufe0f",
+        "title_en": "Pause / Stop 'SBA Express Program' Completely (Trade-Off Test)",
+        "title_hi": "'SBA Express Program' \u0915\u094b \u092a\u0942\u0930\u0940 \u0924\u0930\u0939 \u092c\u0902\u0926 \u0915\u0930\u0947\u0902 (\u0928\u092b\u093c\u093e \u092c\u0928\u093e\u092e \u0928\u0941\u0915\u0938\u093e\u0928 \u091f\u0947\u0938\u094d\u091f)",
+        "subtitle_en": "Honest CFO test: does shutting it down save more than the healthy profit you give up?",
+        "subtitle_hi": "\u0908\u092e\u093e\u0928\u0926\u093e\u0930 \u091c\u093e\u0901\u091a: \u0915\u094d\u092f\u093e \u0907\u0938\u0947 \u092c\u0902\u0926 \u0915\u0930\u0928\u0947 \u0938\u0947 \u0928\u0941\u0915\u0938\u093e\u0928 \u092c\u091a\u0947\u0917\u093e \u092f\u093e \u0905\u091a\u094d\u091b\u0947 \u0911\u0930\u094d\u0921\u0930 \u091b\u0942\u091f\u0928\u0947 \u0915\u093e \u0918\u093e\u091f\u093e \u091c\u093c\u094d\u092f\u093e\u0926\u093e \u0939\u094b\u0917\u093e?",
+        "decision": {
+          "action_type": "pause_segment",
+          "column": "ProcessingMethod",
+          "from_value": "SBA Express Program",
+          "description": "Pause/exclude ProcessingMethod = SBA Express Program"
+        }
+      }
+    ],
+    "boardroom_advice": {
+      "top_drivers_verdict": "SUPPORTED_BY_DATA",
+      "top_drivers_headline": "Your data backs focusing on Terminmonths (81% AI driver share). Start with a controlled 14-day pilot on the highest-risk loan accounts and track real results.",
+      "shutdown_verdict": "REFUTED_BY_DATA",
+      "shutdown_headline": "Shutting down 'Startup, Loan Funds will Open Business' completely will hurt your business more than it helps (-$124,081,377.56 net impact). Keep it running and fix the root cause instead.",
+      "blindspots_flagged": [
+        "Competitor actions & local rival pricing are not recorded in your uploaded data.",
+        "[Upstream Sourcing & Supply Origin] Columns for `sourcing_procurement` are missing from this upload \u2014 verify operational reality directly before large CapEx.",
+        "[Inventory / Capacity Readiness] Columns for `inbound_inventory_storage` are missing from this upload \u2014 verify operational reality directly before large CapEx."
+      ]
+    }
+  },
+  "forward_validation_from_part1": {
+    "on_part2_2013_2015": {
+      "rows": 16277,
+      "actual_default_rate_pct": 7.32,
+      "actual_default_count": 1191,
+      "predicted_mean_rate_pct": 6.32,
+      "calibration_bias_pp": -0.99,
+      "abs_calibration_err_pp": 0.99,
+      "ece_pct": 1.99,
+      "sealed_auc": 0.9667,
+      "top20_default_pct": 35.38,
+      "bottom20_default_pct": 0.09,
+      "top20_vs_bot20_lift_x": 70.76
+    },
+    "on_part3_2016_2019": {
+      "rows": 19542,
+      "actual_default_rate_pct": 7.49,
+      "actual_default_count": 1464,
+      "predicted_mean_rate_pct": 5.43,
+      "calibration_bias_pp": -2.06,
+      "abs_calibration_err_pp": 2.06,
+      "ece_pct": 2.22,
+      "sealed_auc": 0.9253,
+      "top20_default_pct": 32.72,
+      "bottom20_default_pct": 0.61,
+      "top20_vs_bot20_lift_x": 53.29
+    },
+    "presets_verified_on_part2": [
+      {
+        "preset_id": "replace_BusinessAge",
+        "title_en": "Replace 'Startup, Loan Funds will Open Business' with 'Existing, 5 or more years' (Businessage)",
+        "action_type": "replace_category",
+        "column": "BusinessAge",
+        "train_sim_verdict": "STRONG_GO",
+        "train_sim_risk_reduction_pp": 1.26,
+        "train_sim_benefit_prob_pct": 91.3,
+        "train_sim_net_impact": 4053310.42,
+        "future_from_count": 1437,
+        "future_to_count": 4608,
+        "future_from_default_pct": 9.88,
+        "future_to_default_pct": 3.71,
+        "future_actual_gap_pp": 6.17,
+        "direction_accurate": true,
+        "future_if_followed_averted_defaults": 88.7,
+        "future_if_followed_saved_chargeoff_usd": 8086986.89
+      },
+      {
+        "preset_id": "replace_SBADistrictOffice",
+        "title_en": "Replace 'SOUTH FLORIDA DISTRICT OFFICE' with 'SAN FRANCISCO DISTRICT OFFICE' (Sbadistrictoffice)",
+        "action_type": "replace_category",
+        "column": "SBADistrictOffice",
+        "train_sim_verdict": "STRONG_GO",
+        "train_sim_risk_reduction_pp": 1.43,
+        "train_sim_benefit_prob_pct": 90.9,
+        "train_sim_net_impact": 1817257.11,
+        "future_from_count": 1037,
+        "future_to_count": 1123,
+        "future_from_default_pct": 11.76,
+        "future_to_default_pct": 4.27,
+        "future_actual_gap_pp": 7.49,
+        "direction_accurate": true,
+        "future_if_followed_averted_defaults": 77.7,
+        "future_if_followed_saved_chargeoff_usd": 7084091.11
+      },
+      {
+        "preset_id": "floor_TermInMonths",
+        "title_en": "Raise Minimum 'Terminmonths' to \u2265 84",
+        "action_type": "floor_numeric",
+        "column": "TermInMonths",
+        "train_sim_verdict": "STRONG_GO",
+        "train_sim_risk_reduction_pp": 24.87,
+        "train_sim_benefit_prob_pct": 91.5,
+        "train_sim_net_impact": 78033652.05,
+        "future_affected_count": 2366,
+        "future_safe_count": 13911,
+        "future_affected_default_pct": 45.6,
+        "future_safe_default_pct": 0.81,
+        "future_actual_gap_pp": 44.8,
+        "direction_accurate": true,
+        "future_if_followed_averted_defaults": 1060.0,
+        "future_if_followed_saved_chargeoff_usd": 96642684.42
+      },
+      {
+        "preset_id": "pause_ProcessingMethod",
+        "title_en": "Pause / Stop 'SBA Express Program' Completely (Trade-Off Test)",
+        "action_type": "pause_segment",
+        "column": "ProcessingMethod",
+        "train_sim_verdict": "LIKELY_LOSS",
+        "train_sim_risk_reduction_pp": 7.57,
+        "train_sim_benefit_prob_pct": 8.5,
+        "train_sim_net_impact": -82478172.53,
+        "future_segment_count": 9634,
+        "future_segment_default_pct": 8.93,
+        "future_segment_healthy_pct": 91.07,
+        "direction_accurate": true
+      }
+    ],
+    "presets_verified_on_part3": [
+      {
+        "preset_id": "replace_BusinessAge",
+        "title_en": "Replace 'Startup, Loan Funds will Open Business' with 'Existing, 5 or more years' (Businessage)",
+        "action_type": "replace_category",
+        "column": "BusinessAge",
+        "train_sim_verdict": "STRONG_GO",
+        "train_sim_risk_reduction_pp": 1.26,
+        "train_sim_benefit_prob_pct": 91.3,
+        "train_sim_net_impact": 4053310.42,
+        "future_from_count": 1390,
+        "future_to_count": 2973,
+        "future_from_default_pct": 9.86,
+        "future_to_default_pct": 3.97,
+        "future_actual_gap_pp": 5.89,
+        "direction_accurate": true,
+        "future_if_followed_averted_defaults": 81.8,
+        "future_if_followed_saved_chargeoff_usd": 6256057.23
+      },
+      {
+        "preset_id": "replace_SBADistrictOffice",
+        "title_en": "Replace 'SOUTH FLORIDA DISTRICT OFFICE' with 'SAN FRANCISCO DISTRICT OFFICE' (Sbadistrictoffice)",
+        "action_type": "replace_category",
+        "column": "SBADistrictOffice",
+        "train_sim_verdict": "STRONG_GO",
+        "train_sim_risk_reduction_pp": 1.43,
+        "train_sim_benefit_prob_pct": 90.9,
+        "train_sim_net_impact": 1817257.11,
+        "future_from_count": 1261,
+        "future_to_count": 1064,
+        "future_from_default_pct": 10.63,
+        "future_to_default_pct": 5.45,
+        "future_actual_gap_pp": 5.18,
+        "direction_accurate": true,
+        "future_if_followed_averted_defaults": 65.3,
+        "future_if_followed_saved_chargeoff_usd": 4994138.59
+      },
+      {
+        "preset_id": "floor_TermInMonths",
+        "title_en": "Raise Minimum 'Terminmonths' to \u2265 84",
+        "action_type": "floor_numeric",
+        "column": "TermInMonths",
+        "train_sim_verdict": "STRONG_GO",
+        "train_sim_risk_reduction_pp": 24.87,
+        "train_sim_benefit_prob_pct": 91.5,
+        "train_sim_net_impact": 78033652.05,
+        "future_affected_count": 1945,
+        "future_safe_count": 17597,
+        "future_affected_default_pct": 59.18,
+        "future_safe_default_pct": 1.78,
+        "future_actual_gap_pp": 57.4,
+        "direction_accurate": true,
+        "future_if_followed_averted_defaults": 1116.4,
+        "future_if_followed_saved_chargeoff_usd": 85382179.56
+      },
+      {
+        "preset_id": "pause_ProcessingMethod",
+        "title_en": "Pause / Stop 'SBA Express Program' Completely (Trade-Off Test)",
+        "action_type": "pause_segment",
+        "column": "ProcessingMethod",
+        "train_sim_verdict": "LIKELY_LOSS",
+        "train_sim_risk_reduction_pp": 7.57,
+        "train_sim_benefit_prob_pct": 8.5,
+        "train_sim_net_impact": -82478172.53,
+        "future_segment_count": 13145,
+        "future_segment_default_pct": 8.76,
+        "future_segment_healthy_pct": 91.24,
+        "direction_accurate": true
+      }
+    ]
+  },
+  "backward_learning_part1_plus_2": {
+    "model_summary": {
+      "label": "part1_plus_2_backward_learned",
+      "train_rows": 25239,
+      "target_col": "LoanStatus",
+      "cost_col": "GrossApproval",
+      "unit_symbol": "$",
+      "playbook_id": "general_enterprise_operations",
+      "operating_model_id": "general_enterprise_operations",
+      "value_chain_coverage_pct": 0.0,
+      "algorithm": "3-Fold Multi-Model Ensemble [HGB(100%)]",
+      "train_oof_auc": 0.973,
+      "train_ece_pct": 0.88,
+      "temporal_backtest_auc_within_train": 0.9818,
+      "temporal_drift_detected_within_train": false,
+      "blocked_leakage_columns": [],
+      "leaked_post_event_cols_if_any": [],
+      "top_drivers": [
+        {
+          "feature": "TermInMonths",
+          "type": "numeric",
+          "auc_drop": 0.4524,
+          "fold_win_count": 3,
+          "fold_total": 3,
+          "is_fold_stable": true,
+          "importance_pct": 91.8
+        },
+        {
+          "feature": "ProcessingMethod",
+          "type": "categorical",
+          "auc_drop": 0.0142,
+          "fold_win_count": 3,
+          "fold_total": 3,
+          "is_fold_stable": true,
+          "importance_pct": 2.9
+        },
+        {
+          "feature": "GrossApproval",
+          "type": "numeric",
+          "auc_drop": 0.0081,
+          "fold_win_count": 3,
+          "fold_total": 3,
+          "is_fold_stable": true,
+          "importance_pct": 1.6
+        },
+        {
+          "feature": "InitialInterestRate",
+          "type": "numeric",
+          "auc_drop": 0.0073,
+          "fold_win_count": 3,
+          "fold_total": 3,
+          "is_fold_stable": true,
+          "importance_pct": 1.5
+        },
+        {
+          "feature": "SBAGuaranteedApproval",
+          "type": "numeric",
+          "auc_drop": 0.0054,
+          "fold_win_count": 2,
+          "fold_total": 3,
+          "is_fold_stable": true,
+          "importance_pct": 1.1
+        },
+        {
+          "feature": "BusinessAge",
+          "type": "categorical",
+          "auc_drop": 0.0022,
+          "fold_win_count": 1,
+          "fold_total": 3,
+          "is_fold_stable": false,
+          "importance_pct": 0.4
+        }
+      ],
+      "strategic_bottleneck": {
+        "segment": "BorrState = AL",
+        "volume": 231,
+        "events": 29,
+        "rate_pct": 12.55,
+        "rest_rate_pct": 6.75,
+        "risk_multiplier": 1.86,
+        "excess_events": 13.4,
+        "is_significant": true,
+        "confounder": {
+          "feature_1": "SBAGuaranteedApproval",
+          "feature_2": "TermInMonths",
+          "pair_correlation": 0.61,
+          "unadjusted_corr_1": -0.07,
+          "unadjusted_corr_2": -0.235,
+          "strata_correlations": [
+            [
+              "(1249.999, 7500.0]",
+              -0.684
+            ],
+            [
+              "(7500.0, 62500.0]",
+              -0.366
+            ],
+            [
+              "(62500.0, 329962.5]",
+              -0.233
+            ],
+            [
+              "(329962.5, 3847500.0]",
+              -0.343
+            ]
+          ]
+        }
+      },
+      "presets": [
+        {
+          "preset_id": "replace_BusinessAge",
+          "icon": "\ud83d\udd04",
+          "title_en": "Replace 'Startup, Loan Funds will Open Business' with 'Existing, 5 or more years' (Businessage)",
+          "title_hi": "'Startup, Loan Funds will Open Business' \u0915\u094b \u0939\u091f\u093e\u0915\u0930 'Existing, 5 or more years' \u0938\u0947 \u092c\u0926\u0932 \u0926\u0947\u0902 (BusinessAge)",
+          "subtitle_en": "Shifts 2,442 records from 9.5% risk cohort to 4.0% best performer.",
+          "subtitle_hi": "2,442 \u0930\u093f\u0915\u0949\u0930\u094d\u0921\u094d\u0938 \u0915\u094b 9.5% \u0930\u093f\u0938\u094d\u0915 \u0938\u0947 4.0% \u0938\u0941\u0930\u0915\u094d\u0937\u093f\u0924 \u0938\u094d\u0924\u0930 \u092a\u0930 \u0936\u093f\u092b\u094d\u091f \u0915\u0930\u0947\u0902\u0964",
+          "decision": {
+            "action_type": "replace_category",
+            "column": "BusinessAge",
+            "from_value": "Startup, Loan Funds will Open Business",
+            "to_value": "Existing, 5 or more years",
+            "description": "Switch BusinessAge from Startup, Loan Funds will Open Business to Existing, 5 or more years"
+          }
+        },
+        {
+          "preset_id": "floor_TermInMonths",
+          "icon": "\ud83d\udcc8",
+          "title_en": "Raise Minimum 'Terminmonths' to \u2265 84",
+          "title_hi": "'TermInMonths' \u0915\u093e \u0928\u094d\u092f\u0942\u0928\u0924\u092e \u0938\u094d\u0924\u0930 84 \u092c\u0922\u093c\u093e\u090f\u0902",
+          "subtitle_en": "Low values (< 84) fail at 37.8% vs 1.0% at or above 84.",
+          "subtitle_hi": "84 \u0938\u0947 \u0928\u0940\u091a\u0947 \u0916\u0930\u093e\u092c\u0940 37.8% \u0939\u0948, \u090a\u092a\u0930 \u0938\u093f\u0930\u094d\u092b\u093c 1.0%\u0964",
+          "decision": {
+            "action_type": "floor_numeric",
+            "column": "TermInMonths",
+            "value": 84.0,
+            "description": "Raise floor of TermInMonths to 84"
+          }
+        },
+        {
+          "preset_id": "pause_ProcessingMethod",
+          "icon": "\u23f8\ufe0f",
+          "title_en": "Pause / Stop 'SBA Express Program' Completely (Trade-Off Test)",
+          "title_hi": "'SBA Express Program' \u0915\u094b \u092a\u0942\u0930\u0940 \u0924\u0930\u0939 \u092c\u0902\u0926 \u0915\u0930\u0947\u0902 (\u0928\u092b\u093c\u093e \u092c\u0928\u093e\u092e \u0928\u0941\u0915\u0938\u093e\u0928 \u091f\u0947\u0938\u094d\u091f)",
+          "subtitle_en": "Honest CFO test: does shutting it down save more than the healthy profit you give up?",
+          "subtitle_hi": "\u0908\u092e\u093e\u0928\u0926\u093e\u0930 \u091c\u093e\u0901\u091a: \u0915\u094d\u092f\u093e \u0907\u0938\u0947 \u092c\u0902\u0926 \u0915\u0930\u0928\u0947 \u0938\u0947 \u0928\u0941\u0915\u0938\u093e\u0928 \u092c\u091a\u0947\u0917\u093e \u092f\u093e \u0905\u091a\u094d\u091b\u0947 \u0911\u0930\u094d\u0921\u0930 \u091b\u0942\u091f\u0928\u0947 \u0915\u093e \u0918\u093e\u091f\u093e \u091c\u093c\u094d\u092f\u093e\u0926\u093e \u0939\u094b\u0917\u093e?",
+          "decision": {
+            "action_type": "pause_segment",
+            "column": "ProcessingMethod",
+            "from_value": "SBA Express Program",
+            "description": "Pause/exclude ProcessingMethod = SBA Express Program"
+          }
+        }
+      ],
+      "boardroom_advice": {
+        "top_drivers_verdict": "SUPPORTED_BY_DATA",
+        "top_drivers_headline": "Your data backs focusing on Terminmonths (92% AI driver share). Start with a controlled 14-day pilot on the highest-risk loan accounts and track real results.",
+        "shutdown_verdict": "REFUTED_BY_DATA",
+        "shutdown_headline": "Shutting down 'AL' completely will hurt your business more than it helps (-$11,769,221.92 net impact). Keep it running and fix the root cause instead.",
+        "blindspots_flagged": [
+          "Competitor actions & local rival pricing are not recorded in your uploaded data.",
+          "[Upstream Sourcing & Supply Origin] Columns for `sourcing_procurement` are missing from this upload \u2014 verify operational reality directly before large CapEx.",
+          "[Inventory / Capacity Readiness] Columns for `inbound_inventory_storage` are missing from this upload \u2014 verify operational reality directly before large CapEx."
+        ]
+      }
+    },
+    "on_part3_2016_2019": {
+      "rows": 19542,
+      "actual_default_rate_pct": 7.49,
+      "actual_default_count": 1464,
+      "predicted_mean_rate_pct": 6.03,
+      "calibration_bias_pp": -1.46,
+      "abs_calibration_err_pp": 1.46,
+      "ece_pct": 1.52,
+      "sealed_auc": 0.9484,
+      "top20_default_pct": 32.85,
+      "bottom20_default_pct": 0.08,
+      "top20_vs_bot20_lift_x": 65.69
+    },
+    "presets_verified_on_part3": [
+      {
+        "preset_id": "replace_BusinessAge",
+        "title_en": "Replace 'Startup, Loan Funds will Open Business' with 'Existing, 5 or more years' (Businessage)",
+        "action_type": "replace_category",
+        "column": "BusinessAge",
+        "train_sim_verdict": "STRONG_GO",
+        "train_sim_risk_reduction_pp": 1.67,
+        "train_sim_benefit_prob_pct": 91.5,
+        "train_sim_net_impact": 10907510.13,
+        "future_from_count": 1390,
+        "future_to_count": 2973,
+        "future_from_default_pct": 9.86,
+        "future_to_default_pct": 3.97,
+        "future_actual_gap_pp": 5.89,
+        "direction_accurate": true,
+        "future_if_followed_averted_defaults": 81.8,
+        "future_if_followed_saved_chargeoff_usd": 6256057.23
+      },
+      {
+        "preset_id": "floor_TermInMonths",
+        "title_en": "Raise Minimum 'Terminmonths' to \u2265 84",
+        "action_type": "floor_numeric",
+        "column": "TermInMonths",
+        "train_sim_verdict": "STRONG_GO",
+        "train_sim_risk_reduction_pp": 35.09,
+        "train_sim_benefit_prob_pct": 91.5,
+        "train_sim_net_impact": 179241938.64,
+        "future_affected_count": 1945,
+        "future_safe_count": 17597,
+        "future_affected_default_pct": 59.18,
+        "future_safe_default_pct": 1.78,
+        "future_actual_gap_pp": 57.4,
+        "direction_accurate": true,
+        "future_if_followed_averted_defaults": 1116.4,
+        "future_if_followed_saved_chargeoff_usd": 85382179.56
+      },
+      {
+        "preset_id": "pause_ProcessingMethod",
+        "title_en": "Pause / Stop 'SBA Express Program' Completely (Trade-Off Test)",
+        "action_type": "pause_segment",
+        "column": "ProcessingMethod",
+        "train_sim_verdict": "LIKELY_LOSS",
+        "train_sim_risk_reduction_pp": 8.15,
+        "train_sim_benefit_prob_pct": 8.5,
+        "train_sim_net_impact": -172822398.37,
+        "future_segment_count": 13145,
+        "future_segment_default_pct": 8.76,
+        "future_segment_healthy_pct": 91.24,
+        "direction_accurate": true
+      }
+    ],
+    "backward_learning_auc_gain_on_part3": 0.0231,
+    "backward_learning_cal_err_delta_pp": -0.6
+  },
+  "what_if_growth_and_savings": {
+    "part2_using_frozen_part1_brain": {
+      "total_actual_loans": 16277,
+      "total_actual_defaults": 1191,
+      "total_actual_chargeoff_usd": 108586261.46,
+      "brain_top20_risk_bucket_loans": 3256,
+      "brain_top20_actual_defaults_captured": 1152,
+      "brain_top20_default_capture_share_pct": 96.7,
+      "brain_top20_actual_default_rate_pct": 35.38,
+      "brain_top20_actual_chargeoff_usd": 99430568.29,
+      "brain_top20_chargeoff_capture_share_pct": 91.6,
+      "brain_top20_healthy_principal_at_risk_if_banned_usd": 590287600.0,
+      "surgical_40pct_compression_averted_defaults": 456.9,
+      "surgical_40pct_compression_saved_usd": 39435613.41
+    },
+    "part3_using_frozen_part1_brain": {
+      "total_actual_loans": 19542,
+      "total_actual_defaults": 1464,
+      "total_actual_chargeoff_usd": 111966598.78,
+      "brain_top20_risk_bucket_loans": 3909,
+      "brain_top20_actual_defaults_captured": 1279,
+      "brain_top20_default_capture_share_pct": 87.4,
+      "brain_top20_actual_default_rate_pct": 32.72,
+      "brain_top20_actual_chargeoff_usd": 102396304.91,
+      "brain_top20_chargeoff_capture_share_pct": 91.5,
+      "brain_top20_healthy_principal_at_risk_if_banned_usd": 854811100.0,
+      "surgical_40pct_compression_averted_defaults": 493.1,
+      "surgical_40pct_compression_saved_usd": 39477418.26
+    },
+    "part3_using_backward_learned_p12_brain": {
+      "total_actual_loans": 19542,
+      "total_actual_defaults": 1464,
+      "total_actual_chargeoff_usd": 111966598.78,
+      "brain_top20_risk_bucket_loans": 3909,
+      "brain_top20_actual_defaults_captured": 1284,
+      "brain_top20_default_capture_share_pct": 87.7,
+      "brain_top20_actual_default_rate_pct": 32.85,
+      "brain_top20_actual_chargeoff_usd": 103538526.96,
+      "brain_top20_chargeoff_capture_share_pct": 92.5,
+      "brain_top20_healthy_principal_at_risk_if_banned_usd": 594674800.0,
+      "surgical_40pct_compression_averted_defaults": 495.6,
+      "surgical_40pct_compression_saved_usd": 39963936.11
+    }
+  },
+  "strict_day0_no_term_ablation": {
+    "part1_summary": {
+      "label": "part1_strict_day0",
+      "train_rows": 8962,
+      "target_col": "LoanStatus",
+      "cost_col": "GrossApproval",
+      "unit_symbol": "$",
+      "playbook_id": "general_enterprise_operations",
+      "operating_model_id": "general_enterprise_operations",
+      "value_chain_coverage_pct": 0.0,
+      "algorithm": "3-Fold Multi-Model Ensemble [HGB(35%) + ExtraTrees(65%)]",
+      "train_oof_auc": 0.6505,
+      "train_ece_pct": 0.44,
+      "temporal_backtest_auc_within_train": 0.6341,
+      "temporal_drift_detected_within_train": false,
+      "blocked_leakage_columns": [],
+      "leaked_post_event_cols_if_any": [],
+      "top_drivers": [
+        {
+          "feature": "NaicsDescription",
+          "type": "categorical",
+          "auc_drop": 0.041,
+          "fold_win_count": 2,
+          "fold_total": 3,
+          "is_fold_stable": true,
+          "importance_pct": 33.7
+        },
+        {
+          "feature": "BusinessAge",
+          "type": "categorical",
+          "auc_drop": 0.0181,
+          "fold_win_count": 3,
+          "fold_total": 3,
+          "is_fold_stable": true,
+          "importance_pct": 14.9
+        },
+        {
+          "feature": "ProjectCounty",
+          "type": "categorical",
+          "auc_drop": 0.0156,
+          "fold_win_count": 3,
+          "fold_total": 3,
+          "is_fold_stable": true,
+          "importance_pct": 12.8
+        },
+        {
+          "feature": "FixedorVariableInterestInd",
+          "type": "categorical",
+          "auc_drop": 0.0111,
+          "fold_win_count": 3,
+          "fold_total": 3,
+          "is_fold_stable": true,
+          "importance_pct": 9.1
+        },
+        {
+          "feature": "InitialInterestRate",
+          "type": "numeric",
+          "auc_drop": 0.0098,
+          "fold_win_count": 3,
+          "fold_total": 3,
+          "is_fold_stable": true,
+          "importance_pct": 8.1
+        },
+        {
+          "feature": "SBADistrictOffice",
+          "type": "categorical",
+          "auc_drop": 0.0072,
+          "fold_win_count": 1,
+          "fold_total": 3,
+          "is_fold_stable": false,
+          "importance_pct": 5.9
+        }
+      ],
+      "strategic_bottleneck": {
+        "segment": "BusinessAge = Startup, Loan Funds will Open Business",
+        "volume": 1005,
+        "events": 90,
+        "rate_pct": 8.96,
+        "rest_rate_pct": 5.49,
+        "risk_multiplier": 1.63,
+        "excess_events": 34.8,
+        "is_significant": true,
+        "confounder": null
+      },
+      "presets": [
+        {
+          "preset_id": "replace_BusinessAge",
+          "icon": "\ud83d\udd04",
+          "title_en": "Replace 'Startup, Loan Funds will Open Business' with 'Existing, 5 or more years' (Businessage)",
+          "title_hi": "'Startup, Loan Funds will Open Business' \u0915\u094b \u0939\u091f\u093e\u0915\u0930 'Existing, 5 or more years' \u0938\u0947 \u092c\u0926\u0932 \u0926\u0947\u0902 (BusinessAge)",
+          "subtitle_en": "Shifts 1,005 records from 9.0% risk cohort to 4.5% best performer.",
+          "subtitle_hi": "1,005 \u0930\u093f\u0915\u0949\u0930\u094d\u0921\u094d\u0938 \u0915\u094b 9.0% \u0930\u093f\u0938\u094d\u0915 \u0938\u0947 4.5% \u0938\u0941\u0930\u0915\u094d\u0937\u093f\u0924 \u0938\u094d\u0924\u0930 \u092a\u0930 \u0936\u093f\u092b\u094d\u091f \u0915\u0930\u0947\u0902\u0964",
+          "decision": {
+            "action_type": "replace_category",
+            "column": "BusinessAge",
+            "from_value": "Startup, Loan Funds will Open Business",
+            "to_value": "Existing, 5 or more years",
+            "description": "Switch BusinessAge from Startup, Loan Funds will Open Business to Existing, 5 or more years"
+          }
+        },
+        {
+          "preset_id": "replace_SBADistrictOffice",
+          "icon": "\ud83d\udd04",
+          "title_en": "Replace 'SOUTH FLORIDA DISTRICT OFFICE' with 'SAN FRANCISCO DISTRICT OFFICE' (Sbadistrictoffice)",
+          "title_hi": "'SOUTH FLORIDA DISTRICT OFFICE' \u0915\u094b \u0939\u091f\u093e\u0915\u0930 'SAN FRANCISCO DISTRICT OFFICE' \u0938\u0947 \u092c\u0926\u0932 \u0926\u0947\u0902 (SBADistrictOffice)",
+          "subtitle_en": "Shifts 438 records from 7.5% risk cohort to 2.6% best performer.",
+          "subtitle_hi": "438 \u0930\u093f\u0915\u0949\u0930\u094d\u0921\u094d\u0938 \u0915\u094b 7.5% \u0930\u093f\u0938\u094d\u0915 \u0938\u0947 2.6% \u0938\u0941\u0930\u0915\u094d\u0937\u093f\u0924 \u0938\u094d\u0924\u0930 \u092a\u0930 \u0936\u093f\u092b\u094d\u091f \u0915\u0930\u0947\u0902\u0964",
+          "decision": {
+            "action_type": "replace_category",
+            "column": "SBADistrictOffice",
+            "from_value": "SOUTH FLORIDA DISTRICT OFFICE",
+            "to_value": "SAN FRANCISCO DISTRICT OFFICE",
+            "description": "Switch SBADistrictOffice from SOUTH FLORIDA DISTRICT OFFICE to SAN FRANCISCO DISTRICT OFFICE"
+          }
+        },
+        {
+          "preset_id": "pause_NaicsDescription",
+          "icon": "\u23f8\ufe0f",
+          "title_en": "Pause / Stop 'Offices of Certified Public Accountants' Completely (Trade-Off Test)",
+          "title_hi": "'Offices of Certified Public Accountants' \u0915\u094b \u092a\u0942\u0930\u0940 \u0924\u0930\u0939 \u092c\u0902\u0926 \u0915\u0930\u0947\u0902 (\u0928\u092b\u093c\u093e \u092c\u0928\u093e\u092e \u0928\u0941\u0915\u0938\u093e\u0928 \u091f\u0947\u0938\u094d\u091f)",
+          "subtitle_en": "Honest CFO test: does shutting it down save more than the healthy profit you give up?",
+          "subtitle_hi": "\u0908\u092e\u093e\u0928\u0926\u093e\u0930 \u091c\u093e\u0901\u091a: \u0915\u094d\u092f\u093e \u0907\u0938\u0947 \u092c\u0902\u0926 \u0915\u0930\u0928\u0947 \u0938\u0947 \u0928\u0941\u0915\u0938\u093e\u0928 \u092c\u091a\u0947\u0917\u093e \u092f\u093e \u0905\u091a\u094d\u091b\u0947 \u0911\u0930\u094d\u0921\u0930 \u091b\u0942\u091f\u0928\u0947 \u0915\u093e \u0918\u093e\u091f\u093e \u091c\u093c\u094d\u092f\u093e\u0926\u093e \u0939\u094b\u0917\u093e?",
+          "decision": {
+            "action_type": "pause_segment",
+            "column": "NaicsDescription",
+            "from_value": "Offices of Certified Public Accountants",
+            "description": "Pause/exclude NaicsDescription = Offices of Certified Public Accountants"
+          }
+        }
+      ],
+      "boardroom_advice": {
+        "top_drivers_verdict": "SUPPORTED_BY_DATA",
+        "top_drivers_headline": "Your data backs focusing on Naicsdescription (34% AI driver share). Start with a controlled 14-day pilot on the highest-risk loan accounts and track real results.",
+        "shutdown_verdict": "REFUTED_BY_DATA",
+        "shutdown_headline": "Shutting down 'Startup, Loan Funds will Open Business' completely will hurt your business more than it helps (-$125,575,805.18 net impact). Keep it running and fix the root cause instead.",
+        "blindspots_flagged": [
+          "Competitor actions & local rival pricing are not recorded in your uploaded data.",
+          "[Upstream Sourcing & Supply Origin] Columns for `sourcing_procurement` are missing from this upload \u2014 verify operational reality directly before large CapEx.",
+          "[Inventory / Capacity Readiness] Columns for `inbound_inventory_storage` are missing from this upload \u2014 verify operational reality directly before large CapEx."
+        ]
+      }
+    },
+    "part12_summary": {
+      "label": "part12_strict_day0",
+      "train_rows": 25239,
+      "target_col": "LoanStatus",
+      "cost_col": "GrossApproval",
+      "unit_symbol": "$",
+      "playbook_id": "general_enterprise_operations",
+      "operating_model_id": "general_enterprise_operations",
+      "value_chain_coverage_pct": 0.0,
+      "algorithm": "3-Fold Multi-Model Ensemble [HGB(20%) + ExtraTrees(35%) + Logistic(45%)]",
+      "train_oof_auc": 0.6869,
+      "train_ece_pct": 0.47,
+      "temporal_backtest_auc_within_train": 0.6161,
+      "temporal_drift_detected_within_train": false,
+      "blocked_leakage_columns": [],
+      "leaked_post_event_cols_if_any": [],
+      "top_drivers": [
+        {
+          "feature": "NaicsDescription",
+          "type": "categorical",
+          "auc_drop": 0.0366,
+          "fold_win_count": 3,
+          "fold_total": 3,
+          "is_fold_stable": true,
+          "importance_pct": 27.8
+        },
+        {
+          "feature": "InitialInterestRate",
+          "type": "numeric",
+          "auc_drop": 0.0302,
+          "fold_win_count": 3,
+          "fold_total": 3,
+          "is_fold_stable": true,
+          "importance_pct": 22.9
+        },
+        {
+          "feature": "RevolverStatus",
+          "type": "categorical",
+          "auc_drop": 0.0181,
+          "fold_win_count": 3,
+          "fold_total": 3,
+          "is_fold_stable": true,
+          "importance_pct": 13.7
+        },
+        {
+          "feature": "BusinessType",
+          "type": "categorical",
+          "auc_drop": 0.0086,
+          "fold_win_count": 2,
+          "fold_total": 3,
+          "is_fold_stable": true,
+          "importance_pct": 6.5
+        },
+        {
+          "feature": "BusinessAge",
+          "type": "categorical",
+          "auc_drop": 0.0073,
+          "fold_win_count": 3,
+          "fold_total": 3,
+          "is_fold_stable": true,
+          "importance_pct": 5.5
+        },
+        {
+          "feature": "ProjectCounty",
+          "type": "categorical",
+          "auc_drop": 0.0066,
+          "fold_win_count": 3,
+          "fold_total": 3,
+          "is_fold_stable": true,
+          "importance_pct": 5.0
+        }
+      ],
+      "strategic_bottleneck": {
+        "segment": "BorrState = AL",
+        "volume": 231,
+        "events": 29,
+        "rate_pct": 12.55,
+        "rest_rate_pct": 6.75,
+        "risk_multiplier": 1.86,
+        "excess_events": 13.4,
+        "is_significant": true,
+        "confounder": {
+          "feature_1": "SBAGuaranteedApproval",
+          "feature_2": "InitialInterestRate",
+          "pair_correlation": -0.457,
+          "unadjusted_corr_1": -0.07,
+          "unadjusted_corr_2": 0.101,
+          "strata_correlations": [
+            [
+              "(1249.999, 7500.0]",
+              0.086
+            ],
+            [
+              "(7500.0, 62500.0]",
+              0.033
+            ],
+            [
+              "(62500.0, 329962.5]",
+              0.05
+            ],
+            [
+              "(329962.5, 3847500.0]",
+              0.116
+            ]
+          ]
+        }
+      },
+      "presets": [
+        {
+          "preset_id": "replace_BusinessType",
+          "icon": "\ud83d\udd04",
+          "title_en": "Replace 'INDIVIDUAL' with 'PARTNERSHIP' (Businesstype)",
+          "title_hi": "'INDIVIDUAL' \u0915\u094b \u0939\u091f\u093e\u0915\u0930 'PARTNERSHIP' \u0938\u0947 \u092c\u0926\u0932 \u0926\u0947\u0902 (BusinessType)",
+          "subtitle_en": "Shifts 3,150 records from 9.6% risk cohort to 2.0% best performer.",
+          "subtitle_hi": "3,150 \u0930\u093f\u0915\u0949\u0930\u094d\u0921\u094d\u0938 \u0915\u094b 9.6% \u0930\u093f\u0938\u094d\u0915 \u0938\u0947 2.0% \u0938\u0941\u0930\u0915\u094d\u0937\u093f\u0924 \u0938\u094d\u0924\u0930 \u092a\u0930 \u0936\u093f\u092b\u094d\u091f \u0915\u0930\u0947\u0902\u0964",
+          "decision": {
+            "action_type": "replace_category",
+            "column": "BusinessType",
+            "from_value": "INDIVIDUAL",
+            "to_value": "PARTNERSHIP",
+            "description": "Switch BusinessType from INDIVIDUAL to PARTNERSHIP"
+          }
+        },
+        {
+          "preset_id": "replace_BusinessAge",
+          "icon": "\ud83d\udd04",
+          "title_en": "Replace 'Startup, Loan Funds will Open Business' with 'Existing, 5 or more years' (Businessage)",
+          "title_hi": "'Startup, Loan Funds will Open Business' \u0915\u094b \u0939\u091f\u093e\u0915\u0930 'Existing, 5 or more years' \u0938\u0947 \u092c\u0926\u0932 \u0926\u0947\u0902 (BusinessAge)",
+          "subtitle_en": "Shifts 2,442 records from 9.5% risk cohort to 4.0% best performer.",
+          "subtitle_hi": "2,442 \u0930\u093f\u0915\u0949\u0930\u094d\u0921\u094d\u0938 \u0915\u094b 9.5% \u0930\u093f\u0938\u094d\u0915 \u0938\u0947 4.0% \u0938\u0941\u0930\u0915\u094d\u0937\u093f\u0924 \u0938\u094d\u0924\u0930 \u092a\u0930 \u0936\u093f\u092b\u094d\u091f \u0915\u0930\u0947\u0902\u0964",
+          "decision": {
+            "action_type": "replace_category",
+            "column": "BusinessAge",
+            "from_value": "Startup, Loan Funds will Open Business",
+            "to_value": "Existing, 5 or more years",
+            "description": "Switch BusinessAge from Startup, Loan Funds will Open Business to Existing, 5 or more years"
+          }
+        },
+        {
+          "preset_id": "cap_InitialInterestRate",
+          "icon": "\ud83d\udee1\ufe0f",
+          "title_en": "Cap 'Initialinterestrate' at \u2264 8.25",
+          "title_hi": "'InitialInterestRate' \u0915\u0940 \u0905\u0927\u093f\u0915\u0924\u092e \u0938\u0940\u092e\u093e 8.25 \u0924\u092f \u0915\u0930\u0947\u0902",
+          "subtitle_en": "High values (> 8.25) fail at 10.3% vs 5.3% in lower band.",
+          "subtitle_hi": "8.25 \u0938\u0947 \u090a\u092a\u0930 \u0916\u0930\u093e\u092c\u0940 10.3% \u0939\u0948, \u091c\u092c\u0915\u093f \u0928\u0940\u091a\u0947 \u0938\u093f\u0930\u094d\u092b\u093c 5.3%\u0964",
+          "decision": {
+            "action_type": "cap_numeric",
+            "column": "InitialInterestRate",
+            "value": 8.25,
+            "description": "Cap InitialInterestRate at maximum 8.25"
+          }
+        },
+        {
+          "preset_id": "pause_NaicsDescription",
+          "icon": "\u23f8\ufe0f",
+          "title_en": "Pause / Stop 'Offices of Physicians (except Mental Health Specialists)' Completely (Trade-Off Test)",
+          "title_hi": "'Offices of Physicians (except Mental Health Specialists)' \u0915\u094b \u092a\u0942\u0930\u0940 \u0924\u0930\u0939 \u092c\u0902\u0926 \u0915\u0930\u0947\u0902 (\u0928\u092b\u093c\u093e \u092c\u0928\u093e\u092e \u0928\u0941\u0915\u0938\u093e\u0928 \u091f\u0947\u0938\u094d\u091f)",
+          "subtitle_en": "Honest CFO test: does shutting it down save more than the healthy profit you give up?",
+          "subtitle_hi": "\u0908\u092e\u093e\u0928\u0926\u093e\u0930 \u091c\u093e\u0901\u091a: \u0915\u094d\u092f\u093e \u0907\u0938\u0947 \u092c\u0902\u0926 \u0915\u0930\u0928\u0947 \u0938\u0947 \u0928\u0941\u0915\u0938\u093e\u0928 \u092c\u091a\u0947\u0917\u093e \u092f\u093e \u0905\u091a\u094d\u091b\u0947 \u0911\u0930\u094d\u0921\u0930 \u091b\u0942\u091f\u0928\u0947 \u0915\u093e \u0918\u093e\u091f\u093e \u091c\u093c\u094d\u092f\u093e\u0926\u093e \u0939\u094b\u0917\u093e?",
+          "decision": {
+            "action_type": "pause_segment",
+            "column": "NaicsDescription",
+            "from_value": "Offices of Physicians (except Mental Health Specialists)",
+            "description": "Pause/exclude NaicsDescription = Offices of Physicians (except Mental Health Specialists)"
+          }
+        }
+      ],
+      "boardroom_advice": {
+        "top_drivers_verdict": "SUPPORTED_BY_DATA",
+        "top_drivers_headline": "Your data backs focusing on Naicsdescription (28% AI driver share). Start with a controlled 14-day pilot on the highest-risk loan accounts and track real results.",
+        "shutdown_verdict": "REFUTED_BY_DATA",
+        "shutdown_headline": "Shutting down 'AL' completely will hurt your business more than it helps (-$11,738,706.63 net impact). Keep it running and fix the root cause instead.",
+        "blindspots_flagged": [
+          "Competitor actions & local rival pricing are not recorded in your uploaded data.",
+          "[Upstream Sourcing & Supply Origin] Columns for `sourcing_procurement` are missing from this upload \u2014 verify operational reality directly before large CapEx.",
+          "[Inventory / Capacity Readiness] Columns for `inbound_inventory_storage` are missing from this upload \u2014 verify operational reality directly before large CapEx."
+        ]
+      }
+    },
+    "p1_on_part2": {
+      "rows": 16277,
+      "actual_default_rate_pct": 7.32,
+      "actual_default_count": 1191,
+      "predicted_mean_rate_pct": 5.44,
+      "calibration_bias_pp": -1.88,
+      "abs_calibration_err_pp": 1.88,
+      "ece_pct": 2.11,
+      "sealed_auc": 0.6432,
+      "top20_default_pct": 10.78,
+      "bottom20_default_pct": 1.57,
+      "top20_vs_bot20_lift_x": 6.88
+    },
+    "p1_on_part3": {
+      "rows": 19542,
+      "actual_default_rate_pct": 7.49,
+      "actual_default_count": 1464,
+      "predicted_mean_rate_pct": 5.77,
+      "calibration_bias_pp": -1.72,
+      "abs_calibration_err_pp": 1.72,
+      "ece_pct": 1.84,
+      "sealed_auc": 0.6133,
+      "top20_default_pct": 10.51,
+      "bottom20_default_pct": 2.51,
+      "top20_vs_bot20_lift_x": 4.19
+    },
+    "p12_on_part3": {
+      "rows": 19542,
+      "actual_default_rate_pct": 7.49,
+      "actual_default_count": 1464,
+      "predicted_mean_rate_pct": 10.29,
+      "calibration_bias_pp": 2.8,
+      "abs_calibration_err_pp": 2.8,
+      "ece_pct": 3.38,
+      "sealed_auc": 0.6535,
+      "top20_default_pct": 14.15,
+      "bottom20_default_pct": 2.66,
+      "top20_vs_bot20_lift_x": 5.32
+    },
+    "backward_learning_auc_gain": 0.0402,
+    "p1_presets_on_part2": [
+      {
+        "preset_id": "replace_BusinessAge",
+        "title_en": "Replace 'Startup, Loan Funds will Open Business' with 'Existing, 5 or more years' (Businessage)",
+        "action_type": "replace_category",
+        "column": "BusinessAge",
+        "train_sim_verdict": "PILOT_FIRST",
+        "train_sim_risk_reduction_pp": 1.61,
+        "train_sim_benefit_prob_pct": 72.0,
+        "train_sim_net_impact": 5769392.2,
+        "future_from_count": 1437,
+        "future_to_count": 4608,
+        "future_from_default_pct": 9.88,
+        "future_to_default_pct": 3.71,
+        "future_actual_gap_pp": 6.17,
+        "direction_accurate": true,
+        "future_if_followed_averted_defaults": 88.7,
+        "future_if_followed_saved_chargeoff_usd": 8086986.89
+      },
+      {
+        "preset_id": "replace_SBADistrictOffice",
+        "title_en": "Replace 'SOUTH FLORIDA DISTRICT OFFICE' with 'SAN FRANCISCO DISTRICT OFFICE' (Sbadistrictoffice)",
+        "action_type": "replace_category",
+        "column": "SBADistrictOffice",
+        "train_sim_verdict": "PILOT_FIRST",
+        "train_sim_risk_reduction_pp": 1.63,
+        "train_sim_benefit_prob_pct": 67.4,
+        "train_sim_net_impact": 2438886.09,
+        "future_from_count": 1037,
+        "future_to_count": 1123,
+        "future_from_default_pct": 11.76,
+        "future_to_default_pct": 4.27,
+        "future_actual_gap_pp": 7.49,
+        "direction_accurate": true,
+        "future_if_followed_averted_defaults": 77.7,
+        "future_if_followed_saved_chargeoff_usd": 7084091.11
+      },
+      {
+        "preset_id": "pause_NaicsDescription",
+        "title_en": "Pause / Stop 'Offices of Certified Public Accountants' Completely (Trade-Off Test)",
+        "action_type": "pause_segment",
+        "column": "NaicsDescription",
+        "train_sim_verdict": "LIKELY_LOSS",
+        "train_sim_risk_reduction_pp": 7.06,
+        "train_sim_benefit_prob_pct": 25.6,
+        "train_sim_net_impact": -15571017.44,
+        "future_segment_count": 184,
+        "future_segment_default_pct": 5.98,
+        "future_segment_healthy_pct": 94.02,
+        "direction_accurate": true
+      }
+    ],
+    "p1_presets_on_part3": [
+      {
+        "preset_id": "replace_BusinessAge",
+        "title_en": "Replace 'Startup, Loan Funds will Open Business' with 'Existing, 5 or more years' (Businessage)",
+        "action_type": "replace_category",
+        "column": "BusinessAge",
+        "train_sim_verdict": "PILOT_FIRST",
+        "train_sim_risk_reduction_pp": 1.61,
+        "train_sim_benefit_prob_pct": 72.0,
+        "train_sim_net_impact": 5769392.2,
+        "future_from_count": 1390,
+        "future_to_count": 2973,
+        "future_from_default_pct": 9.86,
+        "future_to_default_pct": 3.97,
+        "future_actual_gap_pp": 5.89,
+        "direction_accurate": true,
+        "future_if_followed_averted_defaults": 81.8,
+        "future_if_followed_saved_chargeoff_usd": 6256057.23
+      },
+      {
+        "preset_id": "replace_SBADistrictOffice",
+        "title_en": "Replace 'SOUTH FLORIDA DISTRICT OFFICE' with 'SAN FRANCISCO DISTRICT OFFICE' (Sbadistrictoffice)",
+        "action_type": "replace_category",
+        "column": "SBADistrictOffice",
+        "train_sim_verdict": "PILOT_FIRST",
+        "train_sim_risk_reduction_pp": 1.63,
+        "train_sim_benefit_prob_pct": 67.4,
+        "train_sim_net_impact": 2438886.09,
+        "future_from_count": 1261,
+        "future_to_count": 1064,
+        "future_from_default_pct": 10.63,
+        "future_to_default_pct": 5.45,
+        "future_actual_gap_pp": 5.18,
+        "direction_accurate": true,
+        "future_if_followed_averted_defaults": 65.3,
+        "future_if_followed_saved_chargeoff_usd": 4994138.59
+      },
+      {
+        "preset_id": "pause_NaicsDescription",
+        "title_en": "Pause / Stop 'Offices of Certified Public Accountants' Completely (Trade-Off Test)",
+        "action_type": "pause_segment",
+        "column": "NaicsDescription",
+        "train_sim_verdict": "LIKELY_LOSS",
+        "train_sim_risk_reduction_pp": 7.06,
+        "train_sim_benefit_prob_pct": 25.6,
+        "train_sim_net_impact": -15571017.44,
+        "future_segment_count": 69,
+        "future_segment_default_pct": 5.8,
+        "future_segment_healthy_pct": 94.2,
+        "direction_accurate": true
+      }
+    ],
+    "p12_presets_on_part3": [
+      {
+        "preset_id": "replace_BusinessType",
+        "title_en": "Replace 'INDIVIDUAL' with 'PARTNERSHIP' (Businesstype)",
+        "action_type": "replace_category",
+        "column": "BusinessType",
+        "train_sim_verdict": "PILOT_FIRST",
+        "train_sim_risk_reduction_pp": 3.08,
+        "train_sim_benefit_prob_pct": 70.5,
+        "train_sim_net_impact": 5142987.38,
+        "future_from_count": 2564,
+        "future_to_count": 437,
+        "future_from_default_pct": 8.89,
+        "future_to_default_pct": 3.43,
+        "future_actual_gap_pp": 5.46,
+        "direction_accurate": true,
+        "future_if_followed_averted_defaults": 140.0,
+        "future_if_followed_saved_chargeoff_usd": 10707188.41
+      },
+      {
+        "preset_id": "replace_BusinessAge",
+        "title_en": "Replace 'Startup, Loan Funds will Open Business' with 'Existing, 5 or more years' (Businessage)",
+        "action_type": "replace_category",
+        "column": "BusinessAge",
+        "train_sim_verdict": "PILOT_FIRST",
+        "train_sim_risk_reduction_pp": 2.22,
+        "train_sim_benefit_prob_pct": 75.8,
+        "train_sim_net_impact": 18705078.53,
+        "future_from_count": 1390,
+        "future_to_count": 2973,
+        "future_from_default_pct": 9.86,
+        "future_to_default_pct": 3.97,
+        "future_actual_gap_pp": 5.89,
+        "direction_accurate": true,
+        "future_if_followed_averted_defaults": 81.8,
+        "future_if_followed_saved_chargeoff_usd": 6256057.23
+      },
+      {
+        "preset_id": "cap_InitialInterestRate",
+        "title_en": "Cap 'Initialinterestrate' at \u2264 8.25",
+        "action_type": "cap_numeric",
+        "column": "InitialInterestRate",
+        "train_sim_verdict": "PILOT_FIRST",
+        "train_sim_risk_reduction_pp": 1.84,
+        "train_sim_benefit_prob_pct": 76.5,
+        "train_sim_net_impact": 1622048.77,
+        "future_affected_count": 10819,
+        "future_safe_count": 8723,
+        "future_affected_default_pct": 9.65,
+        "future_safe_default_pct": 4.81,
+        "future_actual_gap_pp": 4.83,
+        "direction_accurate": true,
+        "future_if_followed_averted_defaults": 523.1,
+        "future_if_followed_saved_chargeoff_usd": 40006644.69
+      },
+      {
+        "preset_id": "pause_NaicsDescription",
+        "title_en": "Pause / Stop 'Offices of Physicians (except Mental Health Specialists)' Completely (Trade-Off Test)",
+        "action_type": "pause_segment",
+        "column": "NaicsDescription",
+        "train_sim_verdict": "LIKELY_LOSS",
+        "train_sim_risk_reduction_pp": 4.0,
+        "train_sim_benefit_prob_pct": 23.5,
+        "train_sim_net_impact": -135563145.49,
+        "future_segment_count": 141,
+        "future_segment_default_pct": 1.42,
+        "future_segment_healthy_pct": 98.58,
+        "direction_accurate": true
+      }
+    ],
+    "what_if_p2_from_p1": {
+      "total_actual_loans": 16277,
+      "total_actual_defaults": 1191,
+      "total_actual_chargeoff_usd": 108586261.46,
+      "brain_top20_risk_bucket_loans": 3256,
+      "brain_top20_actual_defaults_captured": 351,
+      "brain_top20_default_capture_share_pct": 29.5,
+      "brain_top20_actual_default_rate_pct": 10.78,
+      "brain_top20_actual_chargeoff_usd": 25013229.71,
+      "brain_top20_chargeoff_capture_share_pct": 23.0,
+      "brain_top20_healthy_principal_at_risk_if_banned_usd": 218754800.0,
+      "surgical_40pct_compression_averted_defaults": 56.4,
+      "surgical_40pct_compression_saved_usd": 4019219.82
+    },
+    "what_if_p3_from_p1": {
+      "total_actual_loans": 19542,
+      "total_actual_defaults": 1464,
+      "total_actual_chargeoff_usd": 111966598.78,
+      "brain_top20_risk_bucket_loans": 3909,
+      "brain_top20_actual_defaults_captured": 411,
+      "brain_top20_default_capture_share_pct": 28.1,
+      "brain_top20_actual_default_rate_pct": 10.51,
+      "brain_top20_actual_chargeoff_usd": 20333570.08,
+      "brain_top20_chargeoff_capture_share_pct": 18.2,
+      "brain_top20_healthy_principal_at_risk_if_banned_usd": 230547800.0,
+      "surgical_40pct_compression_averted_defaults": 59.1,
+      "surgical_40pct_compression_saved_usd": 2923878.33
+    },
+    "what_if_p3_from_p12": {
+      "total_actual_loans": 19542,
+      "total_actual_defaults": 1464,
+      "total_actual_chargeoff_usd": 111966598.78,
+      "brain_top20_risk_bucket_loans": 3909,
+      "brain_top20_actual_defaults_captured": 553,
+      "brain_top20_default_capture_share_pct": 37.8,
+      "brain_top20_actual_default_rate_pct": 14.15,
+      "brain_top20_actual_chargeoff_usd": 14742686.87,
+      "brain_top20_chargeoff_capture_share_pct": 13.2,
+      "brain_top20_healthy_principal_at_risk_if_banned_usd": 806434300.0,
+      "surgical_40pct_compression_averted_defaults": 130.1,
+      "surgical_40pct_compression_saved_usd": 3468397.04
+    }
+  }
+}

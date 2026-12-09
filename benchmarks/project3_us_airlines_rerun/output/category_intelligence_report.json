@@ -1,0 +1,122 @@
+{
+  "schema_version": "6.0.0",
+  "category_id": "logistics_fleet",
+  "sub_category_id": "aviation_transit",
+  "user_selected_category": "auto",
+  "selection_mode": "auto_detected",
+  "category_name_en": "Logistics, Freight & Aviation",
+  "category_name_hi": "लॉजिस्टिक्स, फ़्लीट व एविएशन",
+  "icon": "🚚",
+  "detection": {
+    "detected_category": "logistics_fleet",
+    "detected_sub_category": "aviation_transit",
+    "category_name_en": "Logistics, Freight & Aviation",
+    "category_name_hi": "लॉजिस्टिक्स, फ़्लीट व एविएशन",
+    "icon": "🚚",
+    "confidence": 0.98,
+    "confidence_pct": 98,
+    "is_confident": true,
+    "matched_signals": [
+      "flight",
+      "airport",
+      "delay",
+      "origin",
+      "dest"
+    ],
+    "runner_up_category": null,
+    "runner_up_score": 0.0,
+    "mismatch_warning_en": null,
+    "mismatch_warning_hi": null,
+    "top_candidates": [
+      {
+        "id": "logistics_fleet",
+        "name_en": "Logistics, Freight & Aviation",
+        "name_hi": "लॉजिस्टिक्स, फ़्लीट व एविएशन",
+        "icon": "🚚",
+        "score": 9.45
+      }
+    ]
+  },
+  "mismatch_warning_en": null,
+  "mismatch_warning_hi": null,
+  "audited_fact_records": 518556,
+  "is_financial": false,
+  "currency_unit": "None",
+  "circuit_breaker_active": false,
+  "circuit_breaker_advisory_en": null,
+  "circuit_breaker_advisory_hi": null,
+  "statistics_pack_en": [
+    "OTIF On-Time Delivery %",
+    "Carrier / Hub Delay Cascade",
+    "Departure / Dispatch Hour Cliff"
+  ],
+  "statistics_pack_hi": [
+    "समय पर डिलीवरी (OTIF %)",
+    "कूरियर / हब देरी श्रृंखला",
+    "पीक-आवर देरी की सीमा"
+  ],
+  "economics_pack_en": [
+    "Delayed Shipment / Freight Exposure",
+    "SLA Penalty & Demurrage Burn",
+    "Distance / Weight Efficiency",
+    "Route Concentration Risk"
+  ],
+  "economics_pack_hi": [
+    "देरी वाले शिपमेंट में फँसी रकम",
+    "SLA पेनल्टी व डेमरेज खर्च",
+    "दूरी / वज़न दक्षता",
+    "रूट निर्भरता जोखिम"
+  ],
+  "computed_kpis": [
+    {
+      "id": "log_otif",
+      "kind": "statistics",
+      "label_en": "On-Time In-Full Reliability (OTIF)",
+      "label_hi": "समय पर डिलीवरी दर (OTIF)",
+      "value": 54.8768,
+      "formatted_value": "54.88%",
+      "formula_proof": "100 - (SUM(delayed_or_disrupted) / COUNT(*) * 100)",
+      "insight_en": "284,567 of 518,556 shipments/trips completed cleanly without delay breach.",
+      "insight_hi": "कुल 518,556 में से 284,567 शिपमेंट/ट्रिप बिना देरी पूरी हुईं।",
+      "tone": "danger",
+      "status": "COMPUTED"
+    },
+    {
+      "id": "univ_reliability",
+      "kind": "statistics",
+      "label_en": "Operational Reliability Rate",
+      "label_hi": "सुचारू संचालन दर",
+      "value": 54.8768,
+      "formatted_value": "54.88%",
+      "formula_proof": "100 - (SUM(adverse) / COUNT(*) * 100)",
+      "insight_en": "284,567 healthy records out of 518,556 audited.",
+      "insight_hi": "कुल 518,556 में से 284,567 रिकॉर्ड बिल्कुल ठीक हैं।",
+      "tone": "danger",
+      "status": "COMPUTED"
+    }
+  ],
+  "missing_column_unlocks": [],
+  "qa_presets_en": [
+    "Which carrier, hub, or route has the highest delay or disruption rate?",
+    "Which departure hours or transit windows trigger cascading delays?",
+    "Compare average fare, freight, or distance between delayed and on-time trips",
+    "Show overall OTIF reliability rate and total shipments audited"
+  ],
+  "qa_presets_hi": [
+    "किस कूरियर, हब या रूट में सबसे ज़्यादा देरी या रुकावट हो रही है?",
+    "किस समय या घंटे के बाद देरी अचानक बढ़ जाती है?",
+    "देरी वाले बनाम समय पर पहुँचे शिपमेंट की तुलना दिखाएँ",
+    "कुल शिपमेंट, OTIF समयबद्धता दर और कुल नुकसान का सार दिखाएँ"
+  ],
+  "boardroom_blind_spots_en": [
+    "Weather events, highway blockages, and port customs hold-ups require external weather/traffic feeds.",
+    "Switching carriers for faster SLA often increases per-kg freight cost — validate margin impact before shifting 100% volume.",
+    "Empty-mile deadhead return trips and fuel surcharge volatility must be tracked alongside on-time delivery."
+  ],
+  "boardroom_blind_spots_hi": [
+    "खराब मौसम, हाइवे जाम या कस्टम रोक का असर सिर्फ़ आंतरिक शिपमेंट शीट से अलग नहीं किया जा सकता।",
+    "तेज़ कूरियर चुनने पर प्रति-किलो भाड़ा बढ़ सकता है — पूरा वॉल्यूम शिफ़्ट करने से पहले लागत तुलना करें।",
+    "खाली लौटते ट्रक (Empty Miles) और डीज़ल कीमतों में उतार-चढ़ाव को OTIF के साथ देखना ज़रूरी है।"
+  ],
+  "compute_time_ms": 21.49
+}

@@ -389,6 +389,12 @@
       <p id="progressDetailText" style="font-size: 13px; color: var(--text-muted);">
         Calculating profit leaks, bottlenecks, and your team's daily action list...
       </p>
+      <!-- Nothing-Phone Transparent Glass-Chassis Live Mind Flow Animator -->
+      <div id="liveBrainAnimatorMount" class="brain-chassis"></div>
+      <div id="liveBrainTicker" class="brain-ticker">
+        <span><strong>Eyes &rarr; Body &rarr; Brain Signal:</strong> Initializing transparent execution flow...</span>
+        <span style="color:#38bdf8;font-family:monospace;font-size:11px;">LIVE TELEMETRY</span>
+      </div>
     </section>
 
     <!-- =================================================================== -->
@@ -419,6 +425,10 @@
               <svg class="svg-ico" style="width: 13px; height: 13px;" viewBox="0 0 24 24"><line x1="18" y1="20" x2="18" y2="10"></line><line x1="12" y1="20" x2="12" y2="4"></line><line x1="6" y1="20" x2="6" y2="14"></line></svg>
               <span data-i18n="btnFullVisual">Charts</span>
             </a>
+            <button type="button" id="openBrainXrayBtn" class="btn btn-sm" onclick="openBrainXrayModal()">
+              <svg class="svg-ico" style="width: 13px; height: 13px;" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"></circle><path d="M12 2v4M12 18v4M4.93 4.93l2.83 2.83M16.24 16.24l2.83 2.83M2 12h4M18 12h4M4.93 19.07l2.83-2.83M16.24 7.76l2.83-2.83"></path></svg>
+              <span data-i18n="btnMindXray">Mind X-Ray</span>
+            </button>
             <button type="button" class="btn btn-sm btn-proof-accent" onclick="openProofDrawer()">
               <svg class="svg-ico" style="width: 13px; height: 13px;" viewBox="0 0 24 24"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"></path><polyline points="9 12 11 14 15 10"></polyline></svg>
               <span data-i18n="btnProof">Proof</span>
@@ -1991,6 +2001,35 @@
           <button id="authSubmitBtn" type="button" class="btn btn-primary" onclick="submitAuthForm()">Sign In</button>
         </div>
       </div>
+    </div>
+  </div>
+
+  <!-- Transparent Neural Mind X-Ray Inspection & Replay Modal -->
+  <div id="brainXrayModal" class="modal-backdrop hidden" onclick="if(event.target===this) closeBrainXrayModal()">
+    <div class="modal-card" style="max-width: 1060px; max-height: 92vh; overflow-y: auto;">
+      <div style="display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; margin-bottom: 12px;">
+        <div>
+          <div class="section-eyebrow" style="color: var(--accent-sky); margin-bottom: 2px;">TRANSPARENT GLASS-CHASSIS ENGINE</div>
+          <h3 id="brainXrayTitle" data-i18n="lblMindXrayTitle" style="font-size: 18px; font-weight: 800;">Transparent Neural Engine — Live Data &amp; Signal Flow</h3>
+        </div>
+        <div style="display: flex; gap: 8px; align-items: center;">
+          <button type="button" class="btn btn-primary btn-sm" onclick="replayBrainXrayAnimation()">
+            &#x25B6; <span data-i18n="btnReplayFlow">Replay Signal Flow</span>
+          </button>
+          <button type="button" class="btn btn-secondary btn-sm" onclick="closeBrainXrayModal()">✕</button>
+        </div>
+      </div>
+
+      <p style="font-size: 12.5px; color: var(--text-secondary); margin-bottom: 8px;">
+        Like picking up a glass: <strong>Eyes (Stage 1)</strong> spot columns &rarr; <strong>Planner (Stage 2)</strong> maps the join path &rarr; <strong>Hands (Stage 3-4)</strong> lock the Parquet &rarr; <strong>Cognitive Mind (Stage 5)</strong> connects all 15 organs &amp; decides what to fix vs keep &rarr; <strong>Shield (Guard)</strong> verifies every number against DuckDB SQL. Click any chip below to inspect its exact signal!
+      </p>
+
+      <div id="modalBrainAnimatorMount" class="brain-chassis"></div>
+      <div id="modalBrainTicker" class="brain-ticker">
+        <span>Click any chip or press <strong>Replay Signal Flow</strong> to watch signals fire between organs.</span>
+        <span style="color:#10b981;font-family:monospace;font-size:11px;">100% GROUNDED</span>
+      </div>
+      <div id="modalBrainInspector" class="brain-inspector-card"></div>
     </div>
   </div>
 

@@ -30,7 +30,7 @@ import pandas as pd
 
 # Support both package and direct script execution
 try:
-    from .common_utils import quote_sql_ident, sanitize_untrusted_metadata_token
+    from .common_utils import quote_sql_ident, sanitize_untrusted_metadata_token, locate_primary_fact_parquet
     from .pii_scrubber import scrub_text, is_sensitive_column_name
     from .target_resolver import (
         resolve_canonical_target_and_cost,
@@ -39,8 +39,9 @@ try:
         is_synthetic_column,
         is_demographic_attribute
     )
+    from .semantic_contract import resolve_canonical_with_contract
 except ImportError:
-    from common_utils import quote_sql_ident, sanitize_untrusted_metadata_token
+    from common_utils import quote_sql_ident, sanitize_untrusted_metadata_token, locate_primary_fact_parquet
     from pii_scrubber import scrub_text, is_sensitive_column_name
     from target_resolver import (
         resolve_canonical_target_and_cost,
@@ -49,6 +50,7 @@ except ImportError:
         is_synthetic_column,
         is_demographic_attribute
     )
+    from semantic_contract import resolve_canonical_with_contract
 
 try:
     from .rate_limiter import PacedGeminiClient
@@ -260,9 +262,13 @@ class ConversationalBusinessQAEngine:
         self.growth_inventory = self._load_json("growth_inventory_report.json")
         self.profit_loss_mind = self._load_json("profit_loss_human_mind.json")
 
-        # Load Parquet fact table and initialize canonical targets
+        # Load Parquet fact table and initialize canonical targets (contract-first)
         self.df_fact = pd.read_parquet(self.fact_parquet)
-        self.canonical = resolve_canonical_target_and_cost(self.df_fact, blueprint=self.blueprint)
+        self.canonical = resolve_canonical_with_contract(
+            self.df_fact,
+            output_dir=self.output_dir,
+            blueprint=self.blueprint,
+        )
         self.target_col = self.canonical.get("target_col")
         self.cost_col = self.canonical.get("cost_col")
         self.binary_target = self.canonical.get("binary_target")
@@ -307,16 +313,9 @@ class ConversationalBusinessQAEngine:
         self.close()
 
     def _locate_fact_parquet(self) -> Path:
-        candidates = [
-            self.output_dir / "bi_ready_fact.parquet",
-            self.output_dir / "fact_bi_ready.parquet",
-        ]
-        for c in candidates:
-            if c.exists():
-                return c
-        pqs = list(self.output_dir.glob("*.parquet"))
-        if pqs:
-            return pqs[0]
+        fact_pq = locate_primary_fact_parquet(self.output_dir, allow_legacy=True)
+        if fact_pq is not None:
+            return fact_pq
         raise FileNotFoundError(f"No physical Parquet fact table found in '{self.output_dir}'")
 
     def _load_json(self, filename: str) -> Optional[Dict[str, Any]]:

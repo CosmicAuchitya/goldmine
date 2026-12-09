@@ -19,16 +19,15 @@ import json
 import os
 import re
 import secrets
-import sqlite3
 import threading
 import time
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
 try:
-    from .db_adapter import DatabaseAdapter
+    from .db_adapter import DatabaseAdapter, DBIntegrityError
 except ImportError:
-    from db_adapter import DatabaseAdapter
+    from db_adapter import DatabaseAdapter, DBIntegrityError
 
 
 WORKSPACE_ROOT = Path.cwd().resolve()
@@ -246,7 +245,7 @@ class TenantAuthManager:
                     """,
                     (user_id, norm_email, pw_hash, salt, tenant_id, ws_label, role, now),
                 )
-            except sqlite3.IntegrityError:
+            except DBIntegrityError:
                 raise ValueError("An account with this email already exists.")
 
         user_dict = {
@@ -437,7 +436,7 @@ class TenantAuthManager:
                         inv["tenant_id"], inv["workspace_name"], inv["role"], now,
                     ),
                 )
-            except sqlite3.IntegrityError:
+            except DBIntegrityError:
                 raise ValueError("An account with this email already exists.")
             conn.execute("UPDATE team_invites SET accepted_at = ? WHERE invite_id = ?", (now, inv["invite_id"]))
 

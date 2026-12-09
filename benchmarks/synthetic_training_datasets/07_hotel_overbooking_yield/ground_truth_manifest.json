@@ -1,0 +1,17 @@
+{
+  "id": "07_hotel_overbooking_yield",
+  "title": "Hospitality Lead-Time >90d Cancel Curve & Leakage Block",
+  "expected_target": "is_canceled",
+  "expected_operating_model": "hotel_airline_rev_mgmt",
+  "is_monetary": true,
+  "is_placebo": false,
+  "blocked_leakage_cols": [
+    "reservation_status"
+  ],
+  "table_shapes": {
+    "hotel_bookings.csv": [
+      800,
+      9
+    ]
+  }
+}

@@ -1,0 +1,14 @@
+{
+  "id": "08_clinical_biomarker_u_curve",
+  "title": "Clinical Cardiology Ejection Fraction Biomarker Red-Line",
+  "expected_target": "death_event",
+  "expected_operating_model": "healthcare_clinical",
+  "is_monetary": false,
+  "is_placebo": false,
+  "table_shapes": {
+    "clinical_patients.csv": [
+      550,
+      5
+    ]
+  }
+}

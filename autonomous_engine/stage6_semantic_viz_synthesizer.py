@@ -13,10 +13,11 @@ Features & Deliverables:
    - semantic_metrics_manifest.json (dbt MetricFlow / Cube / Fabric compatible)
 3. Certified Vega-Lite Visual Specifications:
    - vega_lite_dashboard_spec.json (v5 JSON specifications for all 5 executive views)
-4. Standalone Interactive Executive Web Dashboard:
-   - enterprise_interactive_dashboard.html (Zero-dependency, offline-ready Vega-Embed dashboard)
-5. Human Certification Gate & Audit Checklist:
+4. Human Certification Gate & Audit Checklist:
    - CERTIFICATION_AUDIT_CHECKLIST.md (Formal sign-off workflow & governance gates)
+5. Single Offline Dashboard Architecture (V5.5 / Step 9 Consolidation):
+   - Stage 7 (`bespoke_executive_dashboard.html`) is the single canonical offline interactive dashboard.
+   - Legacy Stage 6 `enterprise_interactive_dashboard.html` is opt-in only via `emit_legacy_html=True` or `DATAXRAY_EMIT_LEGACY_STAGE6_HTML=true`.
 =============================================================================
 """
 
@@ -39,16 +40,32 @@ try:
     from .target_resolver import resolve_canonical_target_and_cost, is_index_artifact, is_pseudo_numeric_identifier
     from .strategic_decision_matrix import StrategicDecisionEngine
     from .stage5_bi_synthesizer import detect_key_columns
-    from .common_utils import quote_sql_ident
+    from .common_utils import quote_sql_ident, locate_primary_fact_parquet
+    from .semantic_contract import (
+        resolve_canonical_with_contract,
+        resolve_financial_ledger_with_contract,
+    )
 except ImportError:
     from target_resolver import resolve_canonical_target_and_cost, is_index_artifact, is_pseudo_numeric_identifier
     from strategic_decision_matrix import StrategicDecisionEngine
     from stage5_bi_synthesizer import detect_key_columns
     try:
-        from common_utils import quote_sql_ident
+        from semantic_contract import (
+            resolve_canonical_with_contract,
+            resolve_financial_ledger_with_contract,
+        )
+    except ImportError:
+        resolve_canonical_with_contract = None
+        resolve_financial_ledger_with_contract = None
+    try:
+        from common_utils import quote_sql_ident, locate_primary_fact_parquet
     except ImportError:
         def quote_sql_ident(ident: str) -> str:
             return '"' + str(ident or "").replace('"', '""') + '"'
+        def locate_primary_fact_parquet(out_dir, allow_legacy: bool = True):
+            out_p = Path(out_dir)
+            p = out_p / "bi_ready_fact.parquet"
+            return p if p.exists() else None
 
 
 def map_pandas_to_tmdl_type(series: pd.Series, currency_symbol: str = "$") -> Tuple[str, str, str]:
@@ -458,18 +475,29 @@ def generate_semantic_metrics_manifest(
     is_unresolved = (target_polarity == "UNRESOLVED")
 
     try:
-        try:
-            from .financial_semantic_ledger import resolve_financial_semantic_ledger
-        except ImportError:
-            from financial_semantic_ledger import resolve_financial_semantic_ledger
-        fin_ledger = resolve_financial_semantic_ledger(
-            df_fact=df_fact,
-            binary_target=canonical["binary_target"],
-            target_col=target_col,
-            cost_col=cost_col,
-            canonical=canonical,
-            target_polarity=target_polarity,
-        )
+        if resolve_financial_ledger_with_contract is not None:
+            fin_ledger = resolve_financial_ledger_with_contract(
+                df_fact=df_fact,
+                binary_target=canonical["binary_target"],
+                target_col=target_col,
+                cost_col=cost_col,
+                canonical=canonical,
+                output_dir=out_dir,
+                target_polarity=target_polarity,
+            )
+        else:
+            try:
+                from .financial_semantic_ledger import resolve_financial_semantic_ledger
+            except ImportError:
+                from financial_semantic_ledger import resolve_financial_semantic_ledger
+            fin_ledger = resolve_financial_semantic_ledger(
+                df_fact=df_fact,
+                binary_target=canonical["binary_target"],
+                target_col=target_col,
+                cost_col=cost_col,
+                canonical=canonical,
+                target_polarity=target_polarity,
+            )
     except Exception:
         fin_ledger = {
             "ledger_role": "GROSS_LEDGER_EXPOSURE" if cost_col else "NON_MONETARY",
@@ -1178,7 +1206,8 @@ def generate_human_certification_checklist(
     cost_col: Optional[str],
     prim_dim: Optional[str],
     canonical: Dict[str, Any],
-    strat_engine: Optional[StrategicDecisionEngine] = None
+    strat_engine: Optional[StrategicDecisionEngine] = None,
+    legacy_html_emitted: bool = False,
 ) -> Path:
     """
     Generates formal Human Certification Checklist & Sign-Off Document (`CERTIFICATION_AUDIT_CHECKLIST.md`).
@@ -1225,6 +1254,14 @@ def generate_human_certification_checklist(
             "**Non-Monetary Unit Scope**: Confirmed dataset contains no raw currency ledger and all pathway projections are expressed strictly in physical adverse event counts."
         )
 
+    layout_review_line = (
+        "- [ ] **Dashboard Layout**: Reviewed `bespoke_executive_dashboard.html` (canonical Stage 7) "
+        "and legacy `enterprise_interactive_dashboard.html` for clear information hierarchy and executive presentation."
+        if legacy_html_emitted
+        else "- [ ] **Dashboard Layout**: Reviewed `bespoke_executive_dashboard.html` "
+             "(canonical Zero-CDN Stage 7 dashboard) for clear information hierarchy and executive presentation."
+    )
+
     checklist_md = f"""# ENTERPRISE DASHBOARD HUMAN CERTIFICATION AUDIT GATE
 ## Data Asset: `bi_ready_fact.parquet` // Semantic Model: Power BI TMDL
 
@@ -1257,7 +1294,7 @@ Please check each box after validating with business stakeholders:
 
 #### B. Semantic Layer & Visual Presentation Review
 - [ ] **DAX Formulas**: Verified measures in `semantic_model/tables/bi_ready_fact.tmdl` align with Power BI governance standards.
-- [ ] **Dashboard Layout**: Reviewed `enterprise_interactive_dashboard.html` for clear information hierarchy and executive presentation.
+{layout_review_line}
 - [ ] **Actionability**: Confirmed that Pathway A (Conservative), Pathway B (Surgical), and Pathway C (Structural) are operationally feasible for department leads.
 
 ---
@@ -1291,26 +1328,30 @@ Once all signatures are obtained:
     return checklist_path
 
 
-def synthesize_semantic_and_viz(out_dir: str = "output") -> Dict[str, Any]:
+def synthesize_semantic_and_viz(
+    out_dir: str = "output",
+    emit_legacy_html: Optional[bool] = None,
+) -> Dict[str, Any]:
     """
     Master Stage 6 Entry Point.
-    Synthesizes:
-    1. Microsoft Power BI TMDL Semantic Model Folder
-    2. Machine-Readable Semantic Metrics Manifest
-    3. Certified Vega-Lite v5 Visual Specs
-    4. Standalone Interactive Executive HTML Dashboard
-    5. Human Certification Governance Checklist
+    Synthesizes the 4 formal BI & Governance artifacts:
+    1. Microsoft Power BI TMDL Semantic Model Folder (`semantic_model/`)
+    2. Machine-Readable Semantic Metrics Manifest (`semantic_metrics_manifest.json`)
+    3. Certified Vega-Lite v5 Visual Specs (`vega_lite_dashboard_spec.json`)
+    4. Human Certification Governance Checklist (`CERTIFICATION_AUDIT_CHECKLIST.md`)
+
+    Offline interactive HTML delivery is consolidated onto Stage 7
+    (`bespoke_executive_dashboard.html`); legacy `enterprise_interactive_dashboard.html`
+    is emitted only when explicitly requested via `emit_legacy_html=True` or
+    `DATAXRAY_EMIT_LEGACY_STAGE6_HTML=true`.
     """
     out = Path(out_dir).resolve()
     print(f"\n[*] [Stage 6 Semantic & Viz Synthesizer] Executing on directory: {out}...")
 
-    # Locate bi_ready_fact.parquet
-    candidates = list(out.glob("bi_ready_fact.parquet"))
-    if not candidates:
-        candidates = [c for c in out.glob("*.parquet") if "enriched" not in c.name]
-    if not candidates:
+    # Locate canonical bi_ready_fact.parquet
+    fact_parquet = locate_primary_fact_parquet(out, allow_legacy=True)
+    if fact_parquet is None:
         raise FileNotFoundError(f"No Parquet fact table found in output directory: {out}")
-    fact_parquet = candidates[0]
 
     df_fact = pd.read_parquet(fact_parquet)
     print(f"[*] Loaded Physical Fact Parquet: {fact_parquet.name} ({len(df_fact):,} rows, {len(df_fact.columns)} cols)")
@@ -1325,8 +1366,11 @@ def synthesize_semantic_and_viz(out_dir: str = "output") -> Dict[str, Any]:
         except Exception:
             blueprint = None
 
-    # Resolve canonical target, cost, and dimensional hierarchy
-    canonical = resolve_canonical_target_and_cost(df_fact, blueprint=blueprint)
+    # Resolve canonical target, cost, and dimensional hierarchy (contract-first)
+    if resolve_canonical_with_contract is not None:
+        canonical = resolve_canonical_with_contract(df_fact, output_dir=out, blueprint=blueprint)
+    else:
+        canonical = resolve_canonical_target_and_cost(df_fact, blueprint=blueprint)
     target_col, cost_col, prim_dim, sec_dim = detect_key_columns(df_fact, blueprint=blueprint)
 
     print(f"[*] Architecture Binding: Target='{target_col}', Cost='{cost_col}', PrimaryDim='{prim_dim}', SecondaryDim='{sec_dim}'")
@@ -1352,12 +1396,30 @@ def synthesize_semantic_and_viz(out_dir: str = "output") -> Dict[str, Any]:
     vega_bundle = generate_vega_lite_visual_specs(out, df_fact, target_col, cost_col, prim_dim, canonical, cliffs_data, interaction_data, triage_data)
     print(f"[+] Certified Vega-Lite v5 Visual Specs written to: {out / 'vega_lite_dashboard_spec.json'}")
 
-    # 4. Interactive Standalone Executive Web Dashboard
-    html_path = generate_interactive_html_dashboard(out, df_fact, target_col, cost_col, prim_dim, sec_dim, canonical, vega_bundle)
-    print(f"[+] Standalone Executive Interactive Dashboard rendered to: {html_path}")
+    # 4. Legacy Stage 6 HTML Dashboard (Opt-In Only; Stage 7 bespoke_executive_dashboard.html is canonical)
+    if emit_legacy_html is None:
+        should_emit_legacy = os.environ.get("DATAXRAY_EMIT_LEGACY_STAGE6_HTML", "").strip().lower() in ("1", "true", "yes")
+    else:
+        should_emit_legacy = bool(emit_legacy_html)
+
+    html_path: Optional[Path] = None
+    if should_emit_legacy:
+        html_path = generate_interactive_html_dashboard(out, df_fact, target_col, cost_col, prim_dim, sec_dim, canonical, vega_bundle)
+        print(f"[+] Legacy Stage 6 Interactive Dashboard rendered (opt-in) to: {html_path}")
+    else:
+        print("[*] Offline HTML Dashboard unified onto Stage 7 `bespoke_executive_dashboard.html` (skipping legacy Stage 6 duplicate HTML).")
 
     # 5. Human Certification Governance Checklist
-    checklist_path = generate_human_certification_checklist(out, df_fact, target_col, cost_col, prim_dim, canonical, strat_engine=strat_engine)
+    checklist_path = generate_human_certification_checklist(
+        out,
+        df_fact,
+        target_col,
+        cost_col,
+        prim_dim,
+        canonical,
+        strat_engine=strat_engine,
+        legacy_html_emitted=should_emit_legacy,
+    )
     print(f"[+] Human Certification Audit Checklist generated: {checklist_path}")
 
     return {
@@ -1365,8 +1427,10 @@ def synthesize_semantic_and_viz(out_dir: str = "output") -> Dict[str, Any]:
         "tmdl_dir": str(tmdl_dir),
         "manifest_path": str(out / "semantic_metrics_manifest.json"),
         "vega_spec_path": str(out / "vega_lite_dashboard_spec.json"),
-        "html_dashboard": str(html_path),
-        "checklist_path": str(checklist_path)
+        "html_dashboard": str(html_path) if html_path is not None else None,
+        "canonical_html_dashboard": str(out / "bespoke_executive_dashboard.html"),
+        "legacy_html_emitted": bool(html_path is not None),
+        "checklist_path": str(checklist_path),
     }
 
 
@@ -1375,6 +1439,11 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description="Stage 6 Semantic & Viz Synthesizer")
     parser.add_argument("pos_output", nargs="?", default=None, help="Output directory path (positional)")
     parser.add_argument("--output", dest="flag_output", default=None, help="Output directory path (flag)")
+    parser.add_argument(
+        "--emit-legacy-html",
+        action="store_true",
+        help="Also emit legacy enterprise_interactive_dashboard.html alongside Stage 7 bespoke_executive_dashboard.html.",
+    )
     args = parser.parse_args()
     out_dir = args.flag_output or args.pos_output or "output"
-    synthesize_semantic_and_viz(out_dir)
+    synthesize_semantic_and_viz(out_dir, emit_legacy_html=(True if args.emit_legacy_html else None))

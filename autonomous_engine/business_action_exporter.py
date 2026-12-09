@@ -46,6 +46,10 @@ try:
         calculate_excess_risk_metrics,
         StrategicDecisionEngine
     )
+    from .semantic_contract import (
+        resolve_canonical_with_contract,
+        resolve_financial_ledger_with_contract,
+    )
 except ImportError:
     from common_utils import quote_sql_ident
     from pii_scrubber import is_sensitive_column_name
@@ -62,6 +66,10 @@ except ImportError:
         calculate_wilson_ci,
         calculate_excess_risk_metrics,
         StrategicDecisionEngine
+    )
+    from semantic_contract import (
+        resolve_canonical_with_contract,
+        resolve_financial_ledger_with_contract,
     )
 
 
@@ -117,7 +125,7 @@ def generate_actionable_priority_worklist(
     Vectorized computation; zero demographic bias.
     """
     out_dir = Path(out_path).resolve()
-    canonical = resolve_canonical_target_and_cost(df_fact, blueprint=blueprint)
+    canonical = resolve_canonical_with_contract(df_fact, output_dir=out_dir, blueprint=blueprint)
     target_col = canonical.get("target_col")
     cost_col = canonical.get("cost_col")
     s_bin = canonical.get("binary_target")
@@ -461,7 +469,7 @@ def analyze_temporal_trends(
     Writes `temporal_trend_summary.json`.
     """
     out_dir = Path(out_path).resolve()
-    canonical = resolve_canonical_target_and_cost(df_fact, blueprint=blueprint)
+    canonical = resolve_canonical_with_contract(df_fact, output_dir=out_dir, blueprint=blueprint)
     cost_col = canonical.get("cost_col")
     s_bin = canonical.get("binary_target")
 
@@ -617,7 +625,7 @@ def generate_plain_business_summary(
     Zero academic jargon, zero 'N/A' 0.00% artifacts, and zero Circuit-Breaker contradictions.
     """
     out_dir = Path(out_path).resolve()
-    canonical = resolve_canonical_target_and_cost(df_fact, blueprint=blueprint)
+    canonical = resolve_canonical_with_contract(df_fact, output_dir=out_dir, blueprint=blueprint)
     target_col = canonical.get("target_col")
     cost_col = canonical.get("cost_col")
     s_bin = canonical.get("binary_target")
@@ -673,16 +681,13 @@ def generate_plain_business_summary(
             _is_cust_income_col = True
 
     try:
-        try:
-            from .financial_semantic_ledger import resolve_financial_semantic_ledger
-        except ImportError:
-            from financial_semantic_ledger import resolve_financial_semantic_ledger
-        _fin_ledger = resolve_financial_semantic_ledger(
+        _fin_ledger = resolve_financial_ledger_with_contract(
             df_fact=df_fact,
             binary_target=s_bin,
             target_col=target_col,
             cost_col=cost_col,
             canonical=canonical,
+            output_dir=out_dir,
             target_polarity=_pol_str,
         )
     except Exception:

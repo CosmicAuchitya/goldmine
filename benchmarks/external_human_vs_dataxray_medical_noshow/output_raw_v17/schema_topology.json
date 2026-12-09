@@ -1,0 +1,191 @@
+{
+  "dataset_name": "raw_input",
+  "tables": {
+    "noshowappointments-kagglev2-may-2016": {
+      "table_name": "noshowappointments-kagglev2-may-2016",
+      "filename": "noshowappointments-kagglev2-may-2016.csv",
+      "selected_sheet": null,
+      "estimated_rows": 110527,
+      "delimiter": ",",
+      "encoding": "utf-8",
+      "columns": [
+        "PatientId",
+        "AppointmentID",
+        "Gender",
+        "ScheduledDay",
+        "AppointmentDay",
+        "Age",
+        "Neighbourhood",
+        "Scholarship",
+        "Hipertension",
+        "Diabetes",
+        "Alcoholism",
+        "Handcap",
+        "SMS_received",
+        "No-show"
+      ],
+      "binary_candidate_columns": [
+        "Gender",
+        "Scholarship",
+        "Hipertension",
+        "Diabetes",
+        "Alcoholism",
+        "SMS_received",
+        "No-show"
+      ],
+      "numeric_columns": [
+        "PatientId",
+        "AppointmentID",
+        "Age",
+        "Scholarship",
+        "Hipertension",
+        "Diabetes",
+        "Alcoholism",
+        "Handcap",
+        "SMS_received"
+      ],
+      "potential_keys": [
+        "PatientId",
+        "AppointmentID",
+        "ScheduledDay",
+        "No-show"
+      ],
+      "strictly_unique_primary_keys": [
+        "AppointmentID"
+      ],
+      "recommended_primary_key": "AppointmentID",
+      "sentinel_warnings": [],
+      "sample_columns": [
+        {
+          "name": "PatientId",
+          "dtype": "int64",
+          "sample_values": [
+            "29872499824296",
+            "558997776694438",
+            "4262962299951"
+          ],
+          "nunique_in_sample": 1886,
+          "is_index_artifact": false
+        },
+        {
+          "name": "AppointmentID",
+          "dtype": "int64",
+          "sample_values": [
+            "5642903",
+            "5642503",
+            "5642549"
+          ],
+          "nunique_in_sample": 2000,
+          "is_index_artifact": false
+        },
+        {
+          "name": "Gender",
+          "dtype": "object",
+          "sample_values": [
+            "F",
+            "M"
+          ],
+          "nunique_in_sample": 2,
+          "is_index_artifact": false
+        },
+        {
+          "name": "ScheduledDay",
+          "dtype": "object",
+          "sample_values": [
+            "2016-04-29T18:38:08Z",
+            "2016-04-29T16:08:27Z",
+            "2016-04-29T16:19:04Z"
+          ],
+          "nunique_in_sample": 1958,
+          "is_index_artifact": false
+        },
+        {
+          "name": "AppointmentDay",
+          "dtype": "object",
+          "sample_values": [
+            "2016-04-29T00:00:00Z"
+          ],
+          "nunique_in_sample": 1,
+          "is_index_artifact": false
+        },
+        {
+          "name": "Age",
+          "dtype": "int64",
+          "sample_values": [
+            "62",
+            "56",
+            "8"
+          ],
+          "nunique_in_sample": 94,
+          "is_index_artifact": false
+        },
+        {
+          "name": "Neighbourhood",
+          "dtype": "object",
+          "sample_values": [
+            "JARDIM DA PENHA",
+            "MATA DA PRAIA",
+            "PONTAL DE CAMBURI"
+          ],
+          "nunique_in_sample": 78,
+          "is_index_artifact": false
+        },
+        {
+          "name": "Scholarship",
+          "dtype": "int64",
+          "sample_values": [
+            "0",
+            "1"
+          ],
+          "nunique_in_sample": 2,
+          "is_index_artifact": false
+        },
+        {
+          "name": "Hipertension",
+          "dtype": "int64",
+          "sample_values": [
+            "1",
+            "0"
+          ],
+          "nunique_in_sample": 2,
+          "is_index_artifact": false
+        },
+        {
+          "name": "Diabetes",
+          "dtype": "int64",
+          "sample_values": [
+            "0",
+            "1"
+          ],
+          "nunique_in_sample": 2,
+          "is_index_artifact": false
+        },
+        {
+          "name": "Alcoholism",
+          "dtype": "int64",
+          "sample_values": [
+            "0",
+            "1"
+          ],
+          "nunique_in_sample": 2,
+          "is_index_artifact": false
+        },
+        {
+          "name": "Handcap",
+          "dtype": "int64",
+          "sample_values": [
+            "0",
+            "1",
+            "2"
+          ],
+          "nunique_in_sample": 3,
+          "is_index_artifact": false
+        }
+      ]
+    }
+  },
+  "relational_hints": [],
+  "cardinality_hazards": [],
+  "composite_key_relations": [],
+  "sentinel_warnings": []
+}

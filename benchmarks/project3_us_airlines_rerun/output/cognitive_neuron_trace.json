@@ -1,0 +1,52 @@
+{
+  "schema_version": "V17.0-Cognitive-Neurons",
+  "neurons": {
+    "neuron_1_target_intent_cortex": {
+      "active": true,
+      "resolved_target": "Delay",
+      "target_polarity": "ADVERSE_FAILURE"
+    },
+    "neuron_2_autonomous_feature_forge": {
+      "active": true,
+      "forged_feature_count": 2,
+      "features": [
+        {
+          "column": "dx_geo_distance_km",
+          "neuron": "GeoHaversineNeuron",
+          "formula": "haversine_km(origin_airport_latitude_deg,origin_airport_longitude_deg -> dest_airport_latitude_deg,dest_airport_longitude_deg)",
+          "source_columns": [
+            "origin_airport_latitude_deg",
+            "origin_airport_longitude_deg",
+            "dest_airport_latitude_deg",
+            "dest_airport_longitude_deg"
+          ],
+          "dtype": "float64"
+        },
+        {
+          "column": "dx_geo_speed_ratio",
+          "neuron": "GeoHaversineNeuron",
+          "formula": "dx_geo_distance_km / clip(Length, 1.0)",
+          "source_columns": [
+            "origin_airport_latitude_deg",
+            "origin_airport_longitude_deg",
+            "dest_airport_latitude_deg",
+            "dest_airport_longitude_deg",
+            "Length"
+          ],
+          "dtype": "float64"
+        }
+      ]
+    },
+    "neuron_3_cmh_simpson_cortex": {
+      "active": false,
+      "confirmed_reversals_count": 0,
+      "reversals": []
+    },
+    "neuron_4_domain_world_consensus": {
+      "category_id": "auto",
+      "is_primary_significant": true,
+      "primary_dimension": "Airline"
+    },
+    "neuron_5_predictive_ml_stack": {}
+  }
+}

@@ -1,0 +1,117 @@
+{
+  "schema_version": "V17.0-Cognitive-Neurons",
+  "neurons": {
+    "neuron_1_target_intent_cortex": {
+      "active": true,
+      "resolved_target": "No-show",
+      "target_polarity": "ADVERSE_FAILURE"
+    },
+    "neuron_2_autonomous_feature_forge": {
+      "active": false,
+      "forged_feature_count": 0,
+      "features": []
+    },
+    "neuron_3_cmh_simpson_cortex": {
+      "active": true,
+      "confirmed_reversals_count": 2,
+      "reversals": [
+        {
+          "treatment_col": "SMS_received",
+          "confounder_col": "WaitingDays",
+          "group_a": "0",
+          "group_b": "1",
+          "unadjusted_rate_a_pct": 16.99,
+          "unadjusted_rate_b_pct": 26.93,
+          "unadjusted_diff_pp": -9.94,
+          "mh_adjusted_diff_pp": 6.43,
+          "cmh_chi2": 70.71,
+          "cmh_p_value": 4.145287895675029e-17,
+          "flip_weight_share_pct": 100.0,
+          "strata_reversals": [
+            {
+              "stratum": "(0.999, 4.0]",
+              "n_a": 3581,
+              "n_b": 876,
+              "rate_a_pct": 23.32,
+              "rate_b_pct": 21.12,
+              "diff_pp": 2.2
+            },
+            {
+              "stratum": "(9.0, 22.0]",
+              "n_a": 1774,
+              "n_b": 2422,
+              "rate_a_pct": 36.7,
+              "rate_b_pct": 29.15,
+              "diff_pp": 7.55
+            },
+            {
+              "stratum": "(22.0, 179.0]",
+              "n_a": 1451,
+              "n_b": 2487,
+              "rate_a_pct": 37.84,
+              "rate_b_pct": 28.99,
+              "diff_pp": 8.85
+            },
+            {
+              "stratum": "(4.0, 9.0]",
+              "n_a": 1416,
+              "n_b": 2313,
+              "rate_a_pct": 30.58,
+              "rate_b_pct": 24.6,
+              "diff_pp": 5.98
+            }
+          ],
+          "reversal_confirmed": true,
+          "detection_method": "CMH_STRATIFIED_SIMPSON"
+        },
+        {
+          "treatment_col": "SMS_received",
+          "confounder_col": "WaitBand",
+          "group_a": "0",
+          "group_b": "1",
+          "unadjusted_rate_a_pct": 16.99,
+          "unadjusted_rate_b_pct": 26.93,
+          "unadjusted_diff_pp": -9.94,
+          "mh_adjusted_diff_pp": 5.84,
+          "cmh_chi2": 60.71,
+          "cmh_p_value": 6.61953624082038e-15,
+          "flip_weight_share_pct": 100.0,
+          "strata_reversals": [
+            {
+              "stratum": "Medium (6-22d)",
+              "n_a": 2896,
+              "n_b": 4232,
+              "rate_a_pct": 34.05,
+              "rate_b_pct": 27.01,
+              "diff_pp": 7.04
+            },
+            {
+              "stratum": "Short (1-5d)",
+              "n_a": 3875,
+              "n_b": 1379,
+              "rate_a_pct": 24.08,
+              "rate_b_pct": 22.99,
+              "diff_pp": 1.09
+            },
+            {
+              "stratum": "Long (23+d)",
+              "n_a": 1451,
+              "n_b": 2487,
+              "rate_a_pct": 37.84,
+              "rate_b_pct": 28.99,
+              "diff_pp": 8.85
+            }
+          ],
+          "reversal_confirmed": true,
+          "detection_method": "CMH_STRATIFIED_SIMPSON"
+        }
+      ]
+    },
+    "neuron_4_domain_world_consensus": {
+      "category_id": "auto",
+      "is_primary_significant": true,
+      "primary_dimension": "WaitBand"
+    },
+    "neuron_5_predictive_ml_stack": {}
+  }
+}

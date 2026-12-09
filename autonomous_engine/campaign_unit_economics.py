@@ -38,6 +38,7 @@ try:
         is_synthetic_column,
         is_temporal_column,
     )
+    from .sentinel_and_outlier_guard import audit_sentinel_values
 except ImportError:
     from target_resolver import (
         is_categorical_or_string_series,
@@ -47,6 +48,11 @@ except ImportError:
         is_synthetic_column,
         is_temporal_column,
     )
+    try:
+        from sentinel_and_outlier_guard import audit_sentinel_values
+    except ImportError:
+        def audit_sentinel_values(df: pd.DataFrame, excluded_cols=None) -> List[Dict[str, Any]]:
+            return []
 
 
 def _match_unit_param_col(df: pd.DataFrame, patterns: Tuple[str, ...]) -> Optional[str]:
@@ -402,6 +408,18 @@ def scan_data_hygiene_anomalies(df: pd.DataFrame) -> Dict[str, Any]:
                         "detail_en": f"`{col}` contains noisy micro-count / junk categories ({', '.join(micro_vals[:4])}) — exclude tiny-sample noise when ranking segments.",
                         "detail_hi": f"`{col}` में बेहद छोटे या अजीब लेबल ({', '.join(micro_vals[:4])}) मौजूद हैं — सेगमेंट रैंकिंग में इन्हें अलग रखें।",
                     })
+
+    # 4. Non-destructive P&L-aware Sentinel Placeholder audit
+    try:
+        sentinel_findings = audit_sentinel_values(df)
+        seen_keys = {(str(a.get("type", "")), str(a.get("column", ""))) for a in anomalies}
+        for sf in sentinel_findings:
+            key = (str(sf.get("type", "")), str(sf.get("column", "")))
+            if key not in seen_keys:
+                anomalies.append(sf)
+                seen_keys.add(key)
+    except Exception:
+        pass
 
     # Prioritize HIGH anomalies first
     sev_order = {"HIGH": 0, "MEDIUM": 1, "INFO": 2}

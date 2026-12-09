@@ -63,6 +63,15 @@ except ImportError:
     )
 
 
+try:
+    from .strategic_decision_matrix import MicroLevelForensicInquiryEngine, StrategicDecisionEngine
+except ImportError:
+    try:
+        from strategic_decision_matrix import MicroLevelForensicInquiryEngine, StrategicDecisionEngine
+    except ImportError:
+        MicroLevelForensicInquiryEngine = None
+        StrategicDecisionEngine = None
+
 # Semantic concept synonyms so natural owner language ("chiller", "sour", "cloudiness", "reviews", "late")
 # maps cleanly onto real schema columns across industries!
 SEMANTIC_CONCEPT_SYNONYMS: Dict[str, Tuple[str, ...]] = {
@@ -194,6 +203,22 @@ class BoardroomDecisionJudge:
             try:
                 rk_j = json.loads(rk_p.read_text(encoding="utf-8"))
                 self.ranked_leaks = list(rk_j.get("abnormal_deviations") or [])
+            except Exception:
+                pass
+
+        # V17 Neuron 3: Pre-index CMH Stratified Simpson's Paradox reversals (on <=15k sample, <0.4s)
+        self._simpson_by_col: Dict[str, Dict[str, Any]] = {}
+        if MicroLevelForensicInquiryEngine is not None and StrategicDecisionEngine is not None and len(self.df) >= 80:
+            try:
+                _s_df = self.df.sample(n=min(15000, len(self.df)), random_state=42)
+                _bp = {"target_override": self.engine.target_col} if self.engine.target_col else {}
+                _sde = StrategicDecisionEngine(_s_df, blueprint=_bp)
+                _mfe = MicroLevelForensicInquiryEngine(_s_df, self.engine.target_col or "", _sde._classify_domain(), blueprint=_bp)
+                _conf = _mfe.detect_confounders() or {}
+                for rev in (_conf.get("categorical_simpson_reversals") or []):
+                    tc_l = str(rev.get("treatment_col") or "").lower()
+                    if tc_l and tc_l not in self._simpson_by_col:
+                        self._simpson_by_col[tc_l] = rev
             except Exception:
                 pass
 
@@ -338,9 +363,60 @@ class BoardroomDecisionJudge:
                     if col not in matched_cols:
                         matched_cols.append(col)
 
-        # Order matched columns by ML predictive strength so primary drivers lead
-        matched_cols.sort(key=lambda c: self.imp_map.get(c, 0.0), reverse=True)
+        # Order matched columns by effective ML predictive strength (including collinear siblings)
+        def _eff_score(c: str) -> float:
+            if hasattr(self.engine, "get_effective_driver_importance"):
+                return float(self.engine.get_effective_driver_importance(c)[0])
+            return float(self.imp_map.get(c, 0.0))
+
+        matched_cols.sort(key=_eff_score, reverse=True)
         return matched_cols, matched_segs
+
+    def _audit_excluded_raw_columns(self, text: str) -> Optional[Dict[str, Any]]:
+        """
+        Audits raw columns that were excluded from ML features (e.g. Gender, Sex, Race)
+        if explicitly named by the user, preventing silent pivot to top_drivers when
+        testing whether an immutable/protected column is noise.
+        """
+        low = str(text or "").lower()
+        low_clean = re.sub(r"[^a-z0-9\u0900-\u097f]+", " ", low).strip()
+        feat_low = {c.lower() for c in self.engine.all_features}
+        skip_low = {str(self.engine.target_col or "").lower(), "_dx_y_bin", "_is_target_event"}
+        for col in self.df.columns:
+            cl = col.lower()
+            if cl in feat_low or cl in skip_low or cl.endswith(("_id", "_key", "_uuid")):
+                continue
+            c_sp = re.sub(r"[^a-z0-9\u0900-\u097f]+", " ", cl).strip()
+            lbl_en = re.sub(r"[^a-z0-9\u0900-\u097f]+", " ", clean_column_label(col, "en").lower()).strip()
+            hits = [tok for tok in (cl, c_sp, lbl_en) if len(tok) >= 3]
+            if any(re.search(rf"(?<![a-z0-9]){re.escape(tok)}(?![a-z0-9])", low_clean) for tok in hits):
+                if 2 <= self.df[col].nunique(dropna=True) <= 8:
+                    s_cat = self.df[col].fillna("Missing").astype(str)
+                    grp = pd.DataFrame({"g": s_cat, "y": self.y}).groupby("g")["y"].agg(["count", "mean"])
+                    valid = grp[grp["count"] >= max(10, int(len(self.df) * 0.01))].sort_values("mean", ascending=False)
+                    if len(valid) >= 2:
+                        top_g, low_g = str(valid.index[0]), str(valid.index[-1])
+                        m_t = s_cat == top_g
+                        m_o = ~m_t
+                        k1, n1 = int(self.y[m_t].sum()), int(m_t.sum())
+                        k2, n2 = int(self.y[m_o].sum()), int(m_o.sum())
+                        r1, r2 = (k1 / max(1, n1)) * 100.0, (k2 / max(1, n2)) * 100.0
+                        pv = _two_prop_p_value(k1, n1, k2, n2)
+                        is_flat = bool(pv >= 0.05 or abs(r1 - r2) < 1.5)
+                        return {
+                            "column": col,
+                            "label_en": clean_column_label(col, "en"),
+                            "label_hi": clean_column_label(col, "hi"),
+                            "top_group": top_g,
+                            "other_group": low_g,
+                            "rate_top_pct": round(r1, 2),
+                            "rate_rest_pct": round(r2, 2),
+                            "diff_pp": round(r1 - r2, 2),
+                            "p_value": round(pv, 5),
+                            "is_flat_noise": is_flat,
+                            "is_non_actionable": _is_non_actionable_attribute(col),
+                        }
+        return None
 
     def _audit_single_factor(self, col: str, focus_val: Optional[str] = None, budget: float = 0.0) -> Dict[str, Any]:
         """Runs live DuckDB/Pandas statistical fact-check + Stage 8.3 Causal ML simulation on a single factor."""
@@ -348,13 +424,23 @@ class BoardroomDecisionJudge:
         y = self.y
         imp_pct = round(self.imp_map.get(col, 0.0), 1)
         auc_drop = round(float(self.engine.feature_auc_drop_map.get(col, 0.0)), 4)
+        eff_imp_pct, sib_col = (
+            self.engine.get_effective_driver_importance(col)
+            if hasattr(self.engine, "get_effective_driver_importance")
+            else (imp_pct, None)
+        )
+        eff_imp_pct = round(float(eff_imp_pct), 1)
+        sib_auc_drop = round(float(self.engine.feature_auc_drop_map.get(sib_col, 0.0)), 4) if sib_col else 0.0
         col_en = clean_column_label(col, "en")
         col_hi = clean_column_label(col, "hi")
         ent_en = self.vocab["entity_en"]
         ent_hi = self.vocab["entity_hi"]
 
+        simpson_rev = (getattr(self, "_simpson_by_col", None) or {}).get(col.lower())
         is_non_act = _is_non_actionable_attribute(col)
         stab = (getattr(self.engine, "fold_stability_map", None) or {}).get(col) or {}
+        if sib_col and eff_imp_pct > imp_pct:
+            stab = (getattr(self.engine, "fold_stability_map", None) or {}).get(sib_col) or stab
         f_wins = int(stab.get("fold_win_count", 3))
         f_tot = int(stab.get("fold_total", 3))
         f_stable = bool(stab.get("is_fold_stable", True))
@@ -362,14 +448,17 @@ class BoardroomDecisionJudge:
             "column": col,
             "label_en": col_en,
             "label_hi": col_hi,
-            "ml_importance_pct": imp_pct,
-            "auc_drop": auc_drop,
+            "ml_importance_pct": eff_imp_pct,
+            "direct_importance_pct": imp_pct,
+            "collinear_sibling": sib_col,
+            "auc_drop": max(auc_drop, sib_auc_drop),
             "fold_win_count": f_wins,
             "fold_total": f_tot,
             "is_fold_stable": f_stable,
             "is_non_actionable": is_non_act,
-            "is_strong_driver": bool(imp_pct >= 12.0 or auc_drop >= 0.015),
+            "is_strong_driver": bool(eff_imp_pct >= 12.0 or max(auc_drop, sib_auc_drop) >= 0.015),
             "is_statistically_significant": False,
+            "simpson_paradox": simpson_rev,
             "p_value": 1.0,
             "focus_segment": focus_val,
             "simulation": None,
@@ -401,15 +490,29 @@ class BoardroomDecisionJudge:
                 fact["p_value"] = round(pv, 5)
                 raw_sig = bool(pv < 0.05 and abs(r1 - r2) >= 2.0)
                 model_auc = float(self.engine.model_metrics.get("roc_auc") or 0.0)
-                is_multivariate_bystander = bool(model_auc >= 0.68 and imp_pct < 6.0 and auc_drop < 0.015)
-                fact["is_confounded_noise"] = bool(raw_sig and is_multivariate_bystander)
-                fact["is_statistically_significant"] = bool(raw_sig and not is_multivariate_bystander)
+                is_multivariate_bystander = bool(model_auc >= 0.68 and eff_imp_pct < 6.0 and max(auc_drop, sib_auc_drop) < 0.015)
+                fact["is_confounded_noise"] = bool(simpson_rev is not None or (raw_sig and is_multivariate_bystander))
+                fact["is_statistically_significant"] = bool(raw_sig and not is_multivariate_bystander and simpson_rev is None)
                 fact["worst_rate_pct"] = round(r1, 1)
                 fact["rest_rate_pct"] = round(r2, 1)
                 fact["excess_cases"] = int(round(exc))
                 fact["focus_segment"] = tgt_val
 
-                if fact["is_confounded_noise"]:
+                if simpson_rev is not None:
+                    cf_col = simpson_rev.get("confounder_col", "confounder")
+                    mh_d = float(simpson_rev.get("mh_adjusted_diff_pp", 0.0))
+                    u_a = simpson_rev.get("unadjusted_rate_a_pct", r2)
+                    u_b = simpson_rev.get("unadjusted_rate_b_pct", r1)
+                    mh_abs = abs(mh_d)
+                    fact["summary_en"] = (
+                        f"SIMPSON'S PARADOX ALERT on {col_en}: Surface averages look worse ({simpson_rev['group_b']}={u_b}% vs {simpson_rev['group_a']}={u_a}%), "
+                        f"ONLY because of confounding by `{cf_col}`. Inside matched strata (CMH p={simpson_rev.get('cmh_p_value', 0):.2e}), the true relationship REVERSES by {mh_abs:.1f} pp — do NOT drop {col_en}!"
+                    )
+                    fact["summary_hi"] = (
+                        f"{col_hi} में सिम्पसन पैराडॉक्स (छुपा उलटफेर): सीधे औसत में यह खराब दिखता है ({simpson_rev['group_b']}={u_b}% बनाम {simpson_rev['group_a']}={u_a}%), "
+                        f"लेकिन सिर्फ़ `{cf_col}` के कारण! बराबरी की तुलना में असल असर उल्टा **{mh_abs:.1f} pp बेहतर** है — {col_hi} बंद न करें!"
+                    )
+                elif fact["is_confounded_noise"]:
                     fact["summary_en"] = (
                         f"{seg_en} looks slightly different on surface averages ({r1:.1f}% vs {r2:.1f}%), BUT once our multi-factor AI controls for real drivers, "
                         f"{col_en} carries only {imp_pct:.1f}% causal weight — it is a false alarm / bystander, NOT a true root cause."
@@ -476,38 +579,41 @@ class BoardroomDecisionJudge:
                 r_in = float(y[in_safe].mean() * 100.0) if in_safe.sum() >= 5 else self.base_rate * 100.0
 
                 fact["p_value"] = round(pv, 5)
-                raw_sig = bool((pv < 0.05 and abs(r_out - r_in) >= 5.0) or imp_pct >= 8.0)
+                raw_sig = bool((pv < 0.05 and abs(r_out - r_in) >= 5.0) or eff_imp_pct >= 8.0)
                 model_auc = float(self.engine.model_metrics.get("roc_auc") or 0.0)
-                is_multivariate_bystander = bool(model_auc >= 0.68 and imp_pct < 6.0 and auc_drop < 0.015)
+                is_multivariate_bystander = bool(model_auc >= 0.68 and eff_imp_pct < 6.0 and max(auc_drop, sib_auc_drop) < 0.015)
                 fact["is_confounded_noise"] = bool(raw_sig and is_multivariate_bystander)
                 fact["is_statistically_significant"] = bool(raw_sig and not is_multivariate_bystander)
                 fact["bad_out_of_safe_pct"] = round(bad_out_pct, 1)
                 fact["safe_band"] = f"{q05:g}–{q95:g}"
 
+                eff_pct_display = eff_imp_pct
+                sib_note_en = f" (shared with collinear band `{sib_col}`)" if (sib_col and eff_imp_pct > imp_pct) else ""
+                sib_note_hi = f" (`{sib_col}` के साथ संयुक्त)" if (sib_col and eff_imp_pct > imp_pct) else ""
                 if fact["is_confounded_noise"]:
                     fact["summary_en"] = (
                         f"{col_en} shows minor surface differences, BUT once our multi-factor AI controls for real drivers, "
-                        f"{col_en} carries only {imp_pct:.1f}% causal weight — it is a false alarm / bystander, NOT a true root cause."
+                        f"{col_en} carries only {eff_pct_display:.1f}% causal weight — it is a false alarm / bystander, NOT a true root cause."
                     )
                     fact["summary_hi"] = (
                         f"{col_hi} में सीधे औसत में हल्का फ़र्क़ दिखता है, लेकिन जब AI असली कारणों को कंट्रोल करके जाँचता है तो "
-                        f"{col_hi} का असली असर सिर्फ़ {imp_pct:.1f}% है — यह असली वजह नहीं, बल्कि भ्रम है।"
+                        f"{col_hi} का असली असर सिर्फ़ {eff_pct_display:.1f}% है — यह असली वजह नहीं, बल्कि भ्रम है।"
                     )
                 elif bad_out_pct >= 25.0 and r_out > r_in + 5.0:
                     fact["summary_en"] = (
-                        f"{col_en} carries {imp_pct:.1f}% of total AI predictive power: {bad_out_pct:.0f}% of all failed {ent_en} went outside the safe range ({q05:g}–{q95:g}), "
+                        f"{col_en} carries {eff_pct_display:.1f}% of total AI predictive power{sib_note_en}: {bad_out_pct:.0f}% of all failed {ent_en} went outside the safe range ({q05:g}–{q95:g}), "
                         f"where failure jumps to {r_out:.0f}% (vs only {r_in:.0f}% inside the safe zone)."
                     )
                     fact["summary_hi"] = (
-                        f"{col_hi} का कुल AI प्रभाव {imp_pct:.1f}% है: {bad_out_pct:.0f}% खराब {ent_hi} सुरक्षित सीमा ({q05:g}–{q95:g}) के बाहर गए, "
+                        f"{col_hi} का कुल AI प्रभाव {eff_pct_display:.1f}% है{sib_note_hi}: {bad_out_pct:.0f}% खराब {ent_hi} सुरक्षित सीमा ({q05:g}–{q95:g}) के बाहर गए, "
                         f"जहाँ खराबी {r_out:.0f}% तक पहुँच जाती है (जबकि सुरक्षित दायरे में सिर्फ़ {r_in:.0f}%)।"
                     )
                 else:
                     fact["summary_en"] = (
-                        f"{col_en} carries {imp_pct:.1f}% of AI predictive power (typical value {med_b:g} in failed cases vs {med_g:g} in healthy cases)."
+                        f"{col_en} carries {eff_pct_display:.1f}% of AI predictive power{sib_note_en} (typical value {med_b:g} in failed cases vs {med_g:g} in healthy cases)."
                     )
                     fact["summary_hi"] = (
-                        f"{col_hi} का AI प्रभाव {imp_pct:.1f}% है (खराब केस में औसत {med_b:g} बनाम सही केस में {med_g:g})।"
+                        f"{col_hi} का AI प्रभाव {eff_pct_display:.1f}% है{sib_note_hi} (खराब केस में औसत {med_b:g} बनाम सही केस में {med_g:g})।"
                     )
 
                 # Simulate capping or flooring into the healthy band ONLY when controllable operational lever!
@@ -558,6 +664,7 @@ class BoardroomDecisionJudge:
         is_stop_question = bool(re.search(r"\b(?:stop|pause|drop|ban|shut|cancel|बंद|हटा|रोक)\b", raw_msg.lower()))
 
         matched_cols, matched_segs = self._match_mentioned_columns_and_segments(raw_msg)
+        excluded_audit = self._audit_excluded_raw_columns(raw_msg) if not matched_cols else None
 
         # Carry forward context from the most recent user turn if current turn is a short follow-up (e.g. budget tweak!)
         carried_context = False
@@ -771,6 +878,58 @@ class BoardroomDecisionJudge:
             blind_spots_hi.append(
                 f"इस फ़ाइल में रुपये/कीमत का कॉलम नहीं है (सिर्फ़ क्वालिटी/बैच डेटा है) — इसलिए अपने {_fmt_money(budget, '₹', True)} बजट की वापसी जाँचने के लिए बचाए गए {ent_hi} को प्रति-बैच कीमत से गुणा करके देखें।"
             )
+        # V16.0 End-to-End Business Value-Chain Visibility & Ripple Audit
+        vc_context: Dict[str, Any] = {}
+        try:
+            try:
+                from .business_operations_knowledge_graph import (
+                    BUSINESS_OPERATIONS_ENCYCLOPEDIA,
+                    evaluate_supply_chain_ripples,
+                    map_dataset_to_value_chain,
+                    resolve_business_operating_model,
+                )
+            except ImportError:
+                from business_operations_knowledge_graph import (
+                    BUSINESS_OPERATIONS_ENCYCLOPEDIA,
+                    evaluate_supply_chain_ripples,
+                    map_dataset_to_value_chain,
+                    resolve_business_operating_model,
+                )
+            _ceg_p = self.out_dir / "canonical_evidence_graph.json" if hasattr(self, "out_dir") and self.out_dir else None
+            _dwm = {}
+            if _ceg_p and _ceg_p.exists():
+                _ceg_j = json.loads(_ceg_p.read_text(encoding="utf-8"))
+                _dwm = (_ceg_j.get("domain_world_model") or {}) if isinstance(_ceg_j, dict) else {}
+            _op_id = _dwm.get("operating_model_id")
+            _op_model = (
+                dict(BUSINESS_OPERATIONS_ENCYCLOPEDIA[_op_id])
+                if _op_id and _op_id in BUSINESS_OPERATIONS_ENCYCLOPEDIA
+                else resolve_business_operating_model(self.df)
+            )
+            _vc_aud = _dwm.get("value_chain_audit") if isinstance(_dwm.get("value_chain_audit"), dict) else map_dataset_to_value_chain(self.df, _op_model)
+            _ripples = evaluate_supply_chain_ripples([raw_msg] + list(matched_cols or []), _op_model)
+            vc_context = {
+                "operating_model_id": _op_model.get("vertical_id"),
+                "operating_model_title_en": _op_model.get("title_en"),
+                "operating_model_title_hi": _op_model.get("title_hi"),
+                "value_chain_coverage_pct": _vc_aud.get("value_chain_coverage_pct"),
+                "observed_stages": _vc_aud.get("observed_stages") or [],
+                "blind_spot_stages": _vc_aud.get("blind_spot_stages") or [],
+                "matched_ripples": _ripples[:2],
+            }
+            if len(blind_spots_en) < 3:
+                for _w_en, _w_hi in zip(
+                    (_vc_aud.get("blind_spot_warnings_en") or [])[:2],
+                    (_vc_aud.get("blind_spot_warnings_hi") or [])[:2],
+                ):
+                    if len(blind_spots_en) >= 3:
+                        break
+                    if _w_en not in blind_spots_en:
+                        blind_spots_en.append(_w_en)
+                        blind_spots_hi.append(_w_hi)
+        except Exception:
+            vc_context = {}
+
         # V6.0 Category-Specific Real-World Blind Spots (from category_intelligence_report.json or registry)
         if len(blind_spots_en) < 2:
             try:
@@ -867,6 +1026,46 @@ class BoardroomDecisionJudge:
                 f"'{matched_segs[0][1]}' को पूरी तरह बंद करने से फ़ायदे की जगह नुकसान ({pause_sim['prediction']['formatted_net_impact']}) होगा — "
                 f"बंद करने की जगह इसकी असली कमज़ोरी सुधारें।"
             )
+        elif excluded_audit is not None:
+            ea = excluded_audit
+            if ea["is_flat_noise"]:
+                verdict_code = "REFUTED_BY_DATA"
+                verdict_badge_en = f"❌ MYTH BUSTED: {ea['label_en'].upper()} IS FLAT RANDOM NOISE"
+                verdict_badge_hi = f"❌ भ्रम टूटा: {ea['label_hi']} का कोई असर नहीं है"
+                verdict_hl_en = (
+                    f"{ea['label_en']} shows practically ZERO gap ('{ea['top_group']}' = {ea['rate_top_pct']}% vs rest {ea['rate_rest_pct']}%, p={ea['p_value']}) "
+                    f"and is non-actionable. Save your effort — focus instead on your real #1 driver ({clean_column_label(top1_col, 'en') if top1_col else 'overall operations'})."
+                )
+                verdict_hl_hi = (
+                    f"{ea['label_hi']} में कोई असली फ़र्क़ नहीं है ('{ea['top_group']}' = {ea['rate_top_pct']}% बनाम बाकी {ea['rate_rest_pct']}%, p={ea['p_value']})। "
+                    f"इस पर समय/पैसा खर्च न करें — असली मुख्य कारण ({clean_column_label(top1_col, 'hi') if top1_col else 'सामान्य प्रोसेस'}) पर काम करें।"
+                )
+                wrong_or_risky_en.insert(0, verdict_hl_en)
+                wrong_or_risky_hi.insert(0, verdict_hl_hi)
+            else:
+                verdict_code = "NON_ACTIONABLE_ONLY"
+                verdict_badge_en = f"🛡️ PROTECTED / NON-ACTIONABLE ATTRIBUTE ({ea['label_en'].upper()})"
+                verdict_badge_hi = f"🛡️ संरक्षित कॉलम ({ea['label_hi']}): सीधे बदलाव से बचें"
+                verdict_hl_en = (
+                    f"{ea['label_en']} shows a statistical gap ('{ea['top_group']}' = {ea['rate_top_pct']}% vs rest {ea['rate_rest_pct']}%), "
+                    f"but it is an immutable protected demographic attribute — do NOT penalize users by it; target {clean_column_label(top1_col, 'en') if top1_col else 'operational levers'} instead."
+                )
+                verdict_hl_hi = (
+                    f"{ea['label_hi']} में डेटा का फ़र्क़ ('{ea['top_group']}' = {ea['rate_top_pct']}% बनाम बाकी {ea['rate_rest_pct']}%) ज़रूर है, पर यह एक संरक्षित व्यक्तिगत गुण है — "
+                    f"मरीज़/ग्राहक को दंडित न करें, बल्कि {clean_column_label(top1_col, 'hi') if top1_col else 'ऑपरेशनल कारण'} सुधारें।"
+                )
+                wrong_or_risky_en.insert(0, verdict_hl_en)
+                wrong_or_risky_hi.insert(0, verdict_hl_hi)
+        elif primary_factors and any(f.get("simpson_paradox") for f in primary_factors):
+            sf = next(f for f in primary_factors if f.get("simpson_paradox"))
+            rev = sf["simpson_paradox"]
+            verdict_code = "REFUTED_BY_DATA"
+            verdict_badge_en = f"🧠 SIMPSON'S PARADOX EXPOSED ON {sf['label_en'].upper()}"
+            verdict_badge_hi = f"🧠 सिम्पसन पैराडॉक्स पकड़ा गया ({sf['label_hi']})"
+            verdict_hl_en = sf["summary_en"]
+            verdict_hl_hi = sf["summary_hi"]
+            wrong_or_risky_en.insert(0, sf["summary_en"])
+            wrong_or_risky_hi.insert(0, sf["summary_hi"])
         elif primary_factors and all((not f["is_statistically_significant"] and not f["is_strong_driver"]) for f in primary_factors):
             verdict_code = "REFUTED_BY_DATA"
             verdict_badge_en = "❌ MYTH BUSTED: DATA DOES NOT SUPPORT THIS SPEND"
@@ -1013,6 +1212,7 @@ class BoardroomDecisionJudge:
                 "blind_backtest_badge": self.engine.model_metrics.get("blind_backtest_badge"),
                 "rows_audited": int(len(self.df)),
             },
+            "value_chain_context": vc_context,
         }
 
 

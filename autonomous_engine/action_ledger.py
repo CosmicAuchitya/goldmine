@@ -13,7 +13,6 @@ on Priority Worklist rows and reconciling subsequent uploads:
 """
 
 import json
-import sqlite3
 import threading
 import time
 import uuid
@@ -87,7 +86,7 @@ class ActionLedger:
         return "".join(c if c.isalnum() or c in ("-", "_") else "_" for c in str(tenant_id).strip()) or "default"
 
     @staticmethod
-    def _row_to_dict(row: sqlite3.Row) -> Dict[str, Any]:
+    def _row_to_dict(row: Any) -> Dict[str, Any]:
         return {
             "action_id": row["action_id"],
             "run_id": row["run_id"],
@@ -109,7 +108,7 @@ class ActionLedger:
 
     def _compute_roi_summary(
         self,
-        conn: sqlite3.Connection,
+        conn: Any,
         norm_tenant: str,
         currency_override: Optional[str] = None,
         run_id: Optional[str] = None,

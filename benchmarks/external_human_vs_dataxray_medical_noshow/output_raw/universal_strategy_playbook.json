@@ -1,0 +1,22 @@
+{
+  "schema_version": "11.0",
+  "synthesis_mode": "HALTED_UNRESOLVED_POLARITY",
+  "target_polarity": "UNRESOLVED",
+  "polarity_status": "UNRESOLVED",
+  "requires_human_confirmation": true,
+  "audited_fact_records": 110527,
+  "is_financial": false,
+  "inferred_industry_and_model": "Clinical Operations & Patient Safety",
+  "operational_physics_archetype": "UNRESOLVED_POLARITY_HOLD",
+  "operational_physics_label_en": "Human Polarity Confirmation Required",
+  "operational_physics_label_hi": "मानवीय पोलैरिटी पुष्टि आवश्यक",
+  "executive_diagnosis_en": "Target `Scholarship` has UNRESOLVED polarity. Prescriptive actions are halted until a human confirms whether `Scholarship == 1` represents POSITIVE_CONVERSION or ADVERSE_FAILURE.",
+  "executive_diagnosis_hi": "टारगेट `Scholarship` की पोलैरिटी UNRESOLVED है। मानवीय पुष्टि तक सभी सुधारात्मक या ग्रोथ कदम रोके गए हैं।",
+  "confounder_action_rule_en": "Do NOT deploy directional interventions while target polarity is UNRESOLVED.",
+  "confounder_action_rule_hi": "अपुष्ट पोलैरिटी पर कोई भी दिशात्मक निर्णय लागू न करें।",
+  "execution_roadmap": [],
+  "missing_data_unlocks": [],
+  "grounding_verified": true,
+  "strategy_markdown_en": "### Human Confirmation Required\nTarget `Scholarship` polarity is **UNRESOLVED**; prescriptive roadmap halted.",
+  "strategy_markdown_hi": "### मानवीय पुष्टि ज़रूरी\nटारगेट `Scholarship` की पोलैरिटी **UNRESOLVED** है; रोडमैप रोका गया है।"
+}

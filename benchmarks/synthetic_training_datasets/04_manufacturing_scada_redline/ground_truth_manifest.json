@@ -1,0 +1,17 @@
+{
+  "id": "04_manufacturing_scada_redline",
+  "title": "Industrial SCADA Torque x Tool Wear Red-Line (Non-Monetary)",
+  "expected_target": "machine_failure",
+  "expected_operating_model": "manufacturing_scada",
+  "is_monetary": false,
+  "is_placebo": false,
+  "blocked_leakage_cols": [
+    "hdf_flag"
+  ],
+  "table_shapes": {
+    "scada_telemetry.csv": [
+      1000,
+      7
+    ]
+  }
+}

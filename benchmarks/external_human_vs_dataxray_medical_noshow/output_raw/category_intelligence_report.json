@@ -1,0 +1,125 @@
+{
+  "schema_version": "6.0.0",
+  "category_id": "healthcare_clinical",
+  "sub_category_id": "hospital_clinic",
+  "user_selected_category": "auto",
+  "selection_mode": "auto_detected",
+  "category_name_en": "Healthcare, Hospitals & Clinical",
+  "category_name_hi": "हेल्थकेयर, अस्पताल व क्लीनिक",
+  "icon": "🏥",
+  "detection": {
+    "detected_category": "healthcare_clinical",
+    "detected_sub_category": "hospital_clinic",
+    "category_name_en": "Healthcare, Hospitals & Clinical",
+    "category_name_hi": "हेल्थकेयर, अस्पताल व क्लीनिक",
+    "icon": "🏥",
+    "confidence": 0.95,
+    "confidence_pct": 95,
+    "is_confident": true,
+    "matched_signals": [
+      "patient",
+      "diabetes",
+      "age"
+    ],
+    "runner_up_category": "real_estate_edtech",
+    "runner_up_score": 3.0,
+    "mismatch_warning_en": null,
+    "mismatch_warning_hi": null,
+    "top_candidates": [
+      {
+        "id": "healthcare_clinical",
+        "name_en": "Healthcare, Hospitals & Clinical",
+        "name_hi": "हेल्थकेयर, अस्पताल व क्लीनिक",
+        "icon": "🏥",
+        "score": 7.15
+      },
+      {
+        "id": "real_estate_edtech",
+        "name_en": "Real Estate, PropTech & EdTech",
+        "name_hi": "रियल एस्टेट, प्रॉपर्टी व एडटेक",
+        "icon": "🏢",
+        "score": 3.0
+      }
+    ]
+  },
+  "mismatch_warning_en": null,
+  "mismatch_warning_hi": null,
+  "audited_fact_records": 110527,
+  "is_financial": false,
+  "currency_unit": "None",
+  "circuit_breaker_active": false,
+  "circuit_breaker_advisory_en": null,
+  "circuit_breaker_advisory_hi": null,
+  "statistics_pack_en": [
+    "Clinical Risk Stratification (Wilson 95% CI)",
+    "Biomarker Red-Line Thresholds",
+    "Triage Recall vs False-Alert Boundary"
+  ],
+  "statistics_pack_hi": [
+    "क्लीनिकल रिस्क वर्गीकरण (95% CI)",
+    "बायोमार्कर खतरे की सीमा",
+    "अर्ली स्क्रीनिंग सटीकता"
+  ],
+  "economics_pack_en": [
+    "Zero Fabricated Currency on Clinical Telemetry",
+    "Claim Denial Rate % (when billing present)",
+    "Average Length of Stay (ALOS)"
+  ],
+  "economics_pack_hi": [
+    "क्लीनिकल डेटा पर शून्य नकली पैसा",
+    "बीमा क्लेम रिजेक्शन % (बिलिंग होने पर)",
+    "औसत भर्ती दिन (ALOS)"
+  ],
+  "computed_kpis": [
+    {
+      "id": "health_prevalence",
+      "kind": "statistics",
+      "label_en": "Adverse Clinical Event Prevalence",
+      "label_hi": "क्लीनिकल रिस्क प्रसार दर",
+      "value": 9.8266,
+      "formatted_value": "9.83% (10,861 / 110,527 cases)",
+      "formula_proof": "SUM(adverse_clinical_event) / COUNT(*) * 100",
+      "insight_en": "Non-monetary clinical safety mode active — zero fabricated financial metrics.",
+      "insight_hi": "क्लीनिकल सेफ़्टी मोड सक्रिय — कोई नकली वित्तीय ($) आँकड़ा नहीं जोड़ा गया।",
+      "tone": "warn",
+      "status": "COMPUTED"
+    },
+    {
+      "id": "health_biomarker_sep",
+      "kind": "statistics",
+      "label_en": "Biomarker Separation (Age)",
+      "label_hi": "बायोमार्कर अंतर (Age)",
+      "value": -7.178,
+      "formatted_value": "30.6 (High-Risk) vs 37.8 (Stable)",
+      "formula_proof": "AVG(Age | adverse=1) vs AVG(Age | adverse=0)",
+      "insight_en": "Mean Age shifts from 37.8 in stable cases to 30.6 in high-risk cases.",
+      "insight_hi": "स्थिर मरीज़ों में औसत 37.8 बनाम हाई-रिस्क में 30.6 है।",
+      "tone": "warn",
+      "status": "COMPUTED"
+    }
+  ],
+  "missing_column_unlocks": [],
+  "qa_presets_en": [
+    "Which clinical cohorts or biomarker bands have the highest adverse risk?",
+    "Compare average biomarker readings between high-risk and stable patient cases",
+    "Which screening threshold captures the most high-risk cases cleanly?",
+    "Show overall patient count, adverse event rate, and key drivers"
+  ],
+  "qa_presets_hi": [
+    "किन क्लीनिकल ग्रुप या बायोमार्कर स्तर में सबसे ज़्यादा रिस्क दिख रहा है?",
+    "हाई-रिस्क बनाम स्थिर मरीज़ों की औसत रीडिंग की तुलना दिखाएँ",
+    "किस स्क्रीनिंग सीमा से सबसे ज़्यादा हाई-रिस्क केस समय पर पकड़े जा सकते हैं?",
+    "कुल मरीज़ केस, रिस्क दर और मुख्य कारणों का सार दिखाएँ"
+  ],
+  "boardroom_blind_spots_en": [
+    "Statistical patterns in retrospective clinical tables are decision-support only — never a substitute for physician diagnosis.",
+    "Comorbidities, medication adherence, and post-discharge home-care quality are often absent from structured lab tables.",
+    "Small subgroup sample sizes can produce wide confidence intervals; always inspect sample counts before protocol changes."
+  ],
+  "boardroom_blind_spots_hi": [
+    "डेटा के पैटर्न केवल क्लीनिकल निर्णय-सहायता हैं — ये डॉक्टर के प्रत्यक्ष निदान का विकल्प कभी नहीं हो सकते।",
+    "अन्य सह-रोग, दवा के नियमित सेवन और डिस्चार्ज के बाद देखभाल की स्थिति अक्सर लैब शीट में दर्ज नहीं होती।",
+    "छोटे सैंपल वाले ग्रुप में रिस्क रेंज चौड़ी हो सकती है; प्रोटोकॉल बदलने से पहले कुल केस संख्या ज़रूर देखें।"
+  ],
+  "compute_time_ms": 10.92
+}

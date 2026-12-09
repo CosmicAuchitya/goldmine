@@ -1,0 +1,116 @@
+{
+  "schema_version": "1.0",
+  "total_steps": 15,
+  "succeeded_count": 15,
+  "skipped_count": 0,
+  "failed_count": 0,
+  "steps": [
+    {
+      "step": "strategic_decision_matrix",
+      "status": "SUCCESS",
+      "duration_ms": 10186.66,
+      "error": null,
+      "artifact": null
+    },
+    {
+      "step": "omni_leak_scanner",
+      "status": "SUCCESS",
+      "duration_ms": 1522.82,
+      "error": null,
+      "artifact": "omni_leak_report.json"
+    },
+    {
+      "step": "universal_200_questions_engine",
+      "status": "SUCCESS",
+      "duration_ms": 210.38,
+      "error": null,
+      "artifact": "universal_200_questions_report.json"
+    },
+    {
+      "step": "ranked_leak_synthesizer",
+      "status": "SUCCESS",
+      "duration_ms": 1017.03,
+      "error": null,
+      "artifact": "ranked_leaks_report.json"
+    },
+    {
+      "step": "temporal_trends",
+      "status": "SUCCESS",
+      "duration_ms": 418.9,
+      "error": null,
+      "artifact": "temporal_trend_summary.json"
+    },
+    {
+      "step": "canonical_evidence_graph",
+      "status": "SUCCESS",
+      "duration_ms": 6130.84,
+      "error": null,
+      "artifact": "canonical_evidence_graph.json"
+    },
+    {
+      "step": "universal_business_strategist",
+      "status": "SUCCESS",
+      "duration_ms": 85447.72,
+      "error": null,
+      "artifact": "universal_strategy_playbook.json"
+    },
+    {
+      "step": "profit_loss_human_mind",
+      "status": "SUCCESS",
+      "duration_ms": 8458.72,
+      "error": null,
+      "artifact": "profit_loss_human_mind.json"
+    },
+    {
+      "step": "executive_dossier_assembly",
+      "status": "SUCCESS",
+      "duration_ms": 0.69,
+      "error": null,
+      "artifact": "DATA_XRAY_EXECUTIVE_DOSSIER.md"
+    },
+    {
+      "step": "actionable_priority_worklist",
+      "status": "SUCCESS",
+      "duration_ms": 865.98,
+      "error": null,
+      "artifact": "actionable_priority_worklist.csv"
+    },
+    {
+      "step": "plain_business_summary",
+      "status": "SUCCESS",
+      "duration_ms": 328.38,
+      "error": null,
+      "artifact": "PLAIN_BUSINESS_SUMMARY.md"
+    },
+    {
+      "step": "growth_inventory_engine",
+      "status": "SUCCESS",
+      "duration_ms": 313.1,
+      "error": null,
+      "artifact": "growth_inventory_report.json"
+    },
+    {
+      "step": "category_intelligence_engine",
+      "status": "SUCCESS",
+      "duration_ms": 14.21,
+      "error": null,
+      "artifact": "category_intelligence_report.json"
+    },
+    {
+      "step": "proactive_anomaly_radar",
+      "status": "SUCCESS",
+      "duration_ms": 290.87,
+      "error": null,
+      "artifact": "proactive_anomaly_report.json"
+    },
+    {
+      "step": "cashflow_udhaar_engine",
+      "status": "SUCCESS",
+      "duration_ms": 16.82,
+      "error": null,
+      "artifact": "cashflow_udhaar_report.json"
+    }
+  ],
+  "run_id": "run_20261209_212629_19608_99c57a_raw_input",
+  "dataset_name": "raw_input"
+}

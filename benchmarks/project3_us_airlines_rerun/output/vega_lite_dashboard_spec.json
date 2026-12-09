@@ -1,0 +1,442 @@
+{
+  "dataset_name": "project3_us_airlines_rerun",
+  "engine_version": "V4.5",
+  "specs": {
+    "primary_dimension_risk": {
+      "$schema": "https://vega.github.io/schema/vega-lite/v5.json",
+      "title": "Risk Exposure & Capital Drag across Airline",
+      "width": 600,
+      "height": 280,
+      "data": {
+        "values": [
+          {
+            "segment": "WN",
+            "volume": 94097,
+            "target_events": 65657,
+            "adverse_rate_pct": 69.78,
+            "capital_drag": 0.0
+          },
+          {
+            "segment": "CO",
+            "volume": 21118,
+            "target_events": 11957,
+            "adverse_rate_pct": 56.62,
+            "capital_drag": 0.0
+          },
+          {
+            "segment": "B6",
+            "volume": 18112,
+            "target_events": 8459,
+            "adverse_rate_pct": 46.7,
+            "capital_drag": 0.0
+          },
+          {
+            "segment": "OO",
+            "volume": 50254,
+            "target_events": 22760,
+            "adverse_rate_pct": 45.29,
+            "capital_drag": 0.0
+          },
+          {
+            "segment": "DL",
+            "volume": 60940,
+            "target_events": 27452,
+            "adverse_rate_pct": 45.05,
+            "capital_drag": 0.0
+          },
+          {
+            "segment": "F9",
+            "volume": 6456,
+            "target_events": 2899,
+            "adverse_rate_pct": 44.9,
+            "capital_drag": 0.0
+          },
+          {
+            "segment": "EV",
+            "volume": 27983,
+            "target_events": 11255,
+            "adverse_rate_pct": 40.22,
+            "capital_drag": 0.0
+          },
+          {
+            "segment": "9E",
+            "volume": 20686,
+            "target_events": 8226,
+            "adverse_rate_pct": 39.77,
+            "capital_drag": 0.0
+          },
+          {
+            "segment": "AA",
+            "volume": 45656,
+            "target_events": 17736,
+            "adverse_rate_pct": 38.85,
+            "capital_drag": 0.0
+          },
+          {
+            "segment": "XE",
+            "volume": 31126,
+            "target_events": 11795,
+            "adverse_rate_pct": 37.89,
+            "capital_drag": 0.0
+          },
+          {
+            "segment": "MQ",
+            "volume": 36605,
+            "target_events": 12742,
+            "adverse_rate_pct": 34.81,
+            "capital_drag": 0.0
+          },
+          {
+            "segment": "AS",
+            "volume": 11471,
+            "target_events": 3892,
+            "adverse_rate_pct": 33.93,
+            "capital_drag": 0.0
+          }
+        ]
+      },
+      "mark": {
+        "type": "bar",
+        "cornerRadiusEnd": 4
+      },
+      "encoding": {
+        "y": {
+          "field": "segment",
+          "type": "nominal",
+          "sort": "-x",
+          "title": "Airline"
+        },
+        "x": {
+          "field": "adverse_rate_pct",
+          "type": "quantitative",
+          "title": "Adverse Failure Rate (%)"
+        },
+        "color": {
+          "field": "adverse_rate_pct",
+          "type": "quantitative",
+          "scale": {
+            "scheme": "redyellowblue",
+            "reverse": true
+          },
+          "legend": {
+            "title": "Risk %"
+          }
+        },
+        "tooltip": [
+          {
+            "field": "segment",
+            "type": "nominal",
+            "title": "Segment"
+          },
+          {
+            "field": "volume",
+            "type": "quantitative",
+            "title": "Volume",
+            "format": ","
+          },
+          {
+            "field": "target_events",
+            "type": "quantitative",
+            "title": "Adverse Events",
+            "format": ","
+          },
+          {
+            "field": "adverse_rate_pct",
+            "type": "quantitative",
+            "title": "Adverse Failure Rate (%)",
+            "format": ".2f"
+          },
+          {
+            "field": "capital_drag",
+            "type": "quantitative",
+            "title": "Capital Drag (events)",
+            "format": ",.2f"
+          }
+        ]
+      }
+    },
+    "threshold_cliff": {
+      "$schema": "https://vega.github.io/schema/vega-lite/v5.json",
+      "title": "Non-Linear Threshold Cliff Inflection: Time",
+      "width": 600,
+      "height": 260,
+      "data": {
+        "values": [
+          {
+            "quantile_tier": "Q1: (9.999, 565.0]",
+            "tier_index": 1,
+            "volume": 130596,
+            "adverse_events": 41431,
+            "failure_rate_pct": 31.72
+          },
+          {
+            "quantile_tier": "Q2: (565.0, 795.0]",
+            "tier_index": 2,
+            "volume": 129744,
+            "adverse_events": 58944,
+            "failure_rate_pct": 45.43
+          },
+          {
+            "quantile_tier": "Q3: (795.0, 1030.0]",
+            "tier_index": 3,
+            "volume": 128644,
+            "adverse_events": 66070,
+            "failure_rate_pct": 51.36
+          },
+          {
+            "quantile_tier": "Q4: (1030.0, 1439.0]",
+            "tier_index": 4,
+            "volume": 129572,
+            "adverse_events": 67544,
+            "failure_rate_pct": 52.13
+          }
+        ]
+      },
+      "layer": [
+        {
+          "mark": {
+            "type": "area",
+            "opacity": 0.25,
+            "color": "#e63946"
+          },
+          "encoding": {
+            "x": {
+              "field": "quantile_tier",
+              "type": "nominal",
+              "sort": "tier_index",
+              "title": "Quantile Tier (Time)"
+            },
+            "y": {
+              "field": "failure_rate_pct",
+              "type": "quantitative",
+              "title": "Adverse Failure Rate (%)"
+            }
+          }
+        },
+        {
+          "mark": {
+            "type": "line",
+            "point": {
+              "size": 80,
+              "filled": true
+            },
+            "color": "#e63946",
+            "strokeWidth": 3
+          },
+          "encoding": {
+            "x": {
+              "field": "quantile_tier",
+              "type": "nominal",
+              "sort": "tier_index"
+            },
+            "y": {
+              "field": "failure_rate_pct",
+              "type": "quantitative"
+            },
+            "tooltip": [
+              {
+                "field": "quantile_tier",
+                "type": "nominal",
+                "title": "Stratum"
+              },
+              {
+                "field": "volume",
+                "type": "quantitative",
+                "title": "Monitored Volume",
+                "format": ","
+              },
+              {
+                "field": "adverse_events",
+                "type": "quantitative",
+                "title": "Adverse Events",
+                "format": ","
+              },
+              {
+                "field": "failure_rate_pct",
+                "type": "quantitative",
+                "title": "Failure Rate %",
+                "format": ".2f"
+              }
+            ]
+          }
+        }
+      ]
+    },
+    "orthogonal_interaction_matrix": {
+      "$schema": "https://vega.github.io/schema/vega-lite/v5.json",
+      "title": "2x2 Orthogonal Interaction: DayOfWeek vs Time",
+      "width": 380,
+      "height": 260,
+      "data": {
+        "values": [
+          {
+            "quadrant": "Q1",
+            "label": "Optimal Zone",
+            "risk_driver_level": "Low Risk Driver",
+            "protective_factor_level": "High Protective Factor",
+            "volume": 104537,
+            "events": 38416,
+            "failure_rate_pct": 36.75
+          },
+          {
+            "quadrant": "Q2",
+            "label": "Unbuffered Baseline",
+            "risk_driver_level": "Low Risk Driver",
+            "protective_factor_level": "Low Protective Factor",
+            "volume": 155803,
+            "events": 61959,
+            "failure_rate_pct": 39.77
+          },
+          {
+            "quadrant": "Q3",
+            "label": "Masked Risk",
+            "risk_driver_level": "High Risk Driver",
+            "protective_factor_level": "High Protective Factor",
+            "volume": 100824,
+            "events": 50018,
+            "failure_rate_pct": 49.61
+          },
+          {
+            "quadrant": "Q4",
+            "label": "Compound Catastrophe",
+            "risk_driver_level": "High Risk Driver",
+            "protective_factor_level": "Low Protective Factor",
+            "volume": 157392,
+            "events": 83596,
+            "failure_rate_pct": 53.11
+          }
+        ]
+      },
+      "mark": {
+        "type": "rect",
+        "stroke": "#ffffff",
+        "strokeWidth": 2
+      },
+      "encoding": {
+        "x": {
+          "field": "risk_driver_level",
+          "type": "nominal",
+          "title": "DayOfWeek"
+        },
+        "y": {
+          "field": "protective_factor_level",
+          "type": "nominal",
+          "title": "Time"
+        },
+        "color": {
+          "field": "failure_rate_pct",
+          "type": "quantitative",
+          "scale": {
+            "scheme": "spectral",
+            "reverse": true
+          },
+          "legend": {
+            "title": "Failure %"
+          }
+        },
+        "tooltip": [
+          {
+            "field": "label",
+            "type": "nominal",
+            "title": "Quadrant"
+          },
+          {
+            "field": "volume",
+            "type": "quantitative",
+            "title": "Volume",
+            "format": ","
+          },
+          {
+            "field": "events",
+            "type": "quantitative",
+            "title": "Adverse Events",
+            "format": ","
+          },
+          {
+            "field": "failure_rate_pct",
+            "type": "quantitative",
+            "title": "Failure Rate %",
+            "format": ".2f"
+          }
+        ]
+      }
+    },
+    "operational_triage_yield": {
+      "$schema": "https://vega.github.io/schema/vega-lite/v5.json",
+      "title": "Operational Triage Filter: Scrap % vs Defect Recall %",
+      "width": 460,
+      "height": 240,
+      "data": {
+        "values": [
+          {
+            "policy": "Policy 1: Conservative",
+            "scrap_pct": 24.99,
+            "recall_pct": 28.87,
+            "retained_defect_rate": 42.79,
+            "false_discards": 62028
+          },
+          {
+            "policy": "Policy 2: Surgical",
+            "scrap_pct": 49.8,
+            "recall_pct": 57.1,
+            "retained_defect_rate": 38.56,
+            "false_discards": 124602
+          },
+          {
+            "policy": "Policy 3: Compound",
+            "scrap_pct": 71.41,
+            "recall_pct": 76.51,
+            "retained_defect_rate": 37.07,
+            "false_discards": 191267
+          }
+        ]
+      },
+      "mark": {
+        "type": "line",
+        "point": {
+          "size": 100,
+          "filled": true
+        },
+        "strokeWidth": 2.5,
+        "color": "#1d3557"
+      },
+      "encoding": {
+        "x": {
+          "field": "scrap_pct",
+          "type": "quantitative",
+          "title": "Targeted / Flagged Volume (%)"
+        },
+        "y": {
+          "field": "recall_pct",
+          "type": "quantitative",
+          "title": "Defect Recall (%)"
+        },
+        "tooltip": [
+          {
+            "field": "policy",
+            "type": "nominal",
+            "title": "Triage Policy"
+          },
+          {
+            "field": "scrap_pct",
+            "type": "quantitative",
+            "title": "Targeted / Flagged %",
+            "format": ".1f"
+          },
+          {
+            "field": "recall_pct",
+            "type": "quantitative",
+            "title": "Defect Recall %",
+            "format": ".1f"
+          },
+          {
+            "field": "retained_defect_rate",
+            "type": "quantitative",
+            "title": "Residual Rate %",
+            "format": ".2f"
+          }
+        ]
+      }
+    }
+  }
+}
