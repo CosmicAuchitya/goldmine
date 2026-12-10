@@ -2366,12 +2366,81 @@ class StrategicDecisionEngine:
             }
         ]
 
+        # Rank high-ROI controllable operational levers alongside the peak-rate bottleneck
+        _ctrl_tokens = {
+            "contract", "overtime", "payment", "discount", "techsupport", "tech_support",
+            "ship", "shipping", "promo", "coupon", "plan", "subscription", "service",
+            "support", "channel", "campaign", "tier", "bundle", "addon", "option",
+            "stockoption", "numofproducts", "num_of_products", "tenure", "pricing",
+            "price", "fee", "rate", "premium", "deductible", "copay", "dosage",
+            "shift", "schedule", "warranty", "sla", "policy", "delivery", "deposit",
+            "room", "assigned_room_type", "market_segment", "internet", "security",
+            "paperless", "ejection_fraction", "serum_creatinine",
+        }
+        _non_ctrl_tokens = {
+            "gender", "sex", "age", "country", "city", "state", "region", "zip",
+            "postal", "ethnicity", "race", "marital", "seniorcitizen", "dependents",
+            "offer", "churn", "category", "reason",
+        }
+
+        def _is_controllable_col(cname: str) -> bool:
+            toks = set(re.findall(r"[a-z0-9]+", str(cname).lower()))
+            if toks & _non_ctrl_tokens or is_demographic_attribute(cname):
+                return False
+            if toks & _ctrl_tokens:
+                return True
+            return True  # Non-demographic operational attribute defaults to actionable
+
+        actionable_levers: List[Dict[str, Any]] = []
+        if is_statistically_significant and candidates and self.total_records > 0:
+            for c_item in candidates:
+                if not c_item.get("is_sig") or not c_item.get("above_rest") or c_item.get("is_demo"):
+                    continue
+                n1_c = int(c_item.get("volume", 0))
+                k1_c = int(c_item.get("events", 0))
+                n0_c = max(1, self.total_records - n1_c)
+                k0_c = max(0, self.target_events - k1_c)
+                share_pct = round(100.0 * n1_c / max(1, self.total_records), 2)
+                ex_m = calculate_excess_risk_metrics(k1_c, n1_c, k0_c, n0_c, confidence=0.95)
+                p1_c = float(c_item.get("rate_pct", 0.0))
+                p0_c = (k0_c / n0_c) * 100.0
+                rm_c = round(p1_c / max(p0_c, 0.01), 2) if p1_c > 0 else 1.0
+                ex_ev_c = float(ex_m.get("excess_events", 0.0))
+                if rm_c < 1.25 or ex_ev_c < 3.0 or float(ex_m.get("z_stat", 0.0)) < 2.5:
+                    continue
+                if share_pct > 75.0:
+                    continue
+                is_ctrl = _is_controllable_col(str(c_item["col"]))
+                # Impact score prioritizes controllable surgical/structural volume * risk multiplier
+                impact_sc = (2.0 if is_ctrl else 0.5) * ex_ev_c * min(rm_c, 5.0)
+                actionable_levers.append({
+                    "cohort": c_item["segment"],
+                    "column": c_item["col"],
+                    "rate_pct": round(p1_c, 2),
+                    "rest_rate_pct": round(p0_c, 2),
+                    "risk_multiplier": rm_c,
+                    "excess_events": round(ex_ev_c, 1),
+                    "volume": n1_c,
+                    "volume_share_pct": share_pct,
+                    "fdr_q_val": c_item.get("fdr_q_val", 1.0),
+                    "controllable": is_ctrl,
+                    "impact_score": round(impact_sc, 2),
+                })
+            actionable_levers.sort(
+                key=lambda x: (1 if x["controllable"] else 0, x["impact_score"], x["risk_multiplier"]),
+                reverse=True,
+            )
+
+        top_actionable_lever = actionable_levers[0] if actionable_levers else None
+
         res = {
             "domain_profile": self.domain_profile,
             "target_col": self.target_col,
             "target_events": self.target_events,
             "target_rate": self.target_rate,
             "high_risk_segment": high_risk_segment,
+            "top_actionable_lever": top_actionable_lever,
+            "actionable_levers": actionable_levers[:5],
             "high_risk_volume": high_risk_volume,
             "high_risk_events": high_risk_events,
             "high_risk_rate": round(high_risk_rate, 2),

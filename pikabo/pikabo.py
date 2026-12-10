@@ -2,7 +2,7 @@
 ====================================================================================================
 PIKABO -- UNIFIED ENTERPRISE AUTONOMOUS AI DATA ENGINE (MONOLITHIC CONSOLIDATION)
 ====================================================================================================
-Generated At : 2026-12-09 21:12:19
+Generated At : 2026-12-10 22:37:24
 Purpose      : AST-derived single-source reference monolith containing all core DataX-Ray modules.
 Usage Scope  : Cross-checking, portable verification, and standalone `--test` execution.
 Core Engine  : DataX-Ray Autonomous Enterprise Engine (V15.1 AST-Auto-Synced Core)
@@ -15988,6 +15988,7 @@ class AutonomousFeatureForge:
         self._entity_spec: Optional[Tuple[str, str, Optional[str], str, str, Optional[str]]] = None
         self._entity_hist_map: Dict[str, np.ndarray] = {}
         self._log_cols: List[Tuple[str, str]] = []  # (src_col, dst_col)
+        self._ratio_specs: List[Tuple[str, str, str, float, float]] = []  # (num_col, den_col, dst_col, lo, hi)
 
     def _detect_temporal_columns(self, df: pd.DataFrame, skip: set) -> Dict[str, pd.Series]:
         parsed: Dict[str, pd.Series] = {}
@@ -16107,6 +16108,7 @@ class AutonomousFeatureForge:
         self._entity_spec = None
         self._entity_hist_map = {}
         self._log_cols = []
+        self._ratio_specs = []
 
         if df is None or len(df) < 20:
             self.fitted = True
@@ -16314,6 +16316,77 @@ class AutonomousFeatureForge:
 
         # Register existing collinear band/tier/numeric pairs (e.g. WaitingDays <-> WaitBand)
         self._register_existing_collinear_pairs(df_tmp, skip)
+
+        # --- Sub-Neuron 2.5: Bounded Algebraic Ratios (Zero y-Touch, Causal-Safe) ---
+        geo_skip = set(self._geo_spec[:4]) if self._geo_spec else set()
+        extra_budget = 2
+        extra_used = 0
+        raw_num_cols = [
+            c for c in df.columns
+            if c not in skip
+            and c not in geo_skip
+            and not is_index_artifact(c, df[c])
+            and not is_pseudo_numeric_identifier(c, df[c])
+            and pd.api.types.is_numeric_dtype(df[c])
+        ]
+
+        def _is_continuous_metric(series: pd.Series) -> bool:
+            try:
+                s = pd.to_numeric(series, errors="coerce").dropna()
+                if len(s) < 20 or s.nunique() < 20:
+                    return False
+                if pd.api.types.is_integer_dtype(s):
+                    uniq = s.unique()
+                    if len(uniq) < 50:
+                        return False
+                    umin, umax = float(uniq.min()), float(uniq.max())
+                    if 1900 <= umin <= umax <= 2100:
+                        return False
+                    if 0 <= umin <= umax <= 120 and (umax - umin) < 100:
+                        return False
+                return True
+            except Exception:
+                return False
+
+        cont_cols = [c for c in raw_num_cols if _is_continuous_metric(df[c])]
+        cont_cols.sort(key=lambda c: float(pd.to_numeric(df[c], errors="coerce").var() or 0.0), reverse=True)
+        chosen_cont: List[str] = []
+        for c in cont_cols:
+            if len(chosen_cont) >= 4:
+                break
+            c_num = pd.to_numeric(df[c], errors="coerce")
+            if not any(abs(float(c_num.corr(pd.to_numeric(df[sc], errors="coerce")) or 0.0)) > 0.95 for sc in chosen_cont):
+                chosen_cont.append(c)
+
+        max_ratios = min(2, extra_budget - extra_used)
+        for idx_i, nc in enumerate(chosen_cont):
+            if len(self._ratio_specs) >= max_ratios or extra_used >= extra_budget:
+                break
+            for dc in chosen_cont[idx_i + 1:]:
+                if len(self._ratio_specs) >= max_ratios or extra_used >= extra_budget:
+                    break
+                num_s = pd.to_numeric(df[nc], errors="coerce")
+                den_s = pd.to_numeric(df[dc], errors="coerce")
+                ratio_s = num_s / np.clip(den_s, 1e-6, None)
+                if ratio_s.nunique(dropna=True) <= 1 or float(ratio_s.var() or 0.0) < 1e-8:
+                    continue
+                r_num = float(ratio_s.corr(num_s) or 0.0)
+                r_den = float(ratio_s.corr(den_s) or 0.0)
+                if abs(r_num) >= 0.85 or abs(r_den) >= 0.85:
+                    continue
+                lo_b, hi_b = float(ratio_s.quantile(0.01)), float(ratio_s.quantile(0.99))
+                dst_r = _alloc_name(f"dx_ratio_{_slug(str(nc))}_per_{_slug(str(dc))}")
+                self._ratio_specs.append((nc, dc, dst_r, lo_b, hi_b))
+                self.forged_columns.append(dst_r)
+                self.feature_manifest.append({
+                    "column": dst_r,
+                    "neuron": "AlgebraicRatioNeuron",
+                    "formula": f"clip({nc} / clip({dc}, 1e-6), q01, q99)",
+                    "source_columns": [nc, dc],
+                    "dtype": "float64",
+                })
+                extra_used += 1
+
         self.fitted = True
         return self
 
@@ -16427,20 +16500,32 @@ class AutonomousFeatureForge:
                 if cn not in out.columns or overwrite_existing:
                     out[cn] = (dt_s.dt.dayofweek >= 5).fillna(False).astype("int64")
 
-        # 2.2 Geo Haversine distance & speed
+        # 2.2 Geo Haversine distance & speed (with strict physical coordinate bounds & Null-Island guard)
         if self._geo_spec is not None:
             o_lat, o_lon, d_lat, d_lon, dur_col, dist_col, spd_col = self._geo_spec
             if all(c in out.columns for c in (o_lat, o_lon, d_lat, d_lon)):
                 if dist_col not in out.columns or overwrite_existing:
-                    lat1 = np.radians(pd.to_numeric(out[o_lat], errors="coerce").to_numpy(dtype=float))
-                    lon1 = np.radians(pd.to_numeric(out[o_lon], errors="coerce").to_numpy(dtype=float))
-                    lat2 = np.radians(pd.to_numeric(out[d_lat], errors="coerce").to_numpy(dtype=float))
-                    lon2 = np.radians(pd.to_numeric(out[d_lon], errors="coerce").to_numpy(dtype=float))
+                    lat1_deg = pd.to_numeric(out[o_lat], errors="coerce").to_numpy(dtype=float)
+                    lon1_deg = pd.to_numeric(out[o_lon], errors="coerce").to_numpy(dtype=float)
+                    lat2_deg = pd.to_numeric(out[d_lat], errors="coerce").to_numpy(dtype=float)
+                    lon2_deg = pd.to_numeric(out[d_lon], errors="coerce").to_numpy(dtype=float)
+                    bad_geo = (
+                        np.isnan(lat1_deg) | np.isnan(lon1_deg) | np.isnan(lat2_deg) | np.isnan(lon2_deg)
+                        | (lat1_deg < -90.0) | (lat1_deg > 90.0) | (lat2_deg < -90.0) | (lat2_deg > 90.0)
+                        | (lon1_deg < -180.0) | (lon1_deg > 180.0) | (lon2_deg < -180.0) | (lon2_deg > 180.0)
+                        | ((np.abs(lat1_deg) < 1e-6) & (np.abs(lon1_deg) < 1e-6))
+                        | ((np.abs(lat2_deg) < 1e-6) & (np.abs(lon2_deg) < 1e-6))
+                    )
+                    lat1 = np.radians(np.where(bad_geo, 0.0, lat1_deg))
+                    lon1 = np.radians(np.where(bad_geo, 0.0, lon1_deg))
+                    lat2 = np.radians(np.where(bad_geo, 0.0, lat2_deg))
+                    lon2 = np.radians(np.where(bad_geo, 0.0, lon2_deg))
                     dlat = lat2 - lat1
                     dlon = lon2 - lon1
                     a = np.sin(dlat / 2.0) ** 2 + np.cos(lat1) * np.cos(lat2) * (np.sin(dlon / 2.0) ** 2)
                     a = np.clip(a, 0.0, 1.0)
                     dist_km = 6371.0 * 2.0 * np.arcsin(np.sqrt(a))
+                    dist_km = np.where(bad_geo, np.nan, dist_km)
                     out[dist_col] = dist_km
                 if spd_col and dur_col and dur_col in out.columns and (spd_col not in out.columns or overwrite_existing):
                     dur_v = np.clip(pd.to_numeric(out[dur_col], errors="coerce").to_numpy(dtype=float), 1.0, None)
@@ -16479,12 +16564,17 @@ class AutonomousFeatureForge:
                     pair_key = out[ent_col].astype(str) + "|" + day_key
                     out[c_samed] = pair_key.map(pair_key.value_counts()).fillna(1).astype("int64")
 
-        # 2.4 Skew-aware log1p
+        # 2.4 Skew-aware log1p + 2.5 Algebraic Ratios
         if _apply_logs:
             for src_c, dst_c in self._log_cols:
                 if src_c in out.columns and (dst_c not in out.columns or overwrite_existing):
                     v = pd.to_numeric(out[src_c], errors="coerce")
                     out[dst_c] = np.log1p(np.clip(v, 0.0, None))
+            for nc, dc, dst_r, lo_b, hi_b in self._ratio_specs:
+                if nc in out.columns and dc in out.columns and (dst_r not in out.columns or overwrite_existing):
+                    num_v = pd.to_numeric(out[nc], errors="coerce")
+                    den_v = pd.to_numeric(out[dc], errors="coerce")
+                    out[dst_r] = (num_v / np.clip(den_v, 1e-6, None)).clip(lo_b, hi_b)
 
         return out
 
@@ -31511,12 +31601,81 @@ class StrategicDecisionEngine:
             }
         ]
 
+        # Rank high-ROI controllable operational levers alongside the peak-rate bottleneck
+        _ctrl_tokens = {
+            "contract", "overtime", "payment", "discount", "techsupport", "tech_support",
+            "ship", "shipping", "promo", "coupon", "plan", "subscription", "service",
+            "support", "channel", "campaign", "tier", "bundle", "addon", "option",
+            "stockoption", "numofproducts", "num_of_products", "tenure", "pricing",
+            "price", "fee", "rate", "premium", "deductible", "copay", "dosage",
+            "shift", "schedule", "warranty", "sla", "policy", "delivery", "deposit",
+            "room", "assigned_room_type", "market_segment", "internet", "security",
+            "paperless", "ejection_fraction", "serum_creatinine",
+        }
+        _non_ctrl_tokens = {
+            "gender", "sex", "age", "country", "city", "state", "region", "zip",
+            "postal", "ethnicity", "race", "marital", "seniorcitizen", "dependents",
+            "offer", "churn", "category", "reason",
+        }
+
+        def _is_controllable_col(cname: str) -> bool:
+            toks = set(re.findall(r"[a-z0-9]+", str(cname).lower()))
+            if toks & _non_ctrl_tokens or is_demographic_attribute(cname):
+                return False
+            if toks & _ctrl_tokens:
+                return True
+            return True  # Non-demographic operational attribute defaults to actionable
+
+        actionable_levers: List[Dict[str, Any]] = []
+        if is_statistically_significant and candidates and self.total_records > 0:
+            for c_item in candidates:
+                if not c_item.get("is_sig") or not c_item.get("above_rest") or c_item.get("is_demo"):
+                    continue
+                n1_c = int(c_item.get("volume", 0))
+                k1_c = int(c_item.get("events", 0))
+                n0_c = max(1, self.total_records - n1_c)
+                k0_c = max(0, self.target_events - k1_c)
+                share_pct = round(100.0 * n1_c / max(1, self.total_records), 2)
+                ex_m = calculate_excess_risk_metrics(k1_c, n1_c, k0_c, n0_c, confidence=0.95)
+                p1_c = float(c_item.get("rate_pct", 0.0))
+                p0_c = (k0_c / n0_c) * 100.0
+                rm_c = round(p1_c / max(p0_c, 0.01), 2) if p1_c > 0 else 1.0
+                ex_ev_c = float(ex_m.get("excess_events", 0.0))
+                if rm_c < 1.25 or ex_ev_c < 3.0 or float(ex_m.get("z_stat", 0.0)) < 2.5:
+                    continue
+                if share_pct > 75.0:
+                    continue
+                is_ctrl = _is_controllable_col(str(c_item["col"]))
+                # Impact score prioritizes controllable surgical/structural volume * risk multiplier
+                impact_sc = (2.0 if is_ctrl else 0.5) * ex_ev_c * min(rm_c, 5.0)
+                actionable_levers.append({
+                    "cohort": c_item["segment"],
+                    "column": c_item["col"],
+                    "rate_pct": round(p1_c, 2),
+                    "rest_rate_pct": round(p0_c, 2),
+                    "risk_multiplier": rm_c,
+                    "excess_events": round(ex_ev_c, 1),
+                    "volume": n1_c,
+                    "volume_share_pct": share_pct,
+                    "fdr_q_val": c_item.get("fdr_q_val", 1.0),
+                    "controllable": is_ctrl,
+                    "impact_score": round(impact_sc, 2),
+                })
+            actionable_levers.sort(
+                key=lambda x: (1 if x["controllable"] else 0, x["impact_score"], x["risk_multiplier"]),
+                reverse=True,
+            )
+
+        top_actionable_lever = actionable_levers[0] if actionable_levers else None
+
         res = {
             "domain_profile": self.domain_profile,
             "target_col": self.target_col,
             "target_events": self.target_events,
             "target_rate": self.target_rate,
             "high_risk_segment": high_risk_segment,
+            "top_actionable_lever": top_actionable_lever,
+            "actionable_levers": actionable_levers[:5],
             "high_risk_volume": high_risk_volume,
             "high_risk_events": high_risk_events,
             "high_risk_rate": round(high_risk_rate, 2),
